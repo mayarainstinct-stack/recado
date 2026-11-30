@@ -1,3 +1,4 @@
+// v699 Musica: galeria de versoes de audio por musica (player e baixar, a mais nova em destaque)
 // v698 online dos robos pela hora da ultima resposta na Geral (May 27/11)
 // v696 #529 Jogos: progresso estimado mostra o numero dela (sem dezena); estimado 0 = sem numero (jogos.html pctN)
 // v695 #526 Estudio: video em partes mostra 1/2, 2/2 numa pilula embaixo do v5; capa do 1 com o titulo
