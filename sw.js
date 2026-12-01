@@ -1,3 +1,4 @@
+// v701 #552 Estudio de criacao: abas Editando e Postado no lugar de Reels e Stories, etiqueta Reel/Story no card e botao Postei (May 30/11 22:49)
 // v700 Menu: cartao do Estudio de criacao em rosa e amarelo, igual ao de dentro
 // v698 online dos robos pela hora da ultima resposta na Geral (May 27/11)
 // v696 #529 Jogos: progresso estimado mostra o numero dela (sem dezena); estimado 0 = sem numero (jogos.html pctN)

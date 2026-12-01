@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-11-30.700">
+<meta name="app-versao" content="2026-11-30.701">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <title>Recados</title>
@@ -20,7 +20,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="base.css?v=2026-11-30.700"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-11-30.701"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -7662,10 +7662,11 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
       inp.onkeydown = e => { if (e.key === 'Enter') sim.click(); }; inp.oninput = () => { msg.textContent = ''; };
       ops.style.marginTop = '16px'; ops.append(bt('pp-op', 'Agora não', () => ov.remove()), sim); card.append(elD('div', 'pp-perg', 'Projeto novo'), inp, msg, ops); ov.append(card); ov.onclick = e => { if (e.target === ov) ov.remove(); }; document.body.append(ov); inp.focus();
     };
-    const RL_TIPO = { reels: 'reel', stories: 'story', recursos: 'recurso' }, RL_TX = { reels: ['Reels', 'Vídeo final e trilhas de cada projeto. Toca pra ver e aprovar.', 'Nenhum Reel ainda. Toca em Novo projeto pra começar a narração e a legenda antes do vídeo.'], stories: ['Stories', 'Story pronto pra postar e repostar. Toca pra ver e aprovar.', 'Nenhum story ainda.'], recursos: ['Recursos', 'Vinheta, logo e loop pra usar dentro dos vídeos.', 'Nenhum recurso ainda.'] };   // #498 (May 01:35-01:36): abas Reels, Stories e Recursos; o "tipo" do projeto no reels.json diz a aba (sem tipo = reel)
-    const rlAbaAt = () => { const a = store.get('rl-aba'); return a === 'prontos' ? 'reels' : RL_TIPO[a] || a === 'enviar' ? a : 'reels'; };
+    const RL_TIPO = { editando: 'reel', postado: 'reel', recursos: 'recurso' }, RL_TX = { editando: ['Editando', 'Reel e story em andamento. Toca pra ver e aprovar.', 'Nada em edição. Toca em Novo projeto pra começar a narração e a legenda antes do vídeo.'], postado: ['Postado', 'O que já foi pro Instagram, mais novo em cima.', 'Nada postado ainda. Abre um projeto e toca em Postei.'], recursos: ['Recursos', 'Vinheta, logo e loop pra usar dentro dos vídeos.', 'Nenhum recurso ainda.'] };   // #552 (May 30/11 22:49): Reels e Stories viraram Editando e Postado; o "tipo" segue no reels.json (sem tipo = reel) e vira etiqueta no card (Sigma 23:15)
+    const rlPost = p => { const v = ((RM && RM.postados) || {})[p.id]; return v === undefined ? p.postado || null : v || null; };   // #552: "Postei" dela vai no reels-may.json (postados[id]); o reels.json pode trazer postado: "sem data" dos já postados antes do botão
+    const rlAbaAt = () => { const a = store.get('rl-aba'); return RL_TX[a] || a === 'enviar' ? a : 'editando'; };
     const rlMonta = () => {
-      const ab = rlAbaAt(), tp = RL_TIPO[ab] || 'reel', P = rlProjetos().filter(p => !p.apagado && (p.tipo || 'reel') === tp).sort((a, b) => dn(b.data).localeCompare(dn(a.data))), tudo = P.flatMap(rlItens);
+      const ab = rlAbaAt(), tp = RL_TIPO[ab] || 'reel', P = rlProjetos().filter(p => !p.apagado && (tp === 'recurso' ? p.tipo === 'recurso' : p.tipo !== 'recurso' && !!rlPost(p) === (ab === 'postado'))).sort((a, b) => ab === 'postado' ? dn(rlPost(b) === 'sem data' ? b.data : rlPost(b)).localeCompare(dn(rlPost(a) === 'sem data' ? a.data : rlPost(a))) : dn(b.data).localeCompare(dn(a.data))), tudo = P.flatMap(rlItens);
       const per = elD('div', 'rl-perfil'), av = elD('div', 'rl-av'), im = elD('img'), st = elD('div', 'rl-nums'); im.alt = ''; av.append(im); fotoUrl('recados-fotos/avatar-may-192.png').then(u => { im.src = u; }).catch(() => {});
       const num = (n, t) => { const d = elD('div'); d.append(elD('b', '', String(n)), elD('small', '', t)); st.append(d); };
       num(P.length, P.length === 1 ? 'Projeto' : 'Projetos'); num(tudo.filter(([p, t]) => (rlDec(p, t) || {}).status === 'aprovado').length, 'Aprovados'); num(tudo.filter(([p, t]) => !rlDec(p, t)).length, 'Pra ver');
@@ -7683,6 +7684,7 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
         pe.innerHTML = !p.video && !nT && !p.capa ? '' : svg(p.video ? 'play' : 'nota'); pe.append(elD('span', '', p.capa ? p.titulo : p.video ? 'Vídeo' : !nT ? 'Sem vídeo' : nT + (nT === 1 ? ' trilha' : ' trilhas'))); b.append(cap, pe);   // #492: projeto sem vídeo e sem trilha vai sem ícone, pro "Sem vídeo" caber no cartão
         if (p.video && p.video.versao) { const q = rlQuando(p.video.quando), v = elD('span', 'rl-versao', 'v' + p.video.versao); b.setAttribute('aria-label', b.getAttribute('aria-label') + (p.parte ? ', parte ' + p.parte.replace('/', ' de ') : '') + ', versão ' + p.video.versao + (!q ? '' : q.includes(':') ? ', de hoje às ' + q : ', de ' + q)); b.append(v); if (p.parte) b.append(elD('span', 'rl-versao rl-versao-parte', p.parte));   // #526: vídeo em partes ("parte": "1/2" no reels.json) numa pílula embaixo do v5 ("v5 · 2/2" numa linha ficava a 4 px da hora)
           if (q) { b.classList.add('rl-com-q'); b.append(elD('span', 'rl-versao rl-versao-q', q)); } }   // #520: a hora/dia numa 2ª pílula no lugar do lápis (May 20:48), que desce pra baixo dela; numa linha só com o v16 encostava no lápis na capa de 102 px   // #510 (May 26/11 12:06): versão do vídeo na capa, sem abrir; canto de cima esquerdo, longe do Novo e do lápis (Sigma 12:09)
+        if (tp !== 'recurso') b.append(elD('span', 'rl-tipo', p.tipo === 'story' ? 'Story' : 'Reel'));   // #552 (Sigma 23:15): reel e story na mesma aba, etiqueta pra distinguir de longe
         if (sl && sl !== 'ajuste') { const s = elD('span', 'rl-selo ' + sl); if (sl === 'novo') s.textContent = 'Novo'; else s.innerHTML = svg('ok'); b.append(s); }   // #520 (May 20:54 "tira o lápis, não quero ele"): o ajuste pedido sai da capa; segue no aria-label e nos números
         g.append(b);
       });
@@ -7868,6 +7870,11 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
           if (p.video) info.append(hd(), nb, rlLinha(p, null, pintaInfo)); else info.append(nb);   // #492: sem vídeo também grava (só a voz)
           if (!p.legenda || !rlLegTx(p)) { const eb = bt('rl-bt rl-nar-bt', '', () => { if (!p.legenda) p.legenda = { texto: '', versao: 1, dono: 'Hermes' }; rlEdita(p, pintaInfo); }); eb.innerHTML = icone('pen'); eb.append(elD('span', '', 'Escrever legenda')); info.append(eb); }
           if (p.nota) info.append(elD('p', 'rl-nota', p.nota));
+          if (p.tipo !== 'recurso') { const ja = rlPost(p), pb = bt('rl-bt rl-nar-bt' + (ja ? '' : ' rec'), '', async () => {   // #552: Postei marca dia e hora (reels-may.json), tem desfazer; postado volta pra Editando pelo mesmo botão
+            const marca = v => gravaJson(RM_ARQ, dd => { dd.postados = dd.postados || {}; dd.postados[p.id] = v; }, 'Reels: ' + (v ? 'postou ' : 'voltou pra edição ') + p.id + ' pelo app', { decisoes: {} });
+            pb.disabled = true; const nv = await marca(ja ? false : edAgora()); if (!nv) { pb.disabled = false; showNote('Não guardou. Confere a internet.', true); return; } RM = nv; fecha(); rlMonta();
+            edFaixaDesfazer(ja ? p.titulo + ' voltou pra Editando' : p.titulo + ' foi pra Postado', async () => { const n2 = await marca(ja); if (n2) { RM = n2; rlMonta(); } }); });
+            pb.innerHTML = icone(ja ? 'back' : 'check'); pb.append(elD('span', '', ja ? 'Voltar pra Editando' : 'Postei')); if (ja) info.append(elD('p', 'rl-nota', ja === 'sem data' ? 'Postado (sem data)' : 'Postado em ' + ja)); info.append(pb); }
           if (p._dela) { const ap = bt('rl-apaga', 'Apagar projeto', async () => { if (!ap.dataset.conf) { ap.dataset.conf = '1'; ap.textContent = 'Toca de novo pra apagar'; ap.classList.add('confirma'); return; }   // nada se apaga: marca apagado c/ data e tem desfazer (Sigma 00:06)
             const marca = desf => gravaJson(RM_ARQ, dd => { const x = (dd.projetos || []).find(y => y.id === p.id); if (x) { if (desf) delete x.apagado; else x.apagado = edAgora(); } }, 'Reels: ' + (desf ? 'desfez apagar ' : 'apagou ') + p.id + ' pelo app', { decisoes: {} });
             const nv = await marca(false); if (!nv) { showNote('Não apagou. Confere a internet.', true); return; } RM = nv; fecha(); rlMonta();
@@ -7880,7 +7887,7 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
     };
     const rlAbas = () => {
       const ab = rlAbaAt(), gr = ab !== 'enviar'; abas.replaceChildren();
-      [['reels', 'Reels', 'video'], ['stories', 'Stories', 'story'], ['recursos', 'Recursos', 'recurso'], ['enviar', 'Enviar', 'sobe']].forEach(([k, t, ic]) => { const b = bt('rl-aba' + (k === ab ? ' on' : ''), '', () => { if (k === ab) return; store.set('rl-aba', k); rlAbas(); }); b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(k === ab)); b.innerHTML = svg(ic); b.append(elD('span', '', t)); abas.append(b); });
+      [['editando', 'Editando', 'video'], ['postado', 'Postado', 'ok'], ['recursos', 'Recursos', 'recurso'], ['enviar', 'Enviar', 'sobe']].forEach(([k, t, ic]) => { const b = bt('rl-aba' + (k === ab ? ' on' : ''), '', () => { if (k === ab) return; store.set('rl-aba', k); rlAbas(); }); b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(k === ab)); b.innerHTML = svg(ic); b.append(elD('span', '', t)); abas.append(b); });
       grade.hidden = !gr; raiz.hidden = gr; rlPara();
       if (!gr && !dbxFoi) { dbxFoi = true; pinta(); }
       if (gr) RL ? rlMonta() : rlPinta();
