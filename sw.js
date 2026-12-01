@@ -1,3 +1,4 @@
+// v706 #553 Estudio: sem a aba Enviar (bruto vai sempre pelo Drive, May 01/12 11:25)
 // v705 Estudio: dia do cabecalho do video = dia da versao; "2 antigas" sem quebrar
 // v704 Estudio: hora junto da versao em toda tela do video (card, lista do projeto, linha da versao, antigas)
 // v703 Estudio: projetos com varios videos (Lion Man, War Pigs...), do menor pro maior, c/ versoes antigas
