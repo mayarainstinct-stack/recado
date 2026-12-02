@@ -1,3 +1,4 @@
+// v710 #558 Estudio: Pedir ajuste com texto --fg (amarelo so na borda), popups do Estudio no rosa
 // v709 #558 Estudio: telas de dentro herdam o tema do painel (rlTema), rosa #D6245F (AA), botao Novo projeto visivel
 // v708 #557 Estudio: marca NOVO = o que ela ainda nao abriu (vistos no reels-may.json, capa apaga ao entrar, item ao abrir)
 // v707 #553 Estudio: as 3 abas dividem a largura toda (Sigma 13:49)
