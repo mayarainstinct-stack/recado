@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-01.707">
+<meta name="app-versao" content="2026-12-02.708">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <title>Recados</title>
@@ -20,7 +20,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="base.css?v=2026-12-01.707"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-02.708"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -7634,6 +7634,26 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
     const rlHora = q => { const m = /^(\d\d)\/(\d\d)\/(\d{4})(?: (\d\d:\d\d))?/.exec(q || ''); if (!m) return ''; const h = new Date(), z = n => String(n).padStart(2, '0'), hoje = m[1] === z(h.getDate()) && m[2] === z(h.getMonth() + 1) && +m[3] === h.getFullYear(); return m[4] ? (hoje ? m[4] : m[1] + '/' + m[2] + ' ' + m[4]) : m[1] + '/' + m[2]; };   // May 01/12 10:24 e 10:47: a hora da versão em toda tela do vídeo (de outro dia: dia + hora)
     const rlChave = (p, t) => p.id + '/' + (t ? t.id : 'video') + '@' + ((t || p.video || {}).versao || 1);   // versão nova = chave nova: volta pra "Pra ver"
     const rlDec = (p, t) => ((RM && RM.decisoes) || {})[rlChave(p, t)] || null;
+    // #557 (May 02/12 10:57 "aparecer o novo se eu não tiver entrado dentro da página"): NOVO = entrou depois da última vez que ela abriu; o visto vai no reels-may.json (vistos.itens[chave] e vistos.proj[id] = chaves que existiam quando ela entrou), vale no celular e no PC
+    // Sigma 10:59: capa apaga ao ENTRAR no projeto, item só ao abrir ele; junta e grava no máx 1 vez a cada 30 s ou ao sair; sem rede fica guardado no aparelho e vai depois
+    const RL_PEND = 'rl-vistos-pend', rlPendLe = () => { try { const j = JSON.parse(store.get(RL_PEND) || 'null'); return j && j.itens ? j : { itens: {}, proj: {} }; } catch (e) { return { itens: {}, proj: {} }; } };
+    let rlPend = rlPendLe(), rlPendT = null;
+    const rlVis = () => (RM && RM.vistos) || null, rlVisto = k => !!(((rlVis() || {}).itens || {})[k] || rlPend.itens[k]);
+    const rlChaves = p => rlItens(p).map(([q, t]) => rlChave(q, t));
+    const rlProjNovo = p => { if (!rlVis()) return false; const ja = new Set([...(((rlVis() || {}).proj || {})[p.id] || []), ...(rlPend.proj[p.id] || [])]); return rlChaves(p).some(k => !rlVisto(k) && !ja.has(k)); };
+    const rlGravaVistos = async () => {
+      clearTimeout(rlPendT); rlPendT = null; const pe = JSON.parse(JSON.stringify(rlPend)); if (!Object.keys(pe.itens).length && !Object.keys(pe.proj).length) return;
+      const nv = await gravaJson(RM_ARQ, dd => { const v = dd.vistos = dd.vistos || {}; v.itens = Object.assign(v.itens || {}, pe.itens); v.proj = v.proj || {}; Object.entries(pe.proj).forEach(([id, ks]) => { v.proj[id] = [...new Set([...(v.proj[id] || []), ...ks])]; }); }, 'Reels: visto pelo app', { decisoes: {} });
+      if (!nv) { rlPendT = setTimeout(rlGravaVistos, 30000); return; }
+      RM = nv; Object.keys(pe.itens).forEach(k => { if (rlPend.itens[k] === pe.itens[k]) delete rlPend.itens[k]; }); Object.entries(pe.proj).forEach(([id, ks]) => { const r = (rlPend.proj[id] || []).filter(k => !ks.includes(k)); if (r.length) rlPend.proj[id] = r; else delete rlPend.proj[id]; });
+      store.set(RL_PEND, Object.keys(rlPend.itens).length || Object.keys(rlPend.proj).length ? JSON.stringify(rlPend) : '');
+    };
+    window.rlGravaVistosAt = rlGravaVistos; if (!window.rlVistoOuve) { window.rlVistoOuve = 1; const sai = () => { if (window.rlGravaVistosAt) window.rlGravaVistosAt(); }; addEventListener('pagehide', sai); document.addEventListener('visibilitychange', () => { if (document.hidden) sai(); }); }
+    const rlMarca = (ks, proj) => {   // ks = itens abertos; proj = [id, chaves do projeto] quando ela entra nele
+      if (!rlVis()) return; const h = edAgora(); let mudou = false; ks.forEach(k => { if (!rlVisto(k)) { rlPend.itens[k] = h; mudou = true; } });
+      if (proj) { const ja = new Set([...(((rlVis() || {}).proj || {})[proj[0]] || []), ...(rlPend.proj[proj[0]] || [])]), nov = proj[1].filter(k => !ja.has(k)); if (nov.length) { rlPend.proj[proj[0]] = [...(rlPend.proj[proj[0]] || []), ...nov]; mudou = true; } }
+      if (!mudou) return; store.set(RL_PEND, JSON.stringify(rlPend)); if (!rlPendT) rlPendT = setTimeout(rlGravaVistos, 30000); rlAbas();
+    };
     const rlLeg = p => ({ ...p.legenda, id: 'legenda', nome: 'Legenda' }), rlLegTx = p => (((RM && RM.legendas) || {})[p.id] || {}).texto || p.legenda.texto;   // #484: a edição dela fica no reels-may.json e vale por cima
     // 01/12/2026 (May): projeto com VÁRIOS vídeos ("videos": [{id, titulo, duracao_s, video, historico...}]); projeto antigo só com "video" segue igual.
     // Cada vídeo vira um "mini-projeto" (rlPv) com o id do vídeo: decisão, narração e legenda ficam na chave do vídeo (id antigo = decisões já gravadas valem). Menor primeiro; sem duração vai pro fim.
@@ -7673,9 +7693,10 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
     const RL_TIPO = { editando: 'reel', postado: 'reel', recursos: 'recurso' }, RL_TX = { editando: ['Editando', 'Reel e story em andamento. Toca pra ver e aprovar.', 'Nada em edição. Toca em Novo projeto pra começar a narração e a legenda antes do vídeo.'], postado: ['Postado', 'O que já foi pro Instagram, mais novo em cima.', 'Nada postado ainda. Abre um projeto e toca em Postei.'], recursos: ['Recursos', 'Vinheta, logo e loop pra usar dentro dos vídeos.', 'Nenhum recurso ainda.'] };   // #552 (May 30/11 22:49): Reels e Stories viraram Editando e Postado; o "tipo" segue no reels.json (sem tipo = reel) e vira etiqueta no card (Sigma 23:15)
     const rlPost = p => { const v = ((RM && RM.postados) || {})[p.id]; return v === undefined ? p.postado || null : v || null; };   // #552: "Postei" dela vai no reels-may.json (postados[id]); o reels.json pode trazer postado: "sem data" dos já postados antes do botão
     const rlAbaAt = () => { const a = store.get('rl-aba'); return RL_TX[a] ? a : 'editando'; };
+    const rlDaAba = ab => { const tp = RL_TIPO[ab] || 'reel'; return rlProjetos().filter(p => !p.apagado && (tp === 'recurso' ? p.tipo === 'recurso' : p.tipo !== 'recurso' && !!rlPost(p) === (ab === 'postado'))); };   // #557: a mesma conta serve pro número de NOVO de cada aba
     const rlMonta = () => {
       if (rlProjRep) rlProjRep();   // a lista de vídeos do projeto aberto acompanha o aprovar / pedir ajuste
-      const ab = rlAbaAt(), tp = RL_TIPO[ab] || 'reel', P = rlProjetos().filter(p => !p.apagado && (tp === 'recurso' ? p.tipo === 'recurso' : p.tipo !== 'recurso' && !!rlPost(p) === (ab === 'postado'))).sort((a, b) => ab === 'postado' ? dn(rlPost(b) === 'sem data' ? b.data : rlPost(b)).localeCompare(dn(rlPost(a) === 'sem data' ? a.data : rlPost(a))) : dn(b.data).localeCompare(dn(a.data))), tudo = P.flatMap(rlItens);
+      const ab = rlAbaAt(), tp = RL_TIPO[ab] || 'reel', P = rlDaAba(ab).sort((a, b) => ab === 'postado' ? dn(rlPost(b) === 'sem data' ? b.data : rlPost(b)).localeCompare(dn(rlPost(a) === 'sem data' ? a.data : rlPost(a))) : dn(b.data).localeCompare(dn(a.data))), tudo = P.flatMap(rlItens);
       const per = elD('div', 'rl-perfil'), av = elD('div', 'rl-av'), im = elD('img'), st = elD('div', 'rl-nums'); im.alt = ''; av.append(im); fotoUrl('recados-fotos/avatar-may-192.png').then(u => { im.src = u; }).catch(() => {});
       const num = (n, t) => { const d = elD('div'); d.append(elD('b', '', String(n)), elD('small', '', t)); st.append(d); };
       if (ab === 'postado') { const h = new Date(), mes = '/' + pad(h.getMonth() + 1) + '/' + h.getFullYear(); num(P.length, P.length === 1 ? 'Postado' : 'Postados'); num(P.filter(p => String(rlPost(p)).split(' ')[0].endsWith(mes)).length, 'Este mês'); }   // #552 (Sigma 23:30): postado não tá "pra ver"; aqui os números são do que já foi pro Instagram
@@ -7696,7 +7717,8 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
         if (tp !== 'recurso') b.append(elD('span', 'rl-tipo', p.tipo === 'story' ? 'Story' : 'Reel'));   // #552 (Sigma 23:15): reel e story na mesma aba, etiqueta pra distinguir de longe
         if (nV === 1) { const v1 = rlPv(p)[0].video, q1 = rlHora(v1.quando); if (v1.versao) b.append(elD('span', 'rl-versao', 'v' + v1.versao)); if (q1) { b.classList.add('rl-com-q'); b.append(elD('span', 'rl-versao rl-versao-q', q1)); } }   // projeto no formato novo com 1 vídeo só: versão e hora como no antigo
         if (nV > 1) { const ord = q => { const m = /^(\d\d)\/(\d\d)\/(\d{4})(?: (\d\d:\d\d))?/.exec(q || ''); return m ? m[3] + m[2] + m[1] + (m[4] || '') : ''; }, qs = rlPv(p).map(v => v.video.quando).filter(Boolean).sort((x, y) => ord(y).localeCompare(ord(x))); if (qs.length) b.append(elD('span', 'rl-versao', rlHora(qs[0]))); b.append(elD('span', 'rl-versao rl-versao-n', nV + ' vídeos')); }   // 01/12/2026: projeto com vários vídeos mostra quantos
-        if (sl && sl !== 'ajuste') { const s = elD('span', 'rl-selo ' + sl); if (sl === 'novo') s.textContent = 'Novo'; else s.innerHTML = svg('ok'); b.append(s); }   // #520 (May 20:54 "tira o lápis, não quero ele"): o ajuste pedido sai da capa; segue no aria-label e nos números
+        const nn = rlProjNovo(p); if (nn) b.setAttribute('aria-label', b.getAttribute('aria-label') + ', novo');
+        if (nn || sl === 'aprovado') { const s = elD('span', 'rl-selo ' + (nn ? 'novo' : 'aprovado')); if (nn) s.textContent = 'Novo'; else s.innerHTML = svg('ok'); b.append(s); }   // #557 (May 10:57): Novo agora é só o que ela ainda não viu; o sem decisão sai da capa e fica no número Pra ver   // #520 (May 20:54 "tira o lápis, não quero ele"): o ajuste pedido sai da capa; segue no aria-label e nos números
         g.append(b);
       });
     };
@@ -7704,7 +7726,9 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
       grade.replaceChildren(skCarga());
       try { const [a, b] = await Promise.all([lerArquivo(RL_ARQ), lerArquivo(RM_ARQ).catch(e => { if (e.status === 404) return '{}'; throw e; })]); RL = JSON.parse(a); RM = JSON.parse(b || '{}'); }
       catch (e) { grade.replaceChildren(elD('p', 'dbx-vazio', 'Não abriu. Confere a internet.'), bt('dbx-bt', 'Tentar de novo', rlPinta)); return; }
-      rlMonta();
+      if (!RM.vistos) { const base = { itens: {}, proj: {} }, h = edAgora(); rlProjetos().forEach(p => { const ks = rlChaves(p); ks.forEach(k => { base.itens[k] = h; }); base.proj[p.id] = ks; }); const nv = await gravaJson(RM_ARQ, dd => { if (!dd.vistos) dd.vistos = base; }, 'Reels: vistos começam (tudo que já existia conta como visto)', { decisoes: {} }); if (nv) RM = nv; }   // #557: 1ª vez não acende tudo
+      if (Object.keys(rlPend.itens).length || Object.keys(rlPend.proj).length) rlPendT = rlPendT || setTimeout(rlGravaVistos, 3000);   // ficou guardado sem rede: manda agora
+      rlAbas();   // #557: redesenha as abas também (o número de NOVO só existe depois de ler os JSON); rlAbas chama o rlMonta
     };
     const rlGrava = async (p, t, novo, repinta, desfazendo) => {
       const k = rlChave(p, t), ant = rlDec(p, t), ver = (t || p.video).versao || 1, nome = (t ? (t.id === 'legenda' ? 'legenda' : 'trilha "' + t.nome + '"') : 'vídeo') + ' de ' + p.titulo + ' (versão ' + ver + ')', dono = t ? (t.dono || 'Orfeu') : (p.video.dono || 'Hermes');
@@ -7863,14 +7887,17 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
         rlPv(pf).forEach(pv => {
           const d = rlDec(pv, null), st = d ? d.status : 'novo', b = bt('rl-vid', '', () => rlAbre(pv)), im = elD('span', 'rl-vid-im'), tx = elD('span', 'rl-vid-tx'), ver = pv.video.versao;
           if (pv.video.quadro) { const i = elD('img'); i.alt = ''; fotoUrl(pv.video.quadro).then(u => { i.src = u; }).catch(() => {}); im.append(i); }
+          const vn = rlVis() && rlChaves(pv).some(k => !rlVisto(k)); if (vn) b.classList.add('rl-vid-novo');
           tx.append(elD('b', '', pv._vtitulo), elD('small', '', [pv._dur > 0 ? rlMmss(pv._dur) : '', ver ? 'versão ' + ver + (rlHora(pv.video.quando) ? ' · ' + rlHora(pv.video.quando) : '') : '', (pv.historico || []).length ? (pv.historico.length === 1 ? '1 antiga' : pv.historico.length + ' antigas') : ''].filter(Boolean).join(' · ')));
           b.setAttribute('aria-label', pv._vtitulo + (pv._dur > 0 ? ', ' + rlMmss(pv._dur) : '') + (ver ? ', versão ' + ver : '') + ', ' + (st === 'aprovado' ? 'aprovado' : st === 'ajuste' ? 'ajuste pedido' : 'pra ver'));
+          if (vn) { tx.prepend(elD('span', 'rl-novo-tag', 'Novo')); b.setAttribute('aria-label', b.getAttribute('aria-label') + ', novo'); }
           b.append(im, tx, elD('span', 'rl-chip ' + st, st === 'aprovado' ? 'Aprovado' : st === 'ajuste' ? 'Ajuste' : 'Pra ver')); lista.append(b);
         });
       };
       rlProjRep = pinta; pinta(); ov.append(topo, lista); document.body.append(ov);
     };
     const rlAbre = p => {
+      if (!p._pai) rlMarca([], [p.id, rlChaves(p)]);   // #557: entrou no projeto, a capa apaga; os itens de dentro seguem NOVO até ela abrir cada um
       if (p.videos) { const L = rlPv(p); if (L.length === 1) return rlAbre(L[0]); if (L.length) return rlAbreProj(p, L); }
       const ov = elD('div', 'rl-ver'), topo = elD('div', 'rl-ver-topo'), midia = elD('div', 'rl-ver-midia'), info = elD('div', 'rl-ver-info'), xb = elD('button', 'pp-x rl-x'), tt = elD('div');
       ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-label', p.titulo); ov.style.setProperty('--c', '#E1306C'); xb.type = 'button'; xb.innerHTML = icone('close'); xb.setAttribute('aria-label', 'Fechar');
@@ -7895,9 +7922,10 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
         catch (e) { if (lk) open(lk, '_blank'); else showNote('Não baixou: confere a internet.', true); } b.innerHTML = t0; b.disabled = false; });
         b.innerHTML = icone('download'); b.append(elD('span', '', 'Salvar vídeo em HD')); b.setAttribute('aria-label', 'Salvar vídeo em HD de ' + p.titulo); return b; };   // May 21:02: o arquivo ORIGINAL do render, sem recomprimir; no iPhone abre o compartilhar com "Salvar vídeo"
       let aba = 'video', abaAnt = 0; const abasV = elD('div', 'rl-ver-abas'), baixo = elD('div', 'rl-ver-baixo'); abasV.setAttribute('role', 'tablist'); baixo.append(abasV, info);   // #490 May 23:38: tela em abas; Sigma 23:48: abre sempre no Vídeo, Copiar no topo da Legenda, trilha para ao trocar
+      const rlChAba = k => k === 'video' ? (p.video ? [rlChave(p, null)] : []) : k === 'legenda' ? (p.legenda ? [rlChave(p, rlLeg(p))] : []) : k === 'trilha' ? (p.trilhas || []).map(t => rlChave(p, t)) : [];   // #557: o que cada aba mostra; abriu a aba, viu
       const pintaInfo = () => { const tem = [['video', 'Vídeo', true], ['legenda', 'Legenda', !!p.legenda && !!rlLegTx(p)], ['trilha', 'Trilha', !!(p.trilhas || []).length], ['narracoes', 'Narrações', !!rlNarracoes(p).length]].filter(x => x[2]), ks = tem.map(x => x[0]); if (!ks.includes(aba)) aba = ks[0];
-        abasV.replaceChildren(); abasV.hidden = ks.length < 2; tem.forEach(([k, t]) => { const b = bt('rl-aba' + (k === aba ? ' on' : ''), t, () => { if (k === aba) return; rlPara(); abaAnt = ks.indexOf(aba); aba = k; pintaInfo(); info.scrollTop = 0; }); b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(k === aba)); abasV.append(b); });
-        info.replaceChildren(); info.dataset.dir = ks.indexOf(aba) < abaAnt ? 'esq' : 'dir';
+        abasV.replaceChildren(); abasV.hidden = ks.length < 2; tem.forEach(([k, t]) => { const b = bt('rl-aba' + (k === aba ? ' on' : ''), t, () => { if (k === aba) return; rlPara(); abaAnt = ks.indexOf(aba); aba = k; pintaInfo(); info.scrollTop = 0; }); if (k !== aba && rlVis() && rlChAba(k).some(c => !rlVisto(c))) { b.classList.add('rl-aba-novo'); b.append(elD('i', 'rl-aba-ponto')); b.setAttribute('aria-label', t + ', novo'); } b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(k === aba)); abasV.append(b); });
+        info.replaceChildren(); info.dataset.dir = ks.indexOf(aba) < abaAnt ? 'esq' : 'dir'; rlMarca(rlChAba(aba));
         if (aba === 'video') { const nb = bt('rl-bt rl-nar-bt', '', () => rlNarra(p, pintaInfo)); nb.innerHTML = icone('mic'); nb.append(elD('span', '', 'Gravar narração'));
           if (p.video) info.append(hd(), nb, rlLinha(p, null, pintaInfo)); else info.append(nb);   // #492: sem vídeo também grava (só a voz)
           const vel = (p.historico || []).map(h => h.video || h).filter(h => h && h.versao).sort((a, b) => b.versao - a.versao);   // 01/12/2026: versões antigas do vídeo (o arquivo velho sai do repo; fica o registro)
@@ -7922,7 +7950,7 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
     };
     const rlAbas = () => {
       const ab = rlAbaAt(), gr = ab !== 'enviar'; abas.replaceChildren();
-      [['editando', 'Editando', 'video'], ['postado', 'Postado', 'ok'], ['recursos', 'Recursos', 'recurso']].forEach(([k, t, ic]) => { const b = bt('rl-aba' + (k === ab ? ' on' : ''), '', () => { if (k === ab) return; store.set('rl-aba', k); rlAbas(); }); b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(k === ab)); b.innerHTML = svg(ic); b.append(elD('span', '', t)); abas.append(b); });
+      [['editando', 'Editando', 'video'], ['postado', 'Postado', 'ok'], ['recursos', 'Recursos', 'recurso']].forEach(([k, t, ic]) => { const b = bt('rl-aba' + (k === ab ? ' on' : ''), '', () => { if (k === ab) return; store.set('rl-aba', k); rlAbas(); }); b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(k === ab)); b.innerHTML = svg(ic); b.append(elD('span', '', t)); const nN = RL && rlVis() ? rlDaAba(k).filter(rlProjNovo).length : 0; if (nN) { b.append(elD('span', 'rl-aba-n', String(nN))); b.setAttribute('aria-label', t + ', ' + nN + (nN === 1 ? ' novo' : ' novos')); } abas.append(b); });   // #557: número de projetos com NOVO em cada aba
       grade.hidden = !gr; raiz.hidden = gr; rlPara();
       if (!gr && !dbxFoi) { dbxFoi = true; pinta(); }
       if (gr) RL ? rlMonta() : rlPinta();
