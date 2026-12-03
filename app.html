@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-03.713">
+<meta name="app-versao" content="2026-12-03.714">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <title>Recados</title>
@@ -20,7 +20,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="base.css?v=2026-12-03.713"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-03.714"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -7714,17 +7714,19 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
       rlGuardaMapa(RL_TAM, Object.fromEntries(out.map(x => [x.k.url, x.n]))); return { c, out };
     };
     const rlTeto = async fica => { try { const { c, out } = await rlGuardados(), uso = rlMapa(RL_USO); let tot = out.reduce((s, x) => s + x.n, 0); for (const x of out.sort((a, b) => a.uso - b.uso)) { if (tot <= RL_TETO) break; if (x.k.url === fica) continue; await c.delete(x.k); delete uso[x.k.url]; tot -= x.n; } rlGuardaMapa(RL_USO, uso); } catch (e) {} };
+    const rlSai = (el, fim) => { if (el.classList.contains('rl-sai')) return; el.classList.add('rl-sai'); setTimeout(() => { el.remove(); if (fim) fim(); }, 260); };   // Sigma 08:13 (nada aparece nem some do nada): entra deslizando da direita e sai voltando pra direita, sem fade
     const rlLimpa = async () => {   // botão à vista embaixo à direita (Sigma 07:45): apaga do celular só as cópias dos vídeos; o Estúdio e o repo ficam e abrir de novo baixa outra vez
       const eu = rlLimpa.n = (rlLimpa.n || 0) + 1; if (!('caches' in window)) return;
       let g; try { g = await rlGuardados(); } catch (e) { return; }
       if (eu !== rlLimpa.n) return;
-      const { c, out } = g, tot = out.reduce((s, x) => s + x.n, 0); if (!out.length) { lugar.replaceChildren(); return; }
+      const { c, out } = g, tot = out.reduce((s, x) => s + x.n, 0), atual = lugar.firstElementChild;
+      if (!out.length) { if (atual && atual.classList.contains('rl-limpa') && !atual.disabled) rlSai(atual); return; }   // a pílula de MB livres fica os 4 s dela
       const b = bt('rl-bt rec rl-limpa', 'Limpar vídeos (' + rlTamTx(tot) + ')', () => {
         const ov = elD('div', 'fixa-pop rl-pop'), card = elD('div', 'pp-card'), ops = elD('div', 'pp-ops'); ov.style.setProperty('--c', '#D6245F'); rlTema(ov);
-        const sim = bt('pp-op rec', 'Apagar', async () => { ov.remove(); b.disabled = true; b.textContent = 'Limpando...'; await Promise.all(out.map(x => c.delete(x.k).catch(() => {}))); Object.keys(rlVideos).forEach(k => { try { URL.revokeObjectURL(rlVideos[k]); } catch (e) {} delete rlVideos[k]; }); const ok = elD('p', 'rl-limpa-ok', rlTamTx(tot) + ' livres no celular'); ok.setAttribute('role', 'status'); lugar.replaceChildren(ok); setTimeout(() => { if (ok.isConnected) rlLimpa(); }, 4000); });
-        ops.style.marginTop = '16px'; ops.append(bt('pp-op', 'Agora não', () => ov.remove()), sim); card.append(elD('div', 'pp-perg', 'Apagar do celular ' + (out.length === 1 ? 'o vídeo baixado' : 'os ' + out.length + ' vídeos baixados') + ' (' + rlTamTx(tot) + ')?'), elD('p', 'p-nota', 'O Estúdio fica igual; o que você salvou em HD fica em Arquivos > Downloads e sai por lá.'), ops); ov.append(card); ov.onclick = e => { if (e.target === ov) ov.remove(); }; document.body.append(ov);
+        const sim = bt('pp-op rec', 'Apagar', async () => { ov.remove(); b.disabled = true; b.textContent = 'Limpando...'; await Promise.all(out.map(x => c.delete(x.k).catch(() => {}))); Object.keys(rlVideos).forEach(k => { try { URL.revokeObjectURL(rlVideos[k]); } catch (e) {} delete rlVideos[k]; }); const ok = elD('p', 'rl-limpa-ok', rlTamTx(tot) + ' livres no celular'); ok.setAttribute('role', 'status'); rlSai(b, () => { lugar.replaceChildren(ok); setTimeout(() => { if (ok.isConnected) rlSai(ok, rlLimpa); }, 4000); }); });
+        ops.style.marginTop = '16px'; ops.append(bt('pp-op', 'Agora não', () => ov.remove()), sim); card.append(elD('div', 'pp-perg', 'Apagar do celular ' + (out.length === 1 ? 'o vídeo baixado' : 'os ' + out.length + ' vídeos baixados') + ' (' + rlTamTx(tot) + ')?'), elD('p', 'p-nota', 'O Estúdio fica igual; os salvos em HD ficam em Arquivos > Downloads e saem por lá.'), ops); ov.append(card); ov.onclick = e => { if (e.target === ov) ov.remove(); }; document.body.append(ov);
       });
-      b.setAttribute('aria-label', 'Limpar do celular ' + out.length + (out.length === 1 ? ' vídeo baixado, ' : ' vídeos baixados, ') + rlTamTx(tot)); lugar.replaceChildren(b);
+      b.setAttribute('aria-label', 'Limpar do celular ' + out.length + (out.length === 1 ? ' vídeo baixado, ' : ' vídeos baixados, ') + rlTamTx(tot)); if (atual && atual.classList.contains('rl-limpa') && !atual.disabled) { b.classList.add('rl-fica'); atual.replaceWith(b); } else if (!atual) lugar.replaceChildren(b);
     };
     const rlMonta = () => {
       rlLimpa(); if (rlProjRep) rlProjRep();   // a lista de vídeos do projeto aberto acompanha o aprovar / pedir ajuste
