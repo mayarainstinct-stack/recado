@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-03.718">
+<meta name="app-versao" content="2026-12-03.719">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <title>Recados</title>
@@ -20,7 +20,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="base.css?v=2026-12-03.716"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-03.719"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -99,6 +99,7 @@
 <script>
 // ---- Icones da interface (May, 05/11/2026: "interface so com SVG, emoji so na mensagem"). Traco, 24x24, herdam a cor do texto.
 const ICONES_SVG = {
+  share: '<path d="M12 3v12"/><path d="M8 7l4-4 4 4"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/>',
   dropbox: '<rect x="3" y="9.5" width="18" height="11" rx="2"/><path d="M3.4 9.5l-.6-3.2 16.5-3 .6 3.2z"/><path d="M7.5 5.4l2.2 3.4M12.4 4.5l2.2 3.4"/><path d="M10.5 12.6v5l4.2-2.5z"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
@@ -966,6 +967,20 @@ function playerAudio(caminho) {
 const tocando = () => [...feed.querySelectorAll('audio')].some(a => !a.paused);
 // Cartão do 📎 no balão: nome e tamanho; tocar baixa do repo (cache do aparelho até 8 MB) e entrega o arquivo. Trava toque duplo.
 const TIPO_ARQ = { m4a: 'audio/mp4', mp3: 'audio/mpeg', wav: 'audio/wav', aac: 'audio/aac', ogg: 'audio/ogg', flac: 'audio/flac', pdf: 'application/pdf', mp4: 'video/mp4', zip: 'application/zip' };
+const arqCompart = {};
+function compartilhaAudio(caminho, rotulo) {   // v719 May 03/12 16:10: todo áudio com botão Compartilhar visível, abre a folha do iPhone (WhatsApp) com o arquivo
+  const b = elD('button', 'bt-compart'), tx = elD('span', '', 'Compartilhar'); b.type = 'button'; b.innerHTML = icone('share'); b.append(tx); b.setAttribute('aria-label', 'Compartilhar ' + (rotulo || 'áudio'));
+  const nome = caminho.split('/').pop(), volta = t => { tx.textContent = t; b.removeAttribute('aria-busy'); };
+  const manda = async fl => { if (!(navigator.canShare && navigator.canShare({ files: [fl] }))) { baixaArquivo(fl, nome); volta('Compartilhar'); return; } try { await navigator.share({ files: [fl], title: rotulo || nome }); volta('Compartilhar'); } catch (e) { volta(e && e.name === 'NotAllowedError' ? 'Pronto, toca de novo' : 'Compartilhar'); } };   // iPhone recusa se o download demorou: o arquivo já fica guardado e o 2º toque abre na hora
+  b.addEventListener('click', async e => {
+    e.stopPropagation(); if (b.getAttribute('aria-busy') === 'true') return;
+    if (arqCompart[caminho]) { manda(arqCompart[caminho]); return; }
+    b.setAttribute('aria-busy', 'true'); tx.textContent = 'Preparando…';
+    try { const bl = await (await fetch(await fotoUrl(caminho, true))).blob(); arqCompart[caminho] = new File([bl], nome, { type: TIPO_ARQ[(nome.split('.').pop() || '').toLowerCase()] || bl.type || 'audio/mp4' }); manda(arqCompart[caminho]); }
+    catch (er) { volta('Compartilhar'); showNote(msgErro(er, 'preparar o áudio'), true); }
+  });
+  return b;
+}
 function cartaoArquivo(a) {
   const [nm, tm] = (a.rotulo || '').split(' · '), nome = nm || a.caminho.split('/').pop();
   const b = document.createElement('button'); b.type = 'button'; b.className = 'arq-cartao'; b.innerHTML = icone('doc');
@@ -978,7 +993,7 @@ function cartaoArquivo(a) {
     finally { b.removeAttribute('aria-busy'); }
   });
   if (!EXT_MUSICA.test(a.caminho)) return b;
-  const w = elD('div', 'arq-musica'), pl = playerAudio(a.caminho), mc = pl.querySelector('.mic-av'); if (mc) mc.innerHTML = icone('headphones'); w.append(pl, b); return w;   // música: toca ali mesmo e ainda dá pra baixar
+  const w = elD('div', 'arq-musica'), pl = playerAudio(a.caminho), mc = pl.querySelector('.mic-av'); if (mc) mc.innerHTML = icone('headphones'); w.append(pl, compartilhaAudio(a.caminho, nome), b); return w;   // música: toca ali mesmo e ainda dá pra baixar
 }
 // Modelo 3D (v544, 23/11/2026): "🧊 caminho.stl" (ou .3mf, relativo ao Inst) vira cartão no balão; tocar abre o visualizador em tela cheia.
 // O three.js só baixa quando o 1º cartão 3D aparece na tela (jsdelivr, versão fixa); a miniatura fica guardada no aparelho.
@@ -1315,7 +1330,7 @@ function render(items, manterPosicao) {
     mods.forEach(mp => el.append(cartaoModelo(mp)));
     if (it.audio) {
       // áudio só baixa no play (05/11/2026): antes cada redesenho da conversa baixava todos; já baixado = player direto
-      const pl = vivos[it.audio] || playerAudio(it.audio); delete vivos[it.audio]; el.append(pl);
+      const pl = vivos[it.audio] || playerAudio(it.audio); delete vivos[it.audio]; el.append(pl, compartilhaAudio(it.audio));
       const tr = document.createElement('div'); tr.className = 'transcricao';
       tr.textContent = it.transcricao ? '“' + it.transcricao + '”' : 'transcrevendo…';
       if (it.transcricao || it.from === 'may') el.append(tr);   // quem transcreve é a Lyra, só o áudio dela; o de agente ficava "transcrevendo…" pra sempre
