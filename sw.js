@@ -1,3 +1,4 @@
+// v715 #560 Limpar videos sempre a vista: sem video mostra 'Videos baixados: 0 MB' (May 08:22 nao to vendo)
 // v714 #560 volta do Sigma: botao e pilula de Limpar videos entram e saem deslizando pela direita; 'os salvos em HD'
 // v713 #560 Estudio: botao Limpar videos baixados apaga do celular as copias dos videos (o Estudio fica) (May 03/12 07:33)
 // v712 Musica e producao: versao com data e hora; a mais nova vem pela hora tambem (May 02/12 22:05)
