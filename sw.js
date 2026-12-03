@@ -1,3 +1,4 @@
+// v722 linha do tempo do audio com alvo de 44 px pro dedo (Sigma 16:47)
 // v721 audio numa linha so: play, linha do tempo e Compartilhar a direita (May 03/12, LAYOUT-PADRAO)
 // v720 Compartilhar: arquivo baixado antes do toque (share e a 1a coisa do clique no iPhone) e botao em pilula (Sigma 16:31)
 // v719 botao Compartilhar visivel em todo audio (cartao de musica e 🎤), May 03/12 16:10
