@@ -1,3 +1,4 @@
+// v713 #560 Estudio: botao Limpar videos baixados apaga do celular as copias dos videos (o Estudio fica) (May 03/12 07:33)
 // v712 Musica e producao: versao com data e hora; a mais nova vem pela hora tambem (May 02/12 22:05)
 // v711 Musica e producao: so a versao mais nova (pela data) a mostra, as outras em Versoes antigas (N) (May 02/12 21:16)
 // v709 #558 Estudio: telas de dentro herdam o tema do painel (rlTema), rosa #D6245F (AA), botao Novo projeto visivel
