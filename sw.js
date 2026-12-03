@@ -1,3 +1,4 @@
+// v712 Musica e producao: versao com data e hora; a mais nova vem pela hora tambem (May 02/12 22:05)
 // v711 Musica e producao: so a versao mais nova (pela data) a mostra, as outras em Versoes antigas (N) (May 02/12 21:16)
 // v709 #558 Estudio: telas de dentro herdam o tema do painel (rlTema), rosa #D6245F (AA), botao Novo projeto visivel
 // v708 #557 Estudio: marca NOVO = o que ela ainda nao abriu (vistos no reels-may.json, capa apaga ao entrar, item ao abrir)
