@@ -1,3 +1,4 @@
+// v720 Compartilhar: arquivo baixado antes do toque (share e a 1a coisa do clique no iPhone) e botao em pilula (Sigma 16:31)
 // v719 botao Compartilhar visivel em todo audio (cartao de musica e 🎤), May 03/12 16:10
 // v718 cartao de arquivo: se o iPhone recusar o compartilhar (erro que nao e cancelar), baixa o arquivo (Sigma 16:09)
 // v717 cartao de arquivo (📎) abre a folha de compartilhar do iPhone com nome e tipo certos (May 03/12 15:58: audio pro WhatsApp)

@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-03.719">
+<meta name="app-versao" content="2026-12-03.720">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <title>Recados</title>
@@ -20,7 +20,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="base.css?v=2026-12-03.719"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-03.720"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -967,18 +967,27 @@ function playerAudio(caminho) {
 const tocando = () => [...feed.querySelectorAll('audio')].some(a => !a.paused);
 // Cartão do 📎 no balão: nome e tamanho; tocar baixa do repo (cache do aparelho até 8 MB) e entrega o arquivo. Trava toque duplo.
 const TIPO_ARQ = { m4a: 'audio/mp4', mp3: 'audio/mpeg', wav: 'audio/wav', aac: 'audio/aac', ogg: 'audio/ogg', flac: 'audio/flac', pdf: 'application/pdf', mp4: 'video/mp4', zip: 'application/zip' };
-const arqCompart = {};
+const arqCompart = {}, arqBaixando = {};
+const tipoArq = (nome, bl) => TIPO_ARQ[(nome.split('.').pop() || '').toLowerCase()] || (bl && bl.type) || 'audio/mp4';
+function preparaArq(caminho) {   // v720 Sigma 16:31: o arquivo vem ANTES do toque; no iPhone o share só abre se for a 1ª coisa do clique
+  if (arqCompart[caminho]) return Promise.resolve(arqCompart[caminho]);
+  if (!arqBaixando[caminho]) { const nome = caminho.split('/').pop(); arqBaixando[caminho] = fotoUrl(caminho, true).then(u => fetch(u)).then(r => r.blob()).then(bl => (arqCompart[caminho] = new File([bl], nome, { type: tipoArq(nome, bl) }))).finally(() => { delete arqBaixando[caminho]; }); }
+  return arqBaixando[caminho];
+}
+const vigiaCompart = 'IntersectionObserver' in window ? new IntersectionObserver(es => es.forEach(e => { if (!e.isIntersecting) return; vigiaCompart.unobserve(e.target); preparaArq(e.target.dataset.arq).then(() => e.target.dispatchEvent(new Event('pronto'))).catch(() => {}); }), { rootMargin: '300px' }) : null;
 function compartilhaAudio(caminho, rotulo) {   // v719 May 03/12 16:10: todo áudio com botão Compartilhar visível, abre a folha do iPhone (WhatsApp) com o arquivo
-  const b = elD('button', 'bt-compart'), tx = elD('span', '', 'Compartilhar'); b.type = 'button'; b.innerHTML = icone('share'); b.append(tx); b.setAttribute('aria-label', 'Compartilhar ' + (rotulo || 'áudio'));
+  const b = elD('button', 'bt-compart'), tx = elD('span', '', 'Compartilhar'); b.type = 'button'; b.innerHTML = icone('share'); b.append(tx); b.setAttribute('aria-label', 'Compartilhar ' + (rotulo || 'áudio')); b.dataset.arq = caminho;
   const nome = caminho.split('/').pop(), volta = t => { tx.textContent = t; b.removeAttribute('aria-busy'); };
-  const manda = async fl => { if (!(navigator.canShare && navigator.canShare({ files: [fl] }))) { baixaArquivo(fl, nome); volta('Compartilhar'); return; } try { await navigator.share({ files: [fl], title: rotulo || nome }); volta('Compartilhar'); } catch (e) { volta(e && e.name === 'NotAllowedError' ? 'Pronto, toca de novo' : 'Compartilhar'); } };   // iPhone recusa se o download demorou: o arquivo já fica guardado e o 2º toque abre na hora
-  b.addEventListener('click', async e => {
-    e.stopPropagation(); if (b.getAttribute('aria-busy') === 'true') return;
-    if (arqCompart[caminho]) { manda(arqCompart[caminho]); return; }
+  const manda = fl => { if (!(navigator.canShare && navigator.canShare({ files: [fl] }))) { baixaArquivo(fl, nome); return; } navigator.share({ files: [fl], title: rotulo || nome }).catch(e => { if (e && e.name !== 'AbortError') baixaArquivo(fl, nome); }); };
+  b.addEventListener('pronto', () => { if (b.getAttribute('aria-busy') === 'true') volta('Pronto, toca de novo'); });
+  b.addEventListener('click', e => {
+    e.stopPropagation();
+    if (arqCompart[caminho]) { volta('Compartilhar'); manda(arqCompart[caminho]); return; }
+    if (b.getAttribute('aria-busy') === 'true') return;
     b.setAttribute('aria-busy', 'true'); tx.textContent = 'Preparando…';
-    try { const bl = await (await fetch(await fotoUrl(caminho, true))).blob(); arqCompart[caminho] = new File([bl], nome, { type: TIPO_ARQ[(nome.split('.').pop() || '').toLowerCase()] || bl.type || 'audio/mp4' }); manda(arqCompart[caminho]); }
-    catch (er) { volta('Compartilhar'); showNote(msgErro(er, 'preparar o áudio'), true); }
+    preparaArq(caminho).then(() => volta('Pronto, toca de novo')).catch(er => { volta('Compartilhar'); showNote(msgErro(er, 'preparar o áudio'), true); });
   });
+  if (vigiaCompart) vigiaCompart.observe(b); else preparaArq(caminho).catch(() => {});
   return b;
 }
 function cartaoArquivo(a) {
@@ -986,7 +995,8 @@ function cartaoArquivo(a) {
   const b = document.createElement('button'); b.type = 'button'; b.className = 'arq-cartao'; b.innerHTML = icone('doc');
   const tx = document.createElement('span'), sm = elD('small', '', tm || 'Arquivo'); tx.append(elD('b', '', nome), sm); b.append(tx);
   b.addEventListener('click', async e => {
-    e.stopPropagation(); if (b.getAttribute('aria-busy') === 'true') return;
+    e.stopPropagation(); if (arqCompart[a.caminho]) { const fl = arqCompart[a.caminho]; if (navigator.canShare && navigator.canShare({ files: [fl] })) navigator.share({ files: [fl], title: nome }).catch(er => { if (er && er.name !== 'AbortError') baixaArquivo(fl, fl.name); }); else baixaArquivo(fl, fl.name); return; }   // v720 já baixado: share sem espera
+    if (b.getAttribute('aria-busy') === 'true') return;
     b.setAttribute('aria-busy', 'true'); sm.textContent = 'Baixando…';
     try { const u = await fotoUrl(a.caminho, true), bl = await (await fetch(u)).blob(), arq = a.caminho.split('/').pop(), tp = TIPO_ARQ[(arq.split('.').pop() || '').toLowerCase()] || bl.type, fl = new File([bl], arq, { type: tp }); if (navigator.canShare && navigator.canShare({ files: [fl] })) { try { await navigator.share({ files: [fl], title: nome }); } catch (e) { if (e && e.name !== 'AbortError') baixaArquivo(fl, arq); } } else baixaArquivo(fl, arq); sm.textContent = tm || 'Arquivo'; }   // v718 iPhone recusou (não foi 'cancelou'): baixa (Sigma 16:09) | v717 May 03/12 15:58: folha de compartilhar do iPhone (WhatsApp), com nome e tipo certos; sem suporte, baixa
     catch (er) { sm.textContent = 'Não baixou, toca de novo'; showNote(msgErro(er, 'baixar o arquivo'), true); }
