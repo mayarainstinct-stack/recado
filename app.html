@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-02.710">
+<meta name="app-versao" content="2026-12-02.711">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <title>Recados</title>
@@ -4352,14 +4352,18 @@ function abreMusica(m) {
           const et = elD('div', 'tm-etapas'); et.setAttribute('aria-label', 'Etapa ' + e + ' de ' + NE + ': ' + ET[e - 1]); ET.forEach((t, k) => { const s = elD('span', k + 1 === e ? 'atual' : k + 1 < e ? 'foi' : '', k + 1 === e ? e + '/' + NE + ' · ' + t : ''); s.title = t; et.append(s); }); a.append(fd, et);   // 8 etapas em 390 px: só a atual com nome, as outras são ponto
           const gv = (x.gravacoes || []).filter(g => !g.apagado); if (gv.length > 1) { const det = elD('details', 'tm-gravs'); det.open = gravAbertas.has(x.id); det.ontoggle = () => { if (det.open) gravAbertas.add(x.id); else gravAbertas.delete(x.id); }; det.append(elD('summary', '', 'Gravações (' + gv.length + ') · Toca pra ver'));   // com 1 gravação basta o Ouvir a ideia; a lista aparece a partir da 2ª (Sigma 12:06); 2c: cada gravação da música, com ouvir e apagar (confirma antes, fica guardada)
             gv.forEach(g => det.append(linhaGrav(x, g))); a.append(det); }
-          const vs = (x.versoes || []).filter(v => !v.apagado && v.arq);   // v699: versões de áudio da música (mais nova primeiro), cada uma com player e baixar; igual ao Estúdio de criação
-          if (vs.length) { const det = elD('details', 'tm-gravs tm-vers'); det.open = !gravAbertas.has('nv-' + x.id); det.ontoggle = () => { if (det.open) gravAbertas.delete('nv-' + x.id); else gravAbertas.add('nv-' + x.id); }; det.append(elD('summary', '', 'Versões de áudio (' + vs.length + ') · Toca pra ver'));
-            const lista = elD('div', 'tm-vers-lista'); lista.addEventListener('play', ev => { lista.querySelectorAll('audio').forEach(o => { if (o !== ev.target && !o.paused) o.pause(); }); }, true);
-            vs.forEach((v, k) => { const li = elD('div', 'tm-ver' + (k ? '' : ' nova')), cab = elD('div', 'tm-ver-cab'), nm = elD('div'), bx = elD('button', 'tm-ver-bx'); nm.append(elD('b', '', v.nome || 'Versão'), elD('small', '', v.data || ''));
+          const dv = v => { const m = String(v.data || '').match(/(\d{2})\/(\d{2})\/(\d{4})/); return m ? +(m[3] + m[2] + m[1]) : 0; }, vs = (x.versoes || []).map((v, i) => [v, i]).filter(([v]) => !v.apagado && v.arq).sort((p, q) => dv(q[0]) - dv(p[0]) || p[1] - q[1]).map(([v]) => v);   // v699: versões de áudio da música, cada uma com player e baixar; May 02/12 21:16: só a mais nova (pela data) à mostra, as outras em Versões antigas (N), igual ao Reels
+          if (vs.length) { const det = elD('details', 'tm-gravs tm-vers'); det.open = !gravAbertas.has('nv-' + x.id); det.ontoggle = () => { if (det.open) gravAbertas.delete('nv-' + x.id); else gravAbertas.add('nv-' + x.id); }; det.append(elD('summary', '', 'Versão de áudio · Toca pra ver'));
+            const lista = elD('div', 'tm-vers-lista'); lista.addEventListener('play', ev => { det.querySelectorAll('audio').forEach(o => { if (o !== ev.target && !o.paused) o.pause(); }); }, true);
+            const cartao = (v, k) => { const li = elD('div', 'tm-ver' + (k ? '' : ' nova')), cab = elD('div', 'tm-ver-cab'), nm = elD('div'), bx = elD('button', 'tm-ver-bx'); nm.append(elD('b', '', v.nome || 'Versão'), elD('small', '', v.data || ''));
               bx.type = 'button'; bx.innerHTML = icone('download'); bx.setAttribute('aria-label', 'Baixar ' + (v.nome || 'versão'));
               bx.onclick = async () => { if (bx.getAttribute('aria-busy') === 'true') return; bx.setAttribute('aria-busy', 'true'); try { const u = await fotoUrl(v.arq, true); baixaArquivo(await (await fetch(u)).blob(), x.nome.replace(/[^\w\- ()]+/g, '') + ' - ' + (v.nome || 'versao').replace(/[^\w\- ()]+/g, '') + '.mp3'); } catch (er) { showNote(msgErro(er, 'baixar a versão'), true); } finally { bx.removeAttribute('aria-busy'); } };
-              cab.append(nm); if (!k) cab.append(elD('span', 'tm-chip tm-ver-nova', 'Mais nova')); cab.append(bx); li.append(cab, playerAudio(v.arq)); lista.append(li); });
-            det.append(lista); a.append(det); }
+              cab.append(nm); if (!k) cab.append(elD('span', 'tm-chip tm-ver-nova', 'Mais nova')); cab.append(bx); li.append(cab, playerAudio(v.arq)); return li; };
+            lista.append(cartao(vs[0], 0)); det.append(lista);
+            if (vs.length > 1) { const hl = elD('div', 'tm-vers-lista rl-hist-lista'), hb = elD('button', 'rl-hist'); hb.type = 'button'; hb.setAttribute('aria-expanded', 'false'); hb.append(elD('span', '', 'Versões antigas (' + (vs.length - 1) + ')')); hb.insertAdjacentHTML('beforeend', icone('chev')); hl.hidden = true;
+              hb.onclick = () => { const ab = hl.hidden; hl.hidden = !ab; hb.classList.toggle('on', ab); hb.setAttribute('aria-expanded', String(ab)); };
+              vs.slice(1).forEach((v, k) => hl.append(cartao(v, k + 1))); det.append(hb, hl); }
+            a.append(det); }
           if (x.falta) { const f = elD('p', 'tm-falta'); f.append(elD('small', '', 'O que falta'), document.createTextNode(x.falta)); a.append(f); }
           const sr = x.serie && d.itens.find(y => y.id === x.serie && !y.apagado), criada = String(x.criado || '').slice(0, 10);
           if (x.prioridade || x.data || sr || x.genero || criada || x.de_ideia) { const ch = elD('div', 'tm-chips'); if (x.prioridade) ch.append(elD('span', 'tm-chip pri-' + x.prioridade, 'Prioridade ' + ({ alta: 'alta', media: 'média', baixa: 'baixa' }[x.prioridade] || x.prioridade))); if (x.data) ch.append(elD('span', 'tm-chip', 'Prazo ' + edDataBr(x.data))); if (sr) ch.append(elD('span', 'tm-chip', 'Série: ' + sr.nome)); if (x.genero) ch.append(elD('span', 'tm-chip', x.genero)); if (criada) ch.append(elD('span', 'tm-chip mudo', 'Criada ' + criada)); if (x.de_ideia) ch.append(elD('span', 'tm-chip', 'Veio da ideia')); a.append(ch); }   // 2c-2: data de criação no cartão
