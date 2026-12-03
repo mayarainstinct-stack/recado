@@ -1,3 +1,4 @@
+// v717 cartao de arquivo (📎) abre a folha de compartilhar do iPhone com nome e tipo certos (May 03/12 15:58: audio pro WhatsApp)
 // v716 #560 Limpar videos na linha do Novo projeto, a direita, com os MB embaixo (May 08:30); chave estranha nao derruba a conta
 // v715 #560 Limpar videos sempre a vista: sem video mostra 'Videos baixados: 0 MB' (May 08:22 nao to vendo)
 // v714 #560 volta do Sigma: botao e pilula de Limpar videos entram e saem deslizando pela direita; 'os salvos em HD'
