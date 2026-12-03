@@ -1,3 +1,4 @@
+// v716 #560 Limpar videos na linha do Novo projeto, a direita, com os MB embaixo (May 08:30); chave estranha nao derruba a conta
 // v715 #560 Limpar videos sempre a vista: sem video mostra 'Videos baixados: 0 MB' (May 08:22 nao to vendo)
 // v714 #560 volta do Sigma: botao e pilula de Limpar videos entram e saem deslizando pela direita; 'os salvos em HD'
 // v713 #560 Estudio: botao Limpar videos baixados apaga do celular as copias dos videos (o Estudio fica) (May 03/12 07:33)
