@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-04.729">
+<meta name="app-versao" content="2026-12-04.730">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <title>Recados</title>
@@ -20,7 +20,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="base.css?v=2026-12-04.729"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-04.730"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -1379,6 +1379,7 @@ function render(items, manterPosicao) {
       }
       el.append(m);
     }
+    if (it.audio || (it.arquivo && /^recados-(audios|videos)\//i.test(it.arquivo.caminho))) el.append(caixaRespostaAnexo(it));
     if (ops) el.append(ops);   // antes ia num setTimeout e crescia o balão depois da rolagem já restaurada
     feed.append(el);   // resposta nova aparece na hora: sem o "digitando…" de mentira de 900 ms (05/11/2026)
   });
@@ -2380,6 +2381,25 @@ function mostraFixa(items, fila) {   // cópia do balão no topo (o original fic
   // pergunta (❓) salta como popup por cima de qualquer tela do app, sem fechar o que ela está fazendo (May, 06/11/2026 19:06 e 19:18)
   const k = chaveDe(it);
   fixaEl.append(d); fixaEl.hidden = false;   // fora do feed: empurra a conversa pra baixo em vez de cobrir (Sigma, 06/11/2026)
+}
+const rascunhosAnexo = {};
+function caixaRespostaAnexo(it) {
+  const k = chaveDe(it), f = document.createElement('div'), inp = document.createElement('input'), bt = document.createElement('button');
+  f.className = 'resp-anexo'; inp.type = 'text'; inp.placeholder = 'Responder...'; inp.enterKeyHint = 'send'; inp.autocomplete = 'off'; inp.setAttribute('aria-label', 'Responder esta mensagem');
+  bt.type = 'button'; bt.textContent = 'Enviar'; bt.disabled = true;
+  inp.value = rascunhosAnexo[k] || ''; bt.disabled = !inp.value.trim();
+  inp.oninput = () => { rascunhosAnexo[k] = inp.value; bt.disabled = !inp.value.trim(); };
+  ['click', 'touchstart', 'touchend', 'touchmove', 'pointerdown'].forEach(n => f.addEventListener(n, e => e.stopPropagation(), { passive: true }));
+  const manda = async () => {
+    const t = inp.value.trim(); if (!t || bt.disabled) return;
+    bt.disabled = true; inp.value = ''; delete rascunhosAnexo[k];
+    const antes = respondendo; respondendo = { nome: nomeCita(it), trecho: trechoDe(it) || (it.audio ? 'Áudio' : 'Vídeo') };
+    const x = novoPendente(t, [], FILE); respondendo = antes;
+    await enviar(x.p, x.el);
+  };
+  bt.onclick = manda; inp.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); manda(); } };
+  f.append(inp, bt);
+  return f;
 }
 function responder(it) {
   if (!it) { respondendo = null; citando.hidden = true; return; }

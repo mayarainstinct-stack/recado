@@ -1,3 +1,4 @@
+// v730 caixa de resposta embaixo de cada mensagem com audio ou video anexado (Enter ou Enviar grava a resposta citando a mensagem)
 // v729 popup do robo vivo: "Deixa" (principal) a direita, mao direita
 // v728 popup do robo vivo: o destaque (verde) e o "Deixa", "Reiniciar mesmo assim" fica discreto
 // v727 app-versao acompanha o codigo (a v726 nao subiu a marca: iPhone podia seguir com a pagina velha); aviso antigo do botao reiniciar manda avisar na Geral
