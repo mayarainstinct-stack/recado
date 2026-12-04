@@ -1,3 +1,4 @@
+// v728 popup do robo vivo: o destaque (verde) e o "Deixa", "Reiniciar mesmo assim" fica discreto
 // v727 app-versao acompanha o codigo (a v726 nao subiu a marca: iPhone podia seguir com a pagina velha); aviso antigo do botao reiniciar manda avisar na Geral
 // v726 reiniciar robo: o app espera o resultado do PC (15 s, ate 3 min) e, se o robo esta vivo, pergunta "Reiniciar mesmo assim?"
 // v724 trofeus desenhados: Compasso (metronomo, robo da semana 27/11-04/12) e Sempre no Ar (antena, 19-27/11)
