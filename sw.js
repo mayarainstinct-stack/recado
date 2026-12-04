@@ -1,3 +1,4 @@
+// v731 Estudio: video arquivado nao conta; projeto com 1 video ativo abre direto nele (fechar volta pra capa)
 // v729 popup do robo vivo: "Deixa" (principal) a direita, mao direita
 // v728 popup do robo vivo: o destaque (verde) e o "Deixa", "Reiniciar mesmo assim" fica discreto
 // v727 app-versao acompanha o codigo (a v726 nao subiu a marca: iPhone podia seguir com a pagina velha); aviso antigo do botao reiniciar manda avisar na Geral
