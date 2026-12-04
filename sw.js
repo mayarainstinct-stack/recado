@@ -1,3 +1,4 @@
+// v724 trofeus desenhados: Compasso (metronomo, robo da semana 27/11-04/12) e Sempre no Ar (antena, 19-27/11)
 // v723 audio: balao na largura toda, tempo sem quebrar, play 44 px, velocidade embaixo da linha (Sigma 16:50)
 // v722 linha do tempo do audio com alvo de 44 px pro dedo (Sigma 16:47)
 // v721 audio numa linha so: play, linha do tempo e Compartilhar a direita (May 03/12, LAYOUT-PADRAO)
