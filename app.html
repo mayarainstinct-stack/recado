@@ -3272,18 +3272,38 @@ async function pedeReligar(pc, robo) {
   try { const w = await api(apiDe(arq), { method: 'PUT', body: JSON.stringify(corpo) }); if (!w.ok) return null; } catch (e) { return null; }
   store.set('religar-id-' + pc, id); return id;
 }
+function esperaReligar(pc, id, robo, msg, reenvia, fim) {   // v726 04/12/2026: o vigia recusa o 1º pedido com o robô vivo; o app lê resultado-<PC>.txt a cada 15 s por até 3 min e pergunta antes de forçar
+  const vez = msg._religar = id; let n = 0; msg.classList.remove('err'); msg.textContent = 'Enviado, esperando o PC...';
+  const acaba = (t, err) => { msg.textContent = t; msg.classList.toggle('err', !!err); if (fim) fim(); };
+  const olha = async () => {
+    if (msg._religar !== vez) return;
+    let l = null; try { l = (await lerArquivo('casa/pcs/remoto/resultado-' + pc + '.txt')).split(/\r?\n/).filter(x => x.includes(' ' + id + ' ')).pop(); } catch (e) {}
+    if (msg._religar !== vez) return;
+    if (!l) { if (++n < 12) setTimeout(olha, 15000); else acaba('O PC não respondeu ainda.', true); return; }
+    const m = l.match(/religar-robo\s*([^\s:]*)\s*:\s*(.*)$/) || [], nome = m[1] || robo, res = (m[2] || '').trim();
+    if (/^ok\b/.test(res)) return acaba('Reiniciando ' + nome + ' (conversa nova)...');
+    const v = res.match(/vivo:\s*(.*?)\s*(;\s*repita.*)?$/);
+    if (!v) return acaba('Não deu: ' + res.replace(/^recusado\s*\|?\s*/, '') + '.', true);
+    const porque = v[1].replace(/ultima acao/g, 'última ação').replace(/\(ha /g, '(há ');
+    acaba(nome + ' está vivo: ' + porque + '.');
+    const ov = elD('div', 'fixa-pop'), card = elD('div', 'pp-card'), ops = elD('div', 'pp-ops'), sim = elD('button', 'pp-op rec', 'Reiniciar mesmo assim'), nao = elD('button', 'pp-op', 'Deixa'); sim.type = nao.type = 'button'; ops.style.marginTop = '16px';
+    const fecha = () => ov.remove(); nao.onclick = fecha; ov.onclick = e => { if (e.target === ov) fecha(); }; sim.onclick = () => { fecha(); reenvia(); };
+    ops.append(nao, sim); card.append(elD('div', 'pp-perg', nome + ' está vivo: ' + porque + '. Reiniciar mesmo assim?'), ops); ov.append(card); document.body.append(ov);
+  };
+  setTimeout(olha, 15000);
+}
 // Chamar o robô igual o MSN (May 18/11/2026 15:02 e 20:05): cada toque na foto do cartão chacoalha, ele cresce e fica vermelho de bravo; parou de tocar com 3 ou mais, manda o religar-robo do PC dele (o vigia começa cutucando e só sobe se ele não responder)
 const PC_ROBO = { orfeu: 'PC1', sigma: 'PC1', hermes: 'PC1', nyx: 'PC2', lyra: 'PC5' }, ROBOS_VIGIA = ['Orfeu', 'Nyx', 'Vega', 'Hermes', 'Sigma', 'Lyra'];   // mesma lista do $robosOk do vigia-comando.ps1; Sigma e Hermes moram no PC1 (May 24/11 09:54, #442)
 function chamaRobo(av, k, nome) {
   const pc = PC_ROBO[k], n = Math.min(+(av.dataset.n || 0) + 1, 6); av.dataset.n = n; av.style.setProperty('--n', n);
   av.classList.add('chamou', 'brava'); av.classList.remove('chama'); void av.offsetWidth; av.classList.add('chama'); if (navigator.vibrate) navigator.vibrate(60 + n * 20);
   const lado = av.nextElementSibling || av.parentNode; let msg = lado.querySelector('.ct-chamada'); if (!msg) { msg = document.createElement('small'); msg.className = 'ct-chamada'; lado.append(msg); }
-  if (msg) { msg.classList.remove('err'); msg.textContent = !pc ? nome + ' não tem chamada de longe' : n < 3 ? 'Toca mais ' + (3 - n) + (3 - n === 1 ? ' vez' : ' vezes') + ' pra chamar' : 'Chamando ' + nome + '...'; }
+  msg._religar = 0; if (msg) { msg.classList.remove('err'); msg.textContent = !pc ? nome + ' não tem chamada de longe' : n < 3 ? 'Toca mais ' + (3 - n) + (3 - n === 1 ? ' vez' : ' vezes') + ' pra chamar' : 'Chamando ' + nome + '...'; }
   clearTimeout(av._t); av._t = setTimeout(async () => {
     const tot = +av.dataset.n; av.dataset.n = 0; av.style.setProperty('--n', 0); av.classList.remove('chama', 'brava');
     if (!pc || tot < 3) { if (pc) msg.textContent = ''; return; }
-    const id = await pedeReligar(pc, k.charAt(0).toUpperCase() + k.slice(1));
-    msg.textContent = id ? 'Chamei! Em alguns minutos ' + nome + ' responde; se não, ele é reiniciado.' : 'Não deu pra chamar. Veja a internet e tente de novo.'; msg.classList.toggle('err', !id);
+    const R = k.charAt(0).toUpperCase() + k.slice(1), manda = async () => { const id = await pedeReligar(pc, R); if (id) esperaReligar(pc, id, nome, msg, manda); else { msg.textContent = 'Não deu pra chamar. Veja a internet e tente de novo.'; msg.classList.add('err'); } };
+    manda();
   }, 1400);
 }
 function botaoReligar(p, d) {
@@ -3304,7 +3324,8 @@ function botaoReligar(p, d) {
   const religa = async () => {
     b.disabled = true; msg.classList.remove('err'); msg.textContent = 'Enviando o pedido...';
     const id = await pedeReligar(p.pc);
-    if (id) msg.textContent = 'Pedido enviado. Em alguns minutos o ' + robo + ' volta.'; else { msg.textContent = 'Não deu para enviar o pedido. Veja a internet e tente de novo.'; msg.classList.add('err'); }
+    if (id) { esperaReligar(p.pc, id, robo, msg, religa, () => { b.disabled = false; }); return; }
+    msg.textContent = 'Não deu para enviar o pedido. Veja a internet e tente de novo.'; msg.classList.add('err');
     setTimeout(() => { b.disabled = false; }, 15000);
   };
 }
