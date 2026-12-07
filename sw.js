@@ -1,3 +1,4 @@
+// v758 Parede: insignia do Ultimate MK3 vira o dragao do MK (sem texto, reconhecivel)
 // v757 Parede: insignia do A Way Out sem letras (silhueta dos dois personagens da arte oficial)
 // v756 Parede: chip do console so com texto (sem icone)
 // v755 Parede: console em uma palavra, blur atras da capa, insignias proprias (A Way Out, Bomberman 64)
