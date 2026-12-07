@@ -1,3 +1,4 @@
+// v746 Parede: Pokemon Sword 2019/2020
 // v745 Parede: frase do Pokemon X
 // v744 Parede: Pokemon X 2018/2019
 // v743 Parede: datas dos destaques Zerados (MK11 02/07/2025, Miles 07/08/2025, A Way Out 06/10/2026)
