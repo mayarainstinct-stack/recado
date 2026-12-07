@@ -1,4 +1,4 @@
-// v738 Parede: X2/X3/X7/X8 no PS2 do ensino medio (2011 a 2013, durou 3 semanas)
+// v739 Parede: X2/X3 em 2018 (emulador)
 // v734 Parede: anos pela linha do tempo dela (SNES 2003 a 2008, PS2 2008/2009)
 // v733 Parede: Killer Instinct com a frase dela e 2004 a 2006
 // v732 Parede: carta com data, com quem e frase de story; deck da mais antiga pra mais nova (390x844 sem rolar)
