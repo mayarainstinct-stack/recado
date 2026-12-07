@@ -1,4 +1,4 @@
-// v739 Parede: X2/X3 em 2018 (emulador)
+// v740 Parede: X2/X3 com o irmao; Willian como "meu irmao" nas frases
 // v734 Parede: anos pela linha do tempo dela (SNES 2003 a 2008, PS2 2008/2009)
 // v733 Parede: Killer Instinct com a frase dela e 2004 a 2006
 // v732 Parede: carta com data, com quem e frase de story; deck da mais antiga pra mais nova (390x844 sem rolar)
