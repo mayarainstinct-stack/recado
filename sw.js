@@ -1,3 +1,4 @@
+// v748 Parede: frases dos 22 zerados que faltavam (escolhidas pela lembranca dela)
 // v747 Parede: serie na ordem em que ela jogou (Ruby antes do Diamond)
 // v746 Parede: Pokemon Sword 2019/2020
 // v745 Parede: frase do Pokemon X
