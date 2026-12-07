@@ -1,3 +1,4 @@
+// v734 Parede: anos pela linha do tempo dela (SNES 2003 a 2008, PS2 2008/2009)
 // v733 Parede: Killer Instinct com a frase dela e 2004 a 2006
 // v732 Parede: carta com data, com quem e frase de story; deck da mais antiga pra mais nova (390x844 sem rolar)
 // v731 Estudio: video arquivado nao conta; projeto com 1 video ativo abre direto nele (fechar volta pra capa)
