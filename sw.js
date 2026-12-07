@@ -1,3 +1,4 @@
+// v755 Parede: console em uma palavra, blur atras da capa, insignias proprias (A Way Out, Bomberman 64)
 // v754 Parede: insignia do MK vira o dragao do MK1; Sky 2023; Sword 2023/2024
 // v753 Parede: corrige aba Zerados que nao abria (datas antes de usar)
 // v750 Parede: irmao varia entre Banana, Willian e meu irmao
