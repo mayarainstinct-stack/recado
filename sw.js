@@ -1,4 +1,4 @@
-// v741 Parede: Kirby 64 e Bomberman Hero 2016 a 2018 (emulador, com o irmao)
+// v742 Parede: MK X 2022, Injustice 2, MK11 jul/2025 (Aftermath), Bomberman 64
 // v734 Parede: anos pela linha do tempo dela (SNES 2003 a 2008, PS2 2008/2009)
 // v733 Parede: Killer Instinct com a frase dela e 2004 a 2006
 // v732 Parede: carta com data, com quem e frase de story; deck da mais antiga pra mais nova (390x844 sem rolar)
