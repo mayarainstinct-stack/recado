@@ -1,4 +1,4 @@
-// v736 Parede: Pokemon Black 2017/2018 (Morada da Cor, antes da Agely 11/2018)
+// v737 Parede: frases com a pessoa (Morgana, Willian, Gabriel, Emilly, Paulinho, Mel)
 // v734 Parede: anos pela linha do tempo dela (SNES 2003 a 2008, PS2 2008/2009)
 // v733 Parede: Killer Instinct com a frase dela e 2004 a 2006
 // v732 Parede: carta com data, com quem e frase de story; deck da mais antiga pra mais nova (390x844 sem rolar)
