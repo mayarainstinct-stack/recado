@@ -1,3 +1,4 @@
+// v754 Parede: insignia do MK vira o dragao do MK1; Sky 2023; Sword 2023/2024
 // v753 Parede: corrige aba Zerados que nao abria (datas antes de usar)
 // v750 Parede: irmao varia entre Banana, Willian e meu irmao
 // v749 Parede: irmao como Banana; Sword foi ate depois do fim
