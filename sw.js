@@ -1,3 +1,4 @@
+// v751 Parede: Rita zerado sozinha
 // v750 Parede: irmao varia entre Banana, Willian e meu irmao
 // v749 Parede: irmao como Banana; Sword foi ate depois do fim
 // v748 Parede: frases dos 22 zerados que faltavam (escolhidas pela lembranca dela)
