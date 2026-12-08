@@ -1,3 +1,4 @@
+// v759 Mapa: todo link de mapa abre no Google Maps (o do Apple Maps vindo dos dados vira busca ou rota a pe do Google)
 // v758 Parede: insignia do Ultimate MK3 vira o dragao do MK (sem texto, reconhecivel)
 // v757 Parede: insignia do A Way Out sem letras (silhueta dos dois personagens da arte oficial)
 // v756 Parede: chip do console so com texto (sem icone)
