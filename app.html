@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-08.760">
+<meta name="app-versao" content="2026-12-08.765">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <title>Recados</title>
@@ -20,7 +20,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="base.css?v=2026-12-08.760"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-08.765"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -6526,7 +6526,7 @@ async function montaMural(w) {
   const pinta = () => {
     quadro.replaceChildren(); const l = vis();
     const atual = l.find(x => x.id === sel) || l.find(x => x.data === diaLocal()) || l[0];
-    if (!atual) { quadro.append(elD('p', 'p-nota', 'Nenhuma foto no mural ainda.')); }
+    if (!atual) { quadro.append(elD('p', 'p-nota', 'Nenhuma foto no mural ainda. Toca em + Foto do dia pra guardar a primeira.')); }
     else {
       const f = elD('figure', 'mu-foto'), im = elD('img'); im.alt = ''; fotoUrl(atual.foto).then(u => { im.src = u; }).catch(() => { im.replaceWith(elD('p', 'p-nota', 'A foto não abriu.')); });
       f.append(im, elD('figcaption', '', (atual.data === diaLocal() ? 'Hoje · ' : '') + edDataBr(atual.data))); quadro.append(f);
@@ -6558,9 +6558,11 @@ function abreEstatistica(h) {
       const x = document.createElement('div'); x.className = 'p-texto'; linhas.forEach(l => { const p = document.createElement('p'); p.textContent = l; x.append(p); }); c.append(x);
     };
     if (!feitos.length) { const p = document.createElement('p'); p.className = 'p-nota'; p.textContent = 'Ainda não tem treino registrado.'; c.append(p); return; }
-    card('Resumo', [
-      distintos.length + (distintos.length === 1 ? ' treino feito' : ' treinos feitos') + ' no total, ' + noMes + ' neste mês.',
-      desde === 0 ? 'Último treino: hoje.' : 'Último treino: ' + dm(distintos[distintos.length - 1]) + ', faz ' + desde + (desde === 1 ? ' dia.' : ' dias.')]);
+    c.classList.add('tr-est-tela');   // v765: números em blocos e semana em linhas curtas, sem parágrafo corrido
+    { const s0 = document.createElement('div'); s0.className = 'p-sec'; s0.textContent = 'Resumo'; c.append(s0);
+      const tl = elD('div', 'tr-tiles');
+      [[String(distintos.length), distintos.length === 1 ? 'treino no total' : 'treinos no total'], [String(noMes), noMes === 1 ? 'treino neste mês' : 'treinos neste mês'], [desde === 0 ? 'hoje' : desde + (desde === 1 ? ' dia' : ' dias'), 'desde o último (' + dm(distintos[distintos.length - 1]) + ')']].forEach(([n, r]) => { const t1 = elD('div', 'tr-tile'); t1.append(elD('b', '', n), elD('span', '', r)); tl.append(t1); });
+      c.append(tl); }
     // Semana (só leitura, seg a dom): cada dia, se treinou e o que fez. Não edita nada; a marcação acontece no checklist do dia.
     const NOMES = ['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'], kgT = n => String(n).replace('.', ',') + ' kg';
     const marc = diasMarcados();
@@ -6571,10 +6573,10 @@ function abreEstatistica(h) {
       for (let i = 0; i < 7; i++) {
         const dia = new Date(ini); dia.setDate(ini.getDate() + i); const k = dia.toLocaleDateString('sv');
         const regs = h.filter(y => y.dia === k), marcou = marc[k];
-        const p = document.createElement('p'), b = document.createElement('b'); b.textContent = NOMES[i] + ' ' + dm(k) + ': '; p.append(b);
-        if (regs.length) { n++; p.append(regs.map(y => y.nome + ' — ' + (y.ex || []).map(e => e.n + (e.kg != null ? ' ' + kgT(e.kg) : '')).join(', ')).join(' | ')); regs.forEach(y => (y.ex || []).forEach(e => { if (e.kg != null) cargas[e.n] = e.kg; })); }
-        else if (marcou) { n++; p.append('treinou (' + marcou + ')'); }
-        else p.append(dia > hoje ? '·' : 'não treinou');
+        const p = document.createElement('p'), b = document.createElement('b'); b.textContent = NOMES[i] + ' ' + dm(k); p.append(b);
+        if (regs.length) { n++; const bl = elD('span', 'tr-d-sim'); regs.forEach(y => { bl.append(elD('strong', '', y.nome)); const ex = (y.ex || []).map(e => e.n + (e.kg != null ? ' ' + kgT(e.kg) : '')).join(', '); if (ex) bl.append(elD('small', '', ex)); }); p.append(bl); regs.forEach(y => (y.ex || []).forEach(e => { if (e.kg != null) cargas[e.n] = e.kg; })); }
+        else if (marcou) { n++; p.append(elD('span', 'tr-d-sim', 'Treinou (' + marcou + ')')); }
+        else p.append(elD('span', 'tr-d-nao', dia > hoje ? '·' : 'não treinou'));
         x.append(p);
       }
       const t = document.createElement('p'); t.textContent = n + (n === 1 ? ' dia treinado.' : ' dias treinados.'); x.append(t);
@@ -6658,7 +6660,20 @@ function abreChecklist(v, l) {
     let conta = () => { prog.innerHTML = ''; prog.append(document.createTextNode(feitos.size + ' de ' + total + ' feitos')); if (feitos.size === total) { const ok = document.createElement('span'); ok.innerHTML = ' ' + icone('check'); ok.style.color = 'var(--accent)'; prog.append(ok); } };
     const barraP = document.createElement('div'); barraP.className = 'trilho-prog p-barra'; const barraI = document.createElement('i'); barraP.append(barraI);   // barra de progresso igual à do cartão da viagem (May 17/11: "mais bonitinho")
     const conta0 = conta; conta = () => { conta0(); barraI.style.width = (total ? Math.round(100 * feitos.size / total) : 0) + '%'; };
-    conta(); c.append(prog, barraP);
+    const fh = ehTreino ? elD('div', 'tr-fh') : null, msgF = ehTreino ? elD('p', 'tr-fh-msg') : null;
+    if (ehTreino) {   // v765 Treino: ficha do dia em blocos (placar grande, frase gentil, barra), sem textão; nunca cobra (pedido #455, May 25/11)
+      c.classList.add('tr-ficha'); prog.className = 'tr-fh-n sem-maiusc';
+      const conta2 = conta;
+      conta = () => {
+        conta2(); const n = feitos.size; prog.replaceChildren(elD('b', '', String(n)), elD('span', '', ' de ' + total + ' feitos'));
+        msgF.textContent = !total ? 'Sem exercícios nesta ficha ainda.' : n >= total ? 'Treino concluído. Bom trabalho, bebe uma água.' : n === 0 ? 'Hoje vamos no seu ritmo. Um exercício já é começo.' : n * 2 >= total ? 'Mais da metade. Segue no seu ritmo.' : 'Isso. Um de cada vez.';
+        fh.classList.toggle('ok', !!total && n >= total);
+        c.querySelectorAll('.tr-sec-n').forEach(el => { const vivos = el._g.itens.filter(itemVivo); el.textContent = vivos.filter(it => feitos.has(it[0])).length + ' de ' + vivos.length; });
+      };
+      if (l.sub) fh.append(elD('small', 'tr-fh-sub', semHojeFalso(l.sub)));
+      fh.append(prog, barraP, msgF); c.append(fh);
+    } else c.append(prog, barraP);
+    conta();
     if (v._arq === 'menu/treino.json') {   // "Hoje não vou" em cima, a 1ª coisa: é na hora que abre que ela decide se vai (May 17:51, Sigma 18:03)
       const nv = document.createElement('button'); nv.type = 'button'; nv.className = 'gostei check-limpa treino-naovou';
       const rot = () => { nv.textContent = store.get('treino-folga') === diaLocal() ? 'Hoje é folga · tocar desfaz' : 'Hoje não vou'; };
@@ -6667,23 +6682,27 @@ function abreChecklist(v, l) {
         if (store.get('treino-folga') === diaLocal()) { store.set('treino-folga', ''); showNote('Folga desfeita: o treino volta a abrir no horário'); rot(); return; }
         store.set('treino-folga', diaLocal()); store.set('treino-ativo', ''); fechaPainel(); showNote('Beleza, hoje é folga: o treino não abre sozinho');   // fecha e volta pra conversa
       };
-      c.append(nv);
+      nv.classList.add('tr-fh-nv'); fh.append(nv);
     }
     const cont = document.createElement('div'); cont.className = 'p-grupos'; c.append(cont);   // p-grupos = mesmo espaço da tela (12 px): o título da seção grudava na caixa de baixo (May 17/11)
     // Treino editável pelo app (May, 09/11/2026): lança, edita e apaga exercício direto no menu/treino.json; item é [id, texto, { apagado }]; a marcação da semana vai pro feitos do JSON (12/11/2026)
     const muda = (g, fn, msg) => { const antes = JSON.parse(JSON.stringify(g.itens)); fn(g); total = totalItens(l); conta(); desenha(); return gravaJson(v._arq, dd => { const vv = (dd.viagens || []).find(x => x.id === v.id), ll = vv && vv.listas.find(x => x.id === l.id), gg = ll && ll.grupos.find(x => x.nome === g.nome); if (gg) fn(gg); }, msg, null).then(ok => { if (ok) return true; g.itens.splice(0, g.itens.length, ...antes); total = totalItens(l); conta(); desenha(); showNote('Não guardou: voltou como estava. Confere a internet e tenta de novo.', true); return false; }); };   // falhou: volta como estava (Sigma #151)
     const camposEx = [{ nome: 'texto', rotulo: NOME_IT_M, tipo: 'texto_longo', obrigatorio: true }];
+    const partesEx = t => { const m = /^(.{2,}?)\s+(\d+\s?x\s?\d+(?:\s?[-–]\s?\d+)?)(?![\w])[\s,·:;-]*([\s\S]*)$/i.exec(t); return m ? { nome: m[1].replace(/[\s,:;-]+$/, ''), serie: m[2].replace(/\s/g, ''), det: m[3].trim() } : { nome: t, serie: '', det: '' }; };   // só pra exibir: o texto guardado não muda (regra: não mexer na ficha)
+    const curto = t => { let n = partesEx(String(t).replace(/\s*✅\s*/g, ' ').trim()).nome; n = n.split(/\s\(|[.:;]\s/)[0].trim() || n; return n.length > 32 ? n.slice(0, 30).replace(/[\s,.;:-]+$/, '') + '…' : n; };
     const novoEx = g => { const k = Date.now().toString(36); edFormulario({ titulo: 'Novo ' + NOME_IT, campos: camposEx, aoSalvar: async f => { await muda(g, gg => { if (!gg.itens.some(it => it[0] === 'u-' + k)) gg.itens.push(['u-' + k, f.texto, { criado: edAgora() }]); }, NOME_IT_M + ' novo pelo app'); } }); };
-    const editaEx = (g, it) => edFormulario({ titulo: 'Editar ' + NOME_IT, campos: camposEx, v: { texto: it[1] }, aoSalvar: async f => { await muda(g, gg => { const x = gg.itens.find(y => y[0] === it[0]); if (x) x[1] = f.texto; }, NOME_IT_M + ' editado pelo app'); }, apagarForte: 'Apagar ' + NOME_IT, aoApagar: () => apagaEx(g, it) });
+    const editaEx = (g, it) => edFormulario({ titulo: 'Editar ' + NOME_IT, campos: camposEx, v: { texto: it[1] }, aoSalvar: async f => { await muda(g, gg => { const x = gg.itens.find(y => y[0] === it[0]); if (x) x[1] = f.texto; }, NOME_IT_M + ' editado pelo app'); }, apagarForte: 'Apagar “' + curto(it[1]) + '”', aoApagar: () => apagaEx(g, it) });
     const apagaEx = async (g, it) => {
       feitos.delete(it[0]); guardaMarcados(v, l, feitos);
       if (!(await muda(g, gg => { const x = gg.itens.find(y => y[0] === it[0]); if (x) x[2] = Object.assign({}, x[2], { apagado: edAgora() }); }, NOME_IT_M + ' apagado pelo app (fica guardado)'))) return;
-      edFaixaDesfazer(NOME_IT_M + ' apagado', () => muda(g, gg => { const x = gg.itens.find(y => y[0] === it[0]); if (x && x[2]) { delete x[2].apagado; } }, 'Apagado desfeito pelo app'));
+      edFaixaDesfazer('“' + curto(it[1]) + '” apagado', () => muda(g, gg => { const x = gg.itens.find(y => y[0] === it[0]); if (x && x[2]) { delete x[2].apagado; } }, 'Apagado desfeito pelo app'));
     };
     const desenha = () => {
       cont.replaceChildren();
       l.grupos.forEach(g => {
-        const t = document.createElement('div'); t.className = 'p-sec'; t.textContent = g.nome; cont.append(t);
+        const t = document.createElement('div'); t.className = 'p-sec'; t.textContent = g.nome;
+        if (ehTreino) { t.className = 'p-sec tr-sec'; t.textContent = ''; const nm = elD('span', 'tr-sec-nome', g.nome), n = elD('span', 'tr-sec-n'); n._g = g; { const vv = g.itens.filter(itemVivo); n.textContent = vv.filter(it => feitos.has(it[0])).length + ' de ' + vv.length; } const mais = elD('button', 'tr-sec-mais', '+ Exercício'); mais.type = 'button'; mais.setAttribute('aria-label', 'Novo exercício em ' + g.nome); mais.onclick = () => novoEx(g); t.append(nm, n, mais); }
+        cont.append(t);
         const box = document.createElement('div'); box.className = 'check-lista'; cont.append(box);
         const sobe = ehTreino;   // treino: o que falta fica em cima, o concluído desce pro fim
         const ordena = () => { if (sobe) [...box.children].sort((a, b) => (a.querySelector('input').checked - b.querySelector('input').checked) || (a._i - b._i)).forEach(x => box.append(x)); };
@@ -6692,17 +6711,18 @@ function abreChecklist(v, l) {
           const lb = document.createElement('label'); lb.className = 'check'; lb._i = i;
           const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = feitos.has(id);
           const sp = document.createElement('span'); sp.textContent = String(texto).replace(/\s*✅\s*/g, ' ').trim();   // o ✅ do registro antigo não aparece como feito: quem diz feito é a caixa
-          cb.onchange = () => { cb.checked ? feitos.add(id) : feitos.delete(id); guardaMarcados(v, l, feitos); conta(); ordena(); };
+          cb.onchange = () => { cb.checked ? feitos.add(id) : feitos.delete(id); guardaMarcados(v, l, feitos); conta(); ordena(); if (ehTreino && cb.checked) { lb.classList.add('tr-pulo'); setTimeout(() => lb.classList.remove('tr-pulo'), 600); } };
+          if (ehTreino) { const pt = partesEx(sp.textContent); lb.classList.add('tr-ex'); sp.textContent = ''; sp.className = 'tr-ex-tx'; const lin = elD('span', 'tr-ex-lin'); lin.append(elD('b', 'tr-ex-nome' + (!pt.serie && pt.nome.length > 60 ? ' longo' : ''), pt.nome)); if (pt.serie) lin.append(elD('i', 'tr-ex-serie', pt.serie)); sp.append(lin); if (pt.det) { const dt = elD('small', 'tr-ex-det'), km = /\d+(?:[.,]\d+)?\s*kg/i.exec(pt.det); if (km) { dt.append(pt.det.slice(0, km.index), elD('strong', '', km[0]), pt.det.slice(km.index + km[0].length)); } else dt.textContent = pt.det; sp.append(dt); } }
           lb.append(cb, sp);
           if (editavel) { const li = elD('div', 'tr-ed'); li._i = i; li.append(lb, edMini('note', 'Editar ' + NOME_IT, () => editaEx(g, it))); box.append(li); } else box.append(lb);
         });
-        if (editavel) { const nv = document.createElement('button'); nv.type = 'button'; nv.className = 'gostei check-limpa tr-novo'; nv.textContent = '+ ' + NOME_IT_M; nv.onclick = () => novoEx(g); cont.append(nv); }
+        if (editavel && !ehTreino) { const nv = document.createElement('button'); nv.type = 'button'; nv.className = 'gostei check-limpa tr-novo'; nv.textContent = '+ ' + NOME_IT_M; nv.onclick = () => novoEx(g); cont.append(nv); }
         ordena();
       });
     };
-    desenha();
-    const limpa = document.createElement('button'); limpa.type = 'button'; limpa.className = 'gostei check-limpa'; limpa.textContent = 'Desmarcar tudo';
-    limpa.onclick = () => { if (!feitos.size) return; const antes = new Set(feitos); feitos.clear(); guardaMarcados(v, l, feitos); c.querySelectorAll('.check input').forEach(x => { x.checked = false; }); conta(); desenha(); edFaixaDesfazer('Lista desmarcada', () => { antes.forEach(k => feitos.add(k)); guardaMarcados(v, l, feitos); conta(); desenha(); }); };
+    desenha(); conta();
+    const limpa = document.createElement('button'); limpa.type = 'button'; limpa.className = 'gostei check-limpa tr-limpa'; limpa.textContent = 'Desmarcar tudo';
+    limpa.onclick = () => { if (!feitos.size) { showNote('Nada marcado pra desmarcar.'); return; } const antes = new Set(feitos); feitos.clear(); guardaMarcados(v, l, feitos); c.querySelectorAll('.check input').forEach(x => { x.checked = false; }); conta(); desenha(); edFaixaDesfazer('Lista desmarcada', () => { antes.forEach(k => feitos.add(k)); guardaMarcados(v, l, feitos); conta(); desenha(); }); };
     c.append(limpa);
   });
 }
