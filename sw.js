@@ -1,3 +1,4 @@
+// v763 Financas como planilha limpa (#435): uma folha por lista com valor alinhado a direita (2 casas), situacao dita uma vez, total no fim; Receber e Inicio sem dado repetido; Mais em lista (#467 fase 1)
 // v762 Formularios: Apagar diz o que apaga em todos (Apagar item, pedido, contato...) (#471); texto visivel com maiuscula na fonte: subtitulos do menu, Falta/De hoje ate/prazos, data por extenso (dataExtenso), placeholder e title na rede (#369)
 // v761 Parede: insignia do Cruis'n USA (escudo com estrelas e listras, sem texto); nenhum zerado cai mais na gota
 // v760 Parede: Cruis'n USA no lugar do Exotica (ela nunca jogou o Exotica); mapa: Ver no mapa das viagens e regex do Apple Maps (#464)
