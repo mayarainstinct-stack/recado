@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-08.766">
+<meta name="app-versao" content="2026-12-08.767">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <title>Recados</title>
@@ -20,7 +20,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="base.css?v=2026-12-08.766"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-08.767"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -5238,14 +5238,15 @@ function abrePlanta(m) {   // planta com cara de AutoCAD (May 15:50); metade de 
     const CAMPOS_CO = [{ nome: 'nome', rotulo: 'Nome', tipo: 'texto', obrigatorio: true }, { nome: 'medida', rotulo: 'Medida', tipo: 'texto' }, { nome: 'onde', rotulo: 'Onde fica', tipo: 'texto' }];
     const recarrega = k => { plantaSel = k.nome; desenhaTela(); };
     const lancaCoisa = k => edFormulario({ titulo: 'Coisa nova em ' + k.nome, campos: CAMPOS_CO, aoSalvar: async v => { const id = k.nome + '|' + v.nome; if (OP) await OP.op({ tipo: 'lanca', item: { id: id + '|' + Date.now().toString(36), novo: true, comodo: k.nome, ...v, criado: edAgora() } }, 'Coisa nova na planta pelo app'); recarrega(k); } });
-    const editaCoisa = (k, ci) => edFormulario({ titulo: 'Editar', campos: CAMPOS_CO, v: ci, aoSalvar: async v => { if (OP) await OP.op({ tipo: 'edita', id: ci.chave, v, quando: edAgora() }, 'Coisa da planta editada pelo app'); recarrega(k); }, apagarForte: 'Apagar coisa', aoApagar: async () => { if (OP) await OP.op({ tipo: 'apaga', id: ci.chave, on: true, quando: edAgora() }, 'Coisa da planta apagada pelo app (fica guardada)'); recarrega(k); edFaixaDesfazer('Coisa apagada', async () => { if (OP) await OP.op({ tipo: 'apaga', id: ci.chave, on: false, quando: edAgora() }, 'Apagado desfeito pelo app'); recarrega(k); }); } });
+    const editaCoisa = (k, ci) => edFormulario({ titulo: 'Editar ' + ci.nome, campos: CAMPOS_CO, v: ci, aoSalvar: async v => { if (OP) await OP.op({ tipo: 'edita', id: ci.chave, v, quando: edAgora() }, 'Coisa da planta editada pelo app'); recarrega(k); }, apagarForte: 'Apagar ' + (ci.nome.length > 26 ? ci.nome.slice(0, 25).trim() + '…' : ci.nome), aoApagar: async () => { if (OP) await OP.op({ tipo: 'apaga', id: ci.chave, on: true, quando: edAgora() }, 'Coisa da planta apagada pelo app (fica guardada)'); recarrega(k); edFaixaDesfazer((ci.nome.length > 26 ? ci.nome.slice(0, 25).trim() + '…' : ci.nome) + ' apagado', async () => { if (OP) await OP.op({ tipo: 'apaga', id: ci.chave, on: false, quando: edAgora() }, 'Apagado desfeito pelo app'); recarrega(k); }); } });
     const NS = 'http://www.w3.org/2000/svg', ns = (t, at) => { const e = document.createElementNS(NS, t); Object.entries(at || {}).forEach(([a, v]) => e.setAttribute(a, v)); return e; };
     const svg = ns('svg', { class: 'pl-svg', preserveAspectRatio: 'xMidYMid meet' }), cx = elD('div', 'pl-caixa cad'), semMov = matchMedia('(prefers-reduced-motion: reduce)').matches;
     const barra = elD('div', 'cad-barra'), camada = elD('span', '', ''), coord = elD('span', 'cad-coord', ''); barra.append(elD('b', '', 'PLANTA.DWG'), camada, coord);
     const status = elD('div', 'cad-status'), niveis = [];
     const NOMES = ['CÔMODOS', 'MÓVEIS', 'EM CIMA'];   // os 3 níveis dela (08/11 10:52): 1 só os cômodos (com cota e nome), 2 o que fica no chão e na parede, 3 o que fica em cima deles (TV, videogame); cada coisa diz o nível no dado
     const todo = [-0.6, -0.6, d.largura + 1.2, d.altura + 1.2]; let vb = todo.slice(), anim = 0, fimVoo = 0, nivel = 0, sel = null, selC = null;
-    const poe = v => svg.setAttribute('viewBox', v.map(x => x.toFixed(3)).join(' '));
+    let ajusta = () => {}, tAj = 0, zCls = '';   // v767 (#451 fase 1): --u = metros por pixel de tela; texto e traço fino de tamanho fixo na tela em qualquer zoom; classe z0/z1/z2 diz o que aparece (casa inteira, meio, cômodo aberto)
+    const poe = v => { svg.setAttribute('viewBox', v.map(x => x.toFixed(3)).join(' ')); const w = svg.clientWidth; if (w < 10) return; svg.style.setProperty('--u', (v[2] / w).toFixed(5)); const z = w / v[2], c = z < 60 ? 'z0' : z < 110 ? 'z1' : 'z2'; if (c !== zCls) { zCls = c; svg.setAttribute('class', 'pl-svg ' + c); } clearTimeout(tAj); tAj = setTimeout(() => ajusta(w / v[2]), 120); };
     const voa = alvo => { const de = vb.slice(), t0 = performance.now(), dur = semMov ? 1 : 560; cancelAnimationFrame(anim);
       const passo = t => { const k = Math.max(0, Math.min(1, (t - t0) / dur)), e = k < .5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2; vb = de.map((x, j) => x + (alvo[j] - x) * e); poe(vb); if (k < 1) anim = requestAnimationFrame(passo); }; anim = requestAnimationFrame(passo); clearTimeout(fimVoo); fimVoo = setTimeout(() => { cancelAnimationFrame(anim); vb = alvo.slice(); poe(vb); }, dur + 90); };   // k preso entre 0 e 1: relógio do quadro atrás do performance.now() não explode o viewBox; sem quadro (aba no fundo) chega no alvo do mesmo jeito
     const enquadra = (x, y, w, h, fol) => { const alvo = [x - fol, y - fol, w + fol * 2, h + fol * 2], asp = svg.clientWidth / Math.max(1, svg.clientHeight); if (alvo[2] / alvo[3] < asp) { const nw = alvo[3] * asp; alvo[0] -= (nw - alvo[2]) / 2; alvo[2] = nw; } else { const nh = alvo[2] / asp; alvo[1] -= (nh - alvo[3]) / 2; alvo[3] = nh; } voa(alvo); };   // o zoom fica do tamanho que precisa pro que ela tocou
@@ -5322,22 +5323,19 @@ function abrePlanta(m) {   // planta com cara de AutoCAD (May 15:50); metade de 
     d.comodos.forEach(k => {
       const g = ns('g', { class: 'cad-c', 'data-nome': k.nome }); k.g = g;
       const forma = cls => k.pts ? ns('polygon', { points: k.pts.map(q => q.join(',')).join(' '), class: cls, pathLength: 1 }) : ns('rect', { x: k.x, y: k.y, width: k.w, height: k.h, class: cls, pathLength: 1 });   // cômodo em L (pts), como o quintal com o lado direito (May 17:58)
-      g.append(forma('cad-piso'), k.pts ? forma('cad-parede') : ns('rect', { x: k.x - .075, y: k.y - .075, width: k.w + .15, height: k.h + .15, class: 'cad-parede', pathLength: 1 }));   // a parede fica do lado de fora do cômodo: entre dois cômodos é UMA parede de 0,15, não duas (May 11:29)
+      g.append(forma('cad-piso'), forma('cad-sel'), k.pts ? forma('cad-parede') : ns('rect', { x: k.x - .075, y: k.y - .075, width: k.w + .15, height: k.h + .15, class: 'cad-parede', pathLength: 1 }));   // a parede fica do lado de fora do cômodo: entre dois cômodos é UMA parede de 0,15, não duas (May 11:29)
       camadas[0].append(g); g.addEventListener('click', () => toca(k));
       const kn = k.nome_xy ? { x: k.nome_xy[0] - (k.nome_w || k.w) / 2, y: k.nome_xy[1] - k.h / 2, w: k.nome_w || k.w, h: k.h } : k;   // cômodo de formato irregular: o dado diz onde cabe o nome (nome_xy e nome_w)
-      const pal = k.nome.toUpperCase().split(' '), corte = pal.length > 1 ? pal.reduce((m, _, i) => i && Math.abs(pal.slice(0, i).join(' ').length - pal.slice(i).join(' ').length) < Math.abs(pal.slice(0, m).join(' ').length - pal.slice(m).join(' ').length) ? i : m, 1) : 0;
-      const l2 = corte ? [pal.slice(0, corte).join(' '), pal.slice(corte).join(' ')] : null, BASE = 0.22, fs1 = Math.min(BASE, (kn.w - .3) / (k.nome.length * .68), kn.h / 3.2), fs2 = l2 ? Math.min(BASE, (kn.w - .3) / (Math.max(...l2.map(x => x.length)) * .68), kn.h / 4.4) : 0;   // um tamanho só pra nome de cômodo (0,22), e só diminui quando não cabe (Sigma 09:27)
-      const duas = fs1 < BASE && fs2 > fs1 * 1.15, fs = Math.max(0.08, duas ? fs2 : fs1), t = ns('text', { x: kn.x + kn.w / 2, y: kn.y + kn.h / 2 - fs * (duas ? .9 : .35), 'font-size': fs.toFixed(3), class: 'cad-nome' });   // cômodo pequeno: o nome quebra em 2 linhas e nunca fica menor que dá pra ler (Sigma 17:44)
-      (duas ? l2 : [k.nome.toUpperCase()]).forEach((tx, i) => { const sp = ns('tspan', { x: kn.x + kn.w / 2, dy: i ? (fs * 1.1).toFixed(3) : 0 }); sp.textContent = tx; t.append(sp); });
-      const a = ns('text', { x: kn.x + kn.w / 2, y: kn.y + kn.h / 2 + fs * (duas ? 1.25 : .85), 'font-size': (fs * .7).toFixed(3), class: 'cad-area' }); a.textContent = num(areaDe(k)) + ' m²'; camadas[0].append(t, a); k.rot = [t, a];
+      const t = ns('text', { class: 'cad-nome' }), a = ns('text', { class: 'cad-area' }); a.textContent = num(areaDe(k)) + ' m²'; camadas[0].append(t, a); k.rot = [t, a]; k.rbox = { cx: kn.x + kn.w / 2, cy: kn.y + kn.h / 2, cx0: kn.x + kn.w / 2, cy0: kn.y + kn.h / 2, w: kn.w, h: kn.h };   // nome e área em tamanho fixo de tela: o texto (linhas, número, área) é refeito no ajusta() conforme o zoom (v767)
+      const gq = ns('g', { class: 'cad-cotas' }); camadas[0].append(gq); k.gq = gq;   // cotas do cômodo: só aparecem com o cômodo aberto ou com zoom alto (v767)
       if (k.w > 0.8 && k.h > 0.8 && !k.pts) {   // cota por fora da parede (Sigma 23:48): o comprimento do lado de fora da casa, a largura embaixo só se embaixo for aberto
         const livreEm = x => !d.comodos.some(o => o !== k && !o.pts && x > o.x - .05 && x < o.x + o.w + .05 && o.y < k.y + k.h && o.y + o.h > k.y), lados = (k.x + k.w / 2 < d.largura / 2 ? [true, false] : [false, true]).filter(e => livreEm(e ? k.x - 0.11 : k.x + k.w + 0.11));
         const esq = lados[0], xr = esq ? k.x - 0.11 : k.x + k.w + 0.11, cf = Math.min(0.15, k.h / 9), dxt = esq ? -0.06 : 0.06;
-        if (lados.length) { linha(camadas[0], xr, k.y + .08, xr, k.y + k.h - .08, 'cad-cota'); linha(camadas[0], xr - .05, k.y + .08, xr + .05, k.y + .08, 'cad-cota'); linha(camadas[0], xr - .05, k.y + k.h - .08, xr + .05, k.y + k.h - .08, 'cad-cota');
-        const th = ns('text', { x: xr + dxt, y: k.y + k.h / 2, 'font-size': cf.toFixed(3), class: 'cad-cota-t', transform: 'rotate(-90 ' + (xr + dxt) + ' ' + (k.y + k.h / 2) + ')' }); th.textContent = num(k.h); camadas[0].append(th); }   // os dois lados com cômodo encostado: sem cota de comprimento ali (fica na aba Medidas)
+        if (lados.length) { linha(gq, xr, k.y + .08, xr, k.y + k.h - .08, 'cad-cota'); linha(gq, xr - .05, k.y + .08, xr + .05, k.y + .08, 'cad-cota'); linha(gq, xr - .05, k.y + k.h - .08, xr + .05, k.y + k.h - .08, 'cad-cota');
+        const tx0 = esq ? xr - .04 : xr + .04, th = ns('text', { x: tx0, y: k.y + k.h / 2, dy: esq ? '0' : '.85em', class: 'cad-cota-t', transform: 'rotate(-90 ' + tx0 + ' ' + (k.y + k.h / 2) + ')' }); th.textContent = num(k.h); gq.append(th); }   // os dois lados com cômodo encostado: sem cota de comprimento ali (fica na aba Medidas)
         const yb = k.y + k.h + 0.13, aberto = !d.comodos.some(o => o !== k && !o.pts && o.y > k.y + k.h - .05 && o.y < yb + .3 && o.x < k.x + k.w && o.x + o.w > k.x);
-        if (aberto) { linha(camadas[0], k.x + .08, yb, k.x + k.w - .08, yb, 'cad-cota'); linha(camadas[0], k.x + .08, yb - .05, k.x + .08, yb + .05, 'cad-cota'); linha(camadas[0], k.x + k.w - .08, yb - .05, k.x + k.w - .08, yb + .05, 'cad-cota');
-          const tw = ns('text', { x: k.x + k.w / 2, y: yb + .14, 'font-size': Math.min(0.15, k.w / 9).toFixed(3), class: 'cad-cota-t' }); tw.textContent = num(k.w); camadas[0].append(tw); }
+        if (aberto) { linha(gq, k.x + .08, yb, k.x + k.w - .08, yb, 'cad-cota'); linha(gq, k.x + .08, yb - .05, k.x + .08, yb + .05, 'cad-cota'); linha(gq, k.x + k.w - .08, yb - .05, k.x + k.w - .08, yb + .05, 'cad-cota');
+          const tw = ns('text', { x: k.x + k.w / 2, y: yb, dy: '1.15em', class: 'cad-cota-t' }); tw.textContent = num(k.w); gq.append(tw); }
       }
       if ((k.aberto || []).includes('cima')) {   // sala e cozinha são um cômodo só: sem parede entre os dois, só um tracejado fino na divisa (Sigma 10:27)
         camadas[0].append(ns('rect', { x: k.x, y: k.y - .24, width: k.w, height: .25, class: 'cad-vao' }));   // cobre também a parede do vizinho quando ela é desenhada no meio da borda (o quintal em L)
@@ -5379,10 +5377,28 @@ function abrePlanta(m) {   // planta com cara de AutoCAD (May 15:50); metade de 
         const opcoes = [[nomeU + ' · ' + area], [nomeU], pal.length > 1 ? [pal.slice(0, meio).join(' '), pal.slice(meio).join(' ')] : [nomeU]];
         let achou = null; for (const fs of [.15, .12, .1, .08]) { for (const ls of opcoes) { achou = procura(ls, fs); if (achou) break; } if (achou) break; }
         if (!achou) { k.numerado = true; const nn = String(d.comodos.indexOf(k) + 1); for (const fs of [.13, .11, .09, .08]) { achou = procura([nn], fs); if (achou) break; } if (!achou) achou = { ls: [nn], fs: Math.min(.13, k.w * .3, k.h * .3), x: k.x + k.w / 2, y: k.y + k.h / 2 }; }   // sem lugar livre: o número vai no meio do cômodo (no canto ele vazava pela parede, chip 4 do Banheiro externo, Sigma #196)   // cômodo pequeno demais pro nome: vira número, e a lista de cômodos diz qual é (Sigma 00:27)
-        t.replaceChildren(); t.setAttribute('font-size', achou.fs.toFixed(3)); t.setAttribute('x', achou.x.toFixed(3)); t.setAttribute('y', (achou.y - (achou.ls.length - 1) * achou.fs * .62).toFixed(3));
-        achou.ls.forEach((tx, i) => { const sp = ns('tspan', { x: achou.x.toFixed(3), dy: i ? (achou.fs * 1.25).toFixed(3) : 0 }); sp.textContent = tx; t.append(sp); }); t.classList.add('pequeno'); ar.remove(); k.rot = [t];
+        k.rbox = { cx: achou.x, cy: achou.y, cx0: k.rbox.cx0, cy0: k.rbox.cy0, w: k.w, h: k.h, solto: true }; t.classList.add('pequeno'); ar.remove(); k.rot = [t];   // com móvel desenhado, o nome fica no lugar livre achado (v767: tamanho fixo de tela, refeito no ajusta)
       }
     });
+    const CH = 6.6, LH = 12.5;   // largura de uma letra e altura de uma linha do nome, em px de tela (Consolas negrito 11 px)
+    ajusta = z => {   // fim do gesto (voo, pinça, arrasto, rodinha): o nome do cômodo escolhe 1 linha, 2 linhas ou número conforme o que cabe na tela, e a área só aparece se couber (v767, 25/11: sem getBBox, só conta)
+      const u = 1 / z; if (!(z > 0)) return;
+      d.comodos.forEach((k, idx) => { const [t, a] = k.rot, r = k.rbox; if (!r || !t) return;
+        const px = r.solto && z < 110 ? r.cx0 : r.cx, py = r.solto && z < 110 ? r.cy0 : r.cy, wpx = Math.max(0, r.w - .3) * z, hpx = Math.max(0, r.h - .12) * z, nome = k.nome.toUpperCase(), pal = nome.split(' '), meio = Math.ceil(pal.length / 2), ar = num(areaDe(k)) + ' m²';
+        let ls, comArea = false;
+        if (r.solto) { ls = nome.length * CH <= wpx && LH <= hpx ? [z >= 60 && (nome + ' · ' + ar).length * CH <= wpx ? nome + ' · ' + ar : nome] : null; }
+        else if (nome.length * CH <= wpx && LH * (z >= 60 ? 2 : 1) <= hpx) { ls = [nome]; comArea = z >= 60 && ar.length * CH <= wpx; }
+        else if (pal.length > 1 && Math.max(pal.slice(0, meio).join(' ').length, pal.slice(meio).join(' ').length) * CH <= wpx && LH * 2 <= hpx) { ls = [pal.slice(0, meio).join(' '), pal.slice(meio).join(' ')]; comArea = z >= 60 && LH * 3 <= hpx && ar.length * CH <= wpx; }
+        if (!ls && !r.solto && String(idx + 1).length * CH <= wpx && LH <= hpx) ls = [String(idx + 1)];
+        if (!ls && r.solto && wpx >= CH && hpx >= LH) ls = [String(idx + 1)];
+        k.numerado = !!ls && ls.length === 1 && ls[0] === String(idx + 1);
+        const todas = ls ? ls.length + (comArea ? 1 : 0) : 0, chave = ls ? ls.join('|') + (comArea ? '+' : '') : '';
+        if (t.dataset.l !== chave) { t.dataset.l = chave; t.replaceChildren(); (ls || []).forEach(tx => { const sp = ns('tspan'); sp.textContent = tx; t.append(sp); }); }
+        [...t.children].forEach((sp, i) => { sp.setAttribute('x', px.toFixed(3)); sp.setAttribute('y', (py + (i - (todas - 1) / 2) * LH * u).toFixed(3)); });
+        if (a) { a.style.display = comArea ? '' : 'none'; if (comArea) { a.setAttribute('x', px.toFixed(3)); a.setAttribute('y', (py + ((todas - 1) / 2) * LH * u).toFixed(3)); } }
+      });
+      corpo.querySelectorAll('[data-k]').forEach(li => { const kk = d.comodos[+li.dataset.k]; if (kk) li.dataset.num = kk.numerado ? String(+li.dataset.k + 1) : ''; });   // cômodo que virou número no desenho ganha o número na lista
+    };
     const liga = n => {   // liga as camadas até n; a nova vai sendo traçada (as linhas correm) e o texto aparece (fade liberado só aqui, May 12:49)
       camadas.forEach((g, k) => { g.style.display = k < n ? '' : 'none'; });
       const nova = camadas[n - 1]; if (!semMov && n > nivel) { nova.classList.remove('desenhando'); void nova.getBBox(); nova.classList.add('desenhando'); }
@@ -5407,14 +5423,14 @@ function abrePlanta(m) {   // planta com cara de AutoCAD (May 15:50); metade de 
       marcaLista(); const li = corpo.querySelector('[data-n="' + ci.n + '"]'); if (li) li.scrollIntoView({ block: 'nearest', behavior: semMov ? 'auto' : 'smooth' });
     };
     const toca = (k, semAba) => {
-      if (sel) { sel.g.classList.remove('on'); sel.rot.forEach(t => t.classList.remove('apagado')); } if (selC) { if (selC.g) selC.g.classList.remove('on'); selC = null; } sel = k;
+      if (sel) { sel.g.classList.remove('on'); sel.gq.classList.remove('on'); sel.rot.forEach(t => t.classList.remove('apagado')); } if (selC) { if (selC.g) selC.g.classList.remove('on'); selC = null; } sel = k;
       if (!k) {
         enquadra(0, 0, d.largura, d.altura, 0.8); nomeEl.textContent = 'Casa inteira'; sub.textContent = 'Terreno ' + num(d.largura) + ' × ' + num(d.altura) + ' m · ' + d.comodos.length + ' cômodos'; coord.textContent = 'TOCA PRA ABRIR'; inteira.hidden = true; cabecalho({ icone: 'home', sub: 'Toca num cômodo' });
-        pintaAbas([['Cômodos', cp => { const ul = elD('ul', 'pl-itens'); d.comodos.forEach(kk => { const li = elD('li', 'pl-toca', kk.nome); li.onclick = () => toca(kk); ul.append(li); }); cp.append(ul); }],
+        pintaAbas([['Cômodos', cp => { const ul = elD('ul', 'pl-itens'); d.comodos.forEach((kk, ik) => { const li = elD('li', 'pl-toca', kk.nome); li.dataset.k = ik; li.onclick = () => toca(kk); ul.append(li); }); cp.append(ul); }],
           ['Medidas', cp => { const ul = elD('ul', 'pl-med'); d.comodos.forEach(kk => { const li = elD('li'); li.append(elD('span', '', kk.nome), elD('b', '', num(kk.w) + ' × ' + num(kk.h) + ' m · ' + num(areaDe(kk)) + ' m²')); li.onclick = () => toca(kk); ul.append(li); }); cp.append(ul); }]]);
         surge([nomeEl, sub]); return;
       }
-      k.g.classList.add('on'); if (k.coisas.length) k.rot.forEach(t => t.classList.add('apagado')); inteira.hidden = false;   // dentro do cômodo o nome grande sai da frente dos desenhos (o nome tá embaixo)
+      k.g.classList.add('on'); k.gq.classList.add('on'); if (k.coisas.length) k.rot.forEach(t => t.classList.add('apagado')); inteira.hidden = false;   // dentro do cômodo o nome grande sai da frente dos desenhos (o nome tá embaixo)
       enquadra(k.x, k.y, k.w, k.h, Math.max(k.w, k.h) * 0.12 + 0.3); if (nivel < 2) liga(2);
       nomeEl.textContent = k.nome; sub.textContent = num(k.w) + ' × ' + num(k.h) + ' m · ' + num(areaDe(k)) + ' m²'; coord.textContent = 'X ' + num(k.x) + '  Y ' + num(k.y); cabecalho({ icone: 'home', sub: k.nome });
       const abas = [['Coisas · ' + k.coisas.length, cp => {
