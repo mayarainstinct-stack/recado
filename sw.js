@@ -1,3 +1,4 @@
+// v762 Formularios: Apagar diz o que apaga em todos (Apagar item, pedido, contato...) (#471); texto visivel com maiuscula na fonte: subtitulos do menu, Falta/De hoje ate/prazos, data por extenso (dataExtenso), placeholder e title na rede (#369)
 // v761 Parede: insignia do Cruis'n USA (escudo com estrelas e listras, sem texto); nenhum zerado cai mais na gota
 // v760 Parede: Cruis'n USA no lugar do Exotica (ela nunca jogou o Exotica); mapa: Ver no mapa das viagens e regex do Apple Maps (#464)
 // v759 Mapa: todo link de mapa abre no Google Maps (o do Apple Maps vindo dos dados vira busca ou rota a pe do Google)
