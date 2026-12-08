@@ -1,3 +1,4 @@
+// v766 Maquinas (#450 fase 3): cartoes da grade com selo de estado (diagnostico manda, senao o texto dela, nunca verde sem diagnostico), barra de zerados sobre jogos, nome maior, robo maior e brilho discreto na cor da maquina
 // v765 Treino reformulado (#455): ficha do dia em cartoes (placar, frase gentil, exercicio com nome e series em destaque, mais area de toque), Apagar com o nome do exercicio, Estatistica em blocos curtos
 // v764 Musica refeita (#434, #361, #443): abas na ordem de uso (Tocar, Setup, Cuidar, Musicas, Ideias, Resumo), foto grande de cada equipamento (recorte ou convite pra adicionar), cabecalho em uma linha, Apagar com o nome, corrige "+ undefined" no Resumo
 // v763 Financas como planilha limpa (#435): uma folha por lista com valor alinhado a direita (2 casas), situacao dita uma vez, total no fim; Receber e Inicio sem dado repetido; Mais em lista (#467 fase 1)
