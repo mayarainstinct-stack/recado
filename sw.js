@@ -1,3 +1,4 @@
+// v770 Treino: legenda do post no fim da ficha (Copiar e Editar, grava no menu/treino.json campo legenda da lista) (May 08/12 18:22)
 // v769 Apagar com o nome do item nos 4 formularios que ainda diziam Apagar item (lista, grupos, checklist, saude) (#471); app-versao sobe junto (a v768 nao tinha subido a marca)
 // v768 Envio: balao de falha mostra o motivo (sem internet, GitHub demorou, etc.) tambem apos reabrir o app, e o proximo envio que der certo grava as falhas em _geral/recados/FALHAS-DE-ENVIO.md
 // v767 Planta (#451 fase 1): traco com peso certo (parede 0,15 m, movel 1 px, cota 0,6 px), texto e cota em tamanho fixo de tela em qualquer zoom (--u), comodo aberto com contorno ciano fino sem brilho grosso, nome do comodo vira 1 linha, 2 linhas ou numero conforme cabe (numero tambem na lista), cota so no comodo aberto, Apagar com o nome da coisa
