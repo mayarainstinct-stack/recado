@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-08.767">
+<meta name="app-versao" content="2026-12-09.769">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <title>Recados</title>
@@ -20,7 +20,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="base.css?v=2026-12-08.767"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-09.769"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -3840,6 +3840,7 @@ function edPedeValor(titulo, sugestao) {
 async function edSobeFoto(file, pronta) { const rd = pronta || await reduzir(file), nome = comTirada(nomeArq('recados-fotos', new Date(), 0, rd.ext || 'jpg'), await horaTirada(file)); await apiOk(apiDe(nome), { method: 'PUT', body: JSON.stringify({ message: 'foto pelo app', content: rd.b64 }) }); return nome; }
 // formulário pelos campos: v = valores atuais (editar) ou {} (lançar); aoSalvar(valores); aoApagar opcional
 const VALIDA = { data: t => { const m = t.match(/^(\d{2})\/(\d{2})\/(\d{4})$/); if (!m) return false; const d = new Date(+m[3], +m[2] - 1, +m[1]); return d.getFullYear() === +m[3] && d.getMonth() === +m[2] - 1 && d.getDate() === +m[1] && +m[3] > 1900 && +m[3] < 2100; }, numero: t => /^-?\d+([.,]\d+)?$/.test(t) };
+function apagaNome(t) { t = String(t || '').trim().split('\n')[0]; return t ? 'Apagar ' + (t.length > 26 ? t.slice(0, 25).trim() + '…' : t) : 'Apagar item'; }   // #471: o botão diz o que apaga pelo nome do item
 function edFormulario({ titulo, campos, v = {}, aoSalvar, aoApagar, rodape, apagarForte }) {   // apagarForte: texto do botão vermelho separado no fim (Finanças, Sigma 25/11); sem ele fica o link Apagar
   const ov = elD('div', 'fixa-pop ed-pop'), card = elD('div', 'pp-card ed-card'), x = elD('button', 'pp-x'), form = elD('form', 'ed-form'), els = {};
   x.type = 'button'; x.innerHTML = icone('close'); const fecha = () => ov.remove(); x.onclick = fecha; ov.onclick = e => { if (e.target === ov) fecha(); };
@@ -3918,7 +3919,7 @@ function abreLista(m) {
     nota.remove();
     const campos = E.campos, tit = campos[0] ? campos[0].nome : 'nome', verbo = E.base.feitoRotulo || 'Feito', pedeValor = !!E.base.pedeValor;
     const lanca = () => edFormulario({ titulo: 'Novo', campos, aoSalvar: async v => { await E.lanca(v); pinta(); } });
-    const edita = x => edFormulario({ titulo: 'Editar', campos, v: x, aoSalvar: async v => { await E.edita(x.id, v); pinta(); }, apagarForte: 'Apagar item', aoApagar: () => apaga(x) });
+    const edita = x => edFormulario({ titulo: 'Editar', campos, v: x, aoSalvar: async v => { await E.edita(x.id, v); pinta(); }, apagarForte: apagaNome(x[tit]), aoApagar: () => apaga(x) });
     const apaga = async x => { await E.apaga(x.id, true); pinta(); edFaixaDesfazer('Item apagado', async () => { await E.apaga(x.id, false); pinta(); }); };
     const marca = async x => { if (x.feito) { await E.feito(x.id, false); } else { let val; if (pedeValor || x.valor != null) { val = await edPedeValor(x[tit] || '', x.valor); if (val === null) return; } await E.feito(x.id, true, val); } pinta(); };
     const w = elD('div', 'li-lista'); c.append(w);
@@ -3957,7 +3958,7 @@ function abreSaudeLista(m, soGrupo) {   // soGrupo: tela filha com um grupo só 
     const abasEl = elD('div', 'sl-abas'); abasEl.setAttribute('role', 'tablist'); const w = elD('div', 'sl-corpo'); c.append(abasEl, w);
     const lanca = () => edFormulario({ titulo: 'Novo item', campos, v: { grupo: aba, tipo: 'item' }, aoSalvar: async v => { if (!v.tipo) v.tipo = 'item'; aba = v.grupo; await E.lanca(v); pinta(); } });
     const apaga = async x => { await E.apaga(x.id, true); pinta(); edFaixaDesfazer('Item apagado', async () => { await E.apaga(x.id, false); pinta(); }); };
-    const edita = x => edFormulario({ titulo: 'Editar', campos, v: x, aoSalvar: async v => { if (!v.tipo) v.tipo = 'item'; await E.edita(x.id, v); pinta(); }, apagarForte: 'Apagar item', aoApagar: () => apaga(x) });
+    const edita = x => edFormulario({ titulo: 'Editar', campos, v: x, aoSalvar: async v => { if (!v.tipo) v.tipo = 'item'; await E.edita(x.id, v); pinta(); }, apagarForte: apagaNome(x[campos[0] ? campos[0].nome : 'nome']), aoApagar: () => apaga(x) });
     const pinta = () => {
       // item com "zera" (Autocuidado, May 08/11: creme toda noite, cabelo 2x por semana): o feito vale só pro dia ou pra semana; depois volta a aparecer pra marcar
       const hojeZ = new Date(); hojeZ.setHours(0, 0, 0, 0); const domZ = new Date(hojeZ); domZ.setDate(hojeZ.getDate() - hojeZ.getDay());   // a semana do Autocuidado começa no domingo (May 15/11/2026 18:58)
@@ -6132,7 +6133,7 @@ function abreCheck(m) {
     const w = elD('div', 'ck-bloco'); c.append(w);
     const lanca = () => edFormulario({ titulo: 'Novo item', campos, aoSalvar: async v => { await E.lanca(v); pinta(); } });
     const apaga = async x => { await E.apaga(x.id, true); pinta(); edFaixaDesfazer('Item apagado', async () => { await E.apaga(x.id, false); pinta(); }); };
-    const edita = x => edFormulario({ titulo: 'Editar', campos, v: { ...x, data: x.data || x.quando || '' }, aoSalvar: async v => { await E.edita(x.id, v); pinta(); }, apagarForte: 'Apagar item', aoApagar: () => apaga(x) });
+    const edita = x => edFormulario({ titulo: 'Editar', campos, v: { ...x, data: x.data || x.quando || '' }, aoSalvar: async v => { await E.edita(x.id, v); pinta(); }, apagarForte: apagaNome(x.texto), aoApagar: () => apaga(x) });
     const pinta = () => {
       cabecalho({ acao: { icone: 'plus', rotulo: 'Novo item', fn: lanca } });
       w.replaceChildren(); const trabCk = document.body.classList.contains('modo-trab'); w.classList.toggle('ck-nx', trabCk); if (trabCk) { if (!c.querySelector(':scope > .nx-cab')) w.before(cabNx('Tarefas', 'Checklist', 'O que você precisa fazer no trabalho. Toque no quadrado para marcar.')); } else w.append(elD('div', 'ck-espiral'));
@@ -8479,7 +8480,7 @@ function abreVisual(m) {
         const { bk, its } = veItens(b, base), ate = w.querySelector('.vs-ed-lista'); const lista = desenha(its, it => {
           const on = !it.feito; veGrava(veMuda(it.id, bk, { feito: on ? edAgora() : '' }), on ? 'Saúde: marcado pelo app' : 'Saúde: desmarcado pelo app').then(pinta); pinta();
         }, it => edFormulario({ titulo: 'Editar', campos, v: it, aoSalvar: async v => { const nv = {}; campos.forEach(k => { nv[k.nome] = String(v[k.nome] || '').trim(); }); nv.atualizado = edAgora(); veGrava(veMuda(it.id, bk, nv), 'Saúde: item editado pelo app').then(pinta); pinta(); },
-          apagarForte: 'Apagar item', aoApagar: async () => { const pr = veGrava(veMuda(it.id, bk, { apagado: edAgora() }), 'Saúde: item apagado pelo app (fica guardado)'); pinta(); if (await pr) edFaixaDesfazer('Item apagado', () => { veGrava(veMuda(it.id, bk, { apagado: '' }), 'Saúde: apagado desfeito pelo app').then(pinta); pinta(); }); else pinta(); } }));
+          apagarForte: apagaNome(it[campos[0] ? campos[0].nome : 'nome']), aoApagar: async () => { const pr = veGrava(veMuda(it.id, bk, { apagado: edAgora() }), 'Saúde: item apagado pelo app (fica guardado)'); pinta(); if (await pr) edFaixaDesfazer('Item apagado', () => { veGrava(veMuda(it.id, bk, { apagado: '' }), 'Saúde: apagado desfeito pelo app').then(pinta); pinta(); }); else pinta(); } }));
         lista.classList.add('vs-ed-lista');
         const mais = elD('button', 'vs-ed-mais', '+ ' + rotNovo); mais.type = 'button';
         mais.onclick = () => edFormulario({ titulo: rotNovo.charAt(0).toUpperCase() + rotNovo.slice(1) + ' novo', campos, aoSalvar: async v => { const id = bk + '|novo-' + Date.now().toString(36), nv = { novo: true }; campos.forEach(k => { nv[k.nome] = String(v[k.nome] || '').trim(); }); veGrava(veMuda(id, bk, nv), 'Saúde: item novo pelo app').then(pinta); pinta(); } });
