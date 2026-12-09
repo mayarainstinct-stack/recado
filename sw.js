@@ -1,3 +1,4 @@
+// v773 Jogos: capas dos cartoes (Jogando, GBA...) voltam (#285): loading=lazy saia das imagens cujo src o observer ja poe, porque o clip-path inicial (img[src]:not(.ok)) as deixava sem area visivel e o navegador nunca as carregava (09/12/2026)
 // v772 Jogos: ficha no PC sem buraco (#345): cada bloco vira unidade e as 2 colunas se repartem pela altura medida (refaz ao carregar imagem/fonte, redimensionar ou abrir/fechar bloco); sem faixa vazia entre o progresso e o conteudo (09/12/2026)
 // v771 Avaliação da semana: scroll liso (#530): alinha as semanas só ao trocar (não a cada frame), cartões fora da tela não pintam, sombra mais leve (09/12/2026)
 // v770 Treino: legenda do post no fim da ficha (Copiar e Editar, grava no menu/treino.json campo legenda da lista) (May 08/12 18:22)
