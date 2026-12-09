@@ -1,3 +1,4 @@
+// v771 Avaliação da semana: scroll liso (#530): alinha as semanas só ao trocar (não a cada frame), cartões fora da tela não pintam, sombra mais leve (09/12/2026)
 // v770 Treino: legenda do post no fim da ficha (Copiar e Editar, grava no menu/treino.json campo legenda da lista) (May 08/12 18:22)
 // v769 Apagar com o nome do item nos 4 formularios que ainda diziam Apagar item (lista, grupos, checklist, saude) (#471); app-versao sobe junto (a v768 nao tinha subido a marca)
 // v768 Envio: balao de falha mostra o motivo (sem internet, GitHub demorou, etc.) tambem apos reabrir o app, e o proximo envio que der certo grava as falhas em _geral/recados/FALHAS-DE-ENVIO.md

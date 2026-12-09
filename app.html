@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-09.770">
+<meta name="app-versao" content="2026-12-09.771">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <title>Recados</title>
@@ -20,7 +20,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="base.css?v=2026-12-09.770"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-09.771"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -9084,20 +9084,20 @@ async function abreReavaliacao() {
   ordem.forEach((w, i) => { const p = elD('i', i === ult ? 'on' : ''); pontos.append(p); });
   trilho.querySelectorAll('.rv-conta').forEach(el => { if (olho) olho.observe(el); else conta(el); });
   const mostra = j => { const i = ult - j; tit.lastChild.textContent = semanas.length > 1 ? (i ? 'semana anterior · ' : 'semana mais nova · ') + br(semanas[i].de) + ' a ' + br(semanas[i].ate) + (i < semanas.length - 1 ? ' · deslize pra direita pra ver a anterior' : '') : br(semanas[i].de) + ' a ' + br(semanas[i].ate); [...pontos.children].forEach((p, k) => p.classList.toggle('on', k === j)); };
-  let t0, dedo = null; const vaiPara = j => { j = Math.max(0, Math.min(ult, j)); trilho.scrollTo({ left: j * trilho.clientWidth, behavior: 'smooth' }); };
+  let t0, dedo = null; const vaiPara = j => { j = Math.max(0, Math.min(ult, j)); alinhaAtual(); trilho.scrollTo({ left: j * trilho.clientWidth, behavior: 'smooth' }); };
   trilho.addEventListener('scroll', () => { clearTimeout(t0); t0 = setTimeout(() => { const f = trilho.scrollLeft / trilho.clientWidth, j = Math.round(f); mostra(j); if (!dedo && Math.abs(f - j) > .02) vaiPara(j); }, 120); }, { passive: true });   // v506: nunca para no meio, entre duas semanas
   const solta = () => setTimeout(() => { trilho.style.scrollSnapType = ''; }, 420);
   trilho.addEventListener('touchstart', e => { if (e.touches.length !== 1) return; const t = e.touches[0]; dedo = { x: t.clientX, y: t.clientY, sl: trilho.scrollLeft, j: Math.round(trilho.scrollLeft / trilho.clientWidth), eixo: null, dx: 0 }; }, { passive: true });
   // v507 (May 19/11 15:26, "bugando o arrastar igual o slide do carro"): igual ao conserto do v446 da Garagem, dedo mais na horizontal = o app arrasta a semana e segura a rolagem; tremido vertical não cancela
-  trilho.addEventListener('touchmove', e => { if (!dedo || e.touches.length !== 1) return; const t = e.touches[0], dx = t.clientX - dedo.x, dy = t.clientY - dedo.y; if (!dedo.eixo && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) dedo.eixo = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y'; if (dedo.eixo !== 'x') return; e.preventDefault(); trilho.style.scrollSnapType = 'none'; dedo.dx = dx; trilho.scrollLeft = dedo.sl - dx; }, { passive: false });
+  trilho.addEventListener('touchmove', e => { if (!dedo || e.touches.length !== 1) return; const t = e.touches[0], dx = t.clientX - dedo.x, dy = t.clientY - dedo.y; if (!dedo.eixo && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) dedo.eixo = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y'; if (dedo.eixo !== 'x') return; if (!dedo.alinhou) { dedo.alinhou = true; alinhaAtual(); } e.preventDefault(); trilho.style.scrollSnapType = 'none'; dedo.dx = dx; trilho.scrollLeft = dedo.sl - dx; }, { passive: false });
   trilho.addEventListener('touchend', e => { if (!dedo) return; const d = dedo; dedo = null; if (d.eixo === 'x') { vaiPara(d.j + (d.dx > 40 ? -1 : d.dx < -40 ? 1 : 0)); solta(); return; } const j = Math.round(trilho.scrollLeft / trilho.clientWidth); if (Math.abs(trilho.scrollLeft - j * trilho.clientWidth) > 2) vaiPara(j); }, { passive: true });
   trilho.addEventListener('touchcancel', () => { if (!dedo) return; const d = dedo; dedo = null; vaiPara(d.j); solta(); }, { passive: true });
   // v505 (May 19/11 14:55): trocar de semana mantém o MESMO robô no mesmo lugar da tela; abre certinho na semana mais nova
-  const pags = [...trilho.children]; let alinhando = false;
+  const pags = [...trilho.children];
   const ancora = pg => { const topo = pg.scrollTop; for (const c of pg.querySelectorAll('.rv-ct')) if (c.offsetTop + c.offsetHeight > topo + 40) return { k: c.dataset.k, d: c.offsetTop - topo }; return null; };
-  const alinha = de => { const a = ancora(de); alinhando = true; pags.forEach(pg => { if (pg === de) return; if (!a || de.scrollTop < 20) { pg.scrollTop = de.scrollTop < 20 ? 0 : pg.scrollTop; return; } const c = pg.querySelector('.rv-ct[data-k="' + a.k + '"]'); if (c) pg.scrollTop = c.offsetTop - a.d; }); requestAnimationFrame(() => { alinhando = false; }); };
-  // #530 (May 27/11 09:25, "travada e tremendo"): só a semana que está na tela comanda o alinhamento; o scroll das escondidas (que o próprio alinha mexe) não manda de volta, senão as 2 ficam se corrigindo
-  pags.forEach((pg, i) => pg.addEventListener('scroll', () => { if (!alinhando && i === Math.round(trilho.scrollLeft / trilho.clientWidth)) alinha(pg); }, { passive: true }));
+  const alinha = de => { const a = ancora(de); pags.forEach(pg => { if (pg === de) return; if (!a || de.scrollTop < 20) { pg.scrollTop = de.scrollTop < 20 ? 0 : pg.scrollTop; return; } const c = pg.querySelector('.rv-ct[data-k="' + a.k + '"]'); if (c) pg.scrollTop = c.offsetTop - a.d; }); };
+  const alinhaAtual = () => { const pg = pags[Math.round(trilho.scrollLeft / trilho.clientWidth)]; if (pg) alinha(pg); };
+  // #530 (09/12/2026, "travando e tremendo no scroll"): alinhar as outras semanas a cada frame de scroll refazia o layout de todas; agora alinha UMA vez, só quando vai trocar de semana (início do arraste ou do vaiPara)
   pontos.hidden = semanas.length < 2; const vaiPraNova = () => { pags[ult].scrollIntoView({ block: 'nearest', inline: 'start' }); trilho.scrollLeft = pags[ult].offsetLeft - pags[0].offsetLeft; mostra(ult); };
   let mexeu = false; trilho.addEventListener('touchstart', () => { mexeu = true; }, { passive: true }); trilho.addEventListener('wheel', () => { mexeu = true; }, { passive: true });
   requestAnimationFrame(vaiPraNova); setTimeout(() => { if (!mexeu) vaiPraNova(); }, 250);   // o 2º ajuste nunca briga com o dedo dela
