@@ -1,3 +1,4 @@
+// v774 Treino (#455): modo treino (um exercicio por vez, serie e descanso com cronometro), "Hoje vamos no seu ritmo" (versao reduzida, meta de 5 min) e calendario do mes na aba Treino; so com dados que ja existem (09/12/2026)
 // v773 Jogos: capas dos cartoes (Jogando, GBA...) voltam (#285): loading=lazy saia das imagens cujo src o observer ja poe, porque o clip-path inicial (img[src]:not(.ok)) as deixava sem area visivel e o navegador nunca as carregava (09/12/2026)
 // v772 Jogos: ficha no PC sem buraco (#345): cada bloco vira unidade e as 2 colunas se repartem pela altura medida (refaz ao carregar imagem/fonte, redimensionar ou abrir/fechar bloco); sem faixa vazia entre o progresso e o conteudo (09/12/2026)
 // v771 Avaliação da semana: scroll liso (#530): alinha as semanas só ao trocar (não a cada frame), cartões fora da tela não pintam, sombra mais leve (09/12/2026)

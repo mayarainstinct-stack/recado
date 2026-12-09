@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-09.773">
+<meta name="app-versao" content="2026-12-09.774">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <title>Recados</title>
@@ -20,7 +20,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="base.css?v=2026-12-09.773"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-09.774"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -6098,6 +6098,7 @@ const guardaMarcados = (v, l, s) => {
   } else store.set('viagem:' + v.id + ':' + l.id, s.size ? JSON.stringify([...s]) : '');
   if (v._arq !== 'menu/treino.json') return;
   if (s.size) { const m = diasMarcados(); m[diaLocal()] = l.nome; store.set('treino-dias', JSON.stringify(m)); }
+  { const pg = trJson('treino-prog', {}); if (s.size) pg[diaLocal()] = [s.size, totalItens(l)]; else delete pg[diaLocal()]; trGrava('treino-prog', pg); }   // v774: quanto da ficha foi feito em cada dia (calendário: concluído x interrompido)
   // treino em andamento (May, 27/10): marcou 1 item = a tela do treino fica aberta até marcar tudo
   if (s.size >= totalItens(l)) { store.set('treino-ativo', ''); store.set('treino-feito', diaLocal()); }
   else if (s.size) store.set('treino-ativo', JSON.stringify({ dia: diaLocal(), v: v.id, l: l.id }));
@@ -6114,6 +6115,153 @@ function zeraSemanaTreino(viagens) {
 }
 // Dia treinado = marcou item no checklist do dia (guardado só neste aparelho; o histórico com cargas continua sendo o menu/treino.json).
 const diasMarcados = () => { try { return JSON.parse(store.get('treino-dias') || '{}'); } catch (e) { return {}; } };
+
+// v774 Treino (#455, May 25/11): modo treino, "no meu ritmo" e calendário; só com o que já existe (histórico, marcas do dia, folgas); nada novo no treino.json
+const trJson = (k, p) => { try { const o = JSON.parse(store.get(k) || 'null'); return o == null ? p : o; } catch (e) { return p; } };
+const trGrava = (k, o) => store.set(k, JSON.stringify(o));
+function folgaTr(on) { const hj = diaLocal(), l = trJson('treino-folgas', []).filter(x => x !== hj); if (on) l.push(hj); trGrava('treino-folgas', l.slice(-120)); store.set('treino-folga', on ? hj : ''); }   // folga de hoje neste aparelho + registro pro calendário
+const partesTr = t => { const m = /^(.{2,}?)\s+(\d+\s?x\s?\d+(?:\s?[-–]\s?\d+)?)(?![\w])[\s,·:;-]*([\s\S]*)$/i.exec(t); return m ? { nome: m[1].replace(/[\s,:;-]+$/, ''), serie: m[2].replace(/\s/g, ''), det: m[3].trim() } : { nome: t, serie: '', det: '' }; };   // só pra exibir: o texto guardado não muda
+const exsDaLista = l => { const r = []; l.grupos.forEach(g => g.itens.filter(itemVivo).forEach(it => r.push({ g: g.nome, id: it[0], p: partesTr(String(it[1]).replace(/\s*✅\s*/g, ' ').trim()) }))); return r; };
+const mmssC = n => { n = Math.max(0, Math.ceil(n)); return Math.floor(n / 60) + ':' + String(n % 60).padStart(2, '0'); };
+const FRASES_RITMO = ['Hoje não precisa ser perfeito. Só precisa começar.', 'Cinco minutos já são um começo.', 'Você não precisa superar seu recorde todos os dias.', 'Olha só, você veio! Agora vamos no seu ritmo.', 'Um exercício concluído já é progresso.'];
+const FESTA_TR = ['Um exercício concluído já é progresso.', 'Boa! Do seu jeito.', 'Mais um. Isso conta, e muito.', 'Olha só, você está fazendo.'];
+// Modo treino: um exercício por vez, botão grande pra concluir a série, descanso com cronômetro (30/60/90/120 s, mais ou menos 15 s). Séries vêm do texto da ficha ("3x8"); sem peso/rep registrados ainda.
+function abreModoTreino(v, l) {
+  tela('Modo treino', c => {
+    c.classList.add('tr-ficha', 'tr-modo');
+    const feitos = marcados(v, l), exs = exsDaLista(l), puladas = [];
+    const ser = () => { const o = trJson('treino-series', {}); return o.dia === diaLocal() ? o : { dia: diaLocal(), s: {} }; };
+    const topo = elD('div', 'tr-fh'), quadro = elD('div', 'tr-mod-ex'), desc = elD('div', 'tr-desc'); c.append(topo, quadro, desc);
+    let fim = 0, base = +store.get('treino-desc') || 60, iv = 0, flash = '';
+    const tempoEl = elD('b', 'tr-desc-t', mmssC(base)), rotEl = elD('small', 'tr-desc-r', 'Descanso');
+    const chips = elD('div', 'tr-desc-ch');
+    const sel = n => { base = n; store.set('treino-desc', String(n)); if (fim) fim = Date.now() + n * 1000; pintaChips(); tick(); };
+    const pintaChips = () => { chips.replaceChildren(); [30, 60, 90, 120].forEach(n => { const b = elD('button', 'tr-chip' + (n === base ? ' on' : ''), n + ' s'); b.type = 'button'; b.onclick = () => sel(n); chips.append(b); }); };
+    const ajusta = (dt) => { if (!fim) { base = Math.max(15, base + dt); store.set('treino-desc', String(base)); pintaChips(); } else fim = Math.max(Date.now(), fim + dt * 1000); tick(); };
+    const bm = elD('button', 'tr-bt', '− 15 s'), bp = elD('button', 'tr-bt', '+ 15 s'), bs = elD('button', 'tr-bt', 'Pular'); [bm, bp, bs].forEach(b => { b.type = 'button'; });
+    bm.onclick = () => ajusta(-15); bp.onclick = () => ajusta(15); bs.onclick = () => { fim = 0; tick(); };
+    const bts = elD('div', 'tr-desc-bt'); bts.append(bm, bp, bs); desc.append(rotEl, tempoEl, chips, bts); pintaChips();
+    const tick = () => {
+      if (!c.isConnected) { clearInterval(iv); return; }
+      if (!fim) { desc.classList.remove('rodando', 'fim'); rotEl.textContent = 'Descanso · toque em Concluir e ele começa sozinho'; tempoEl.textContent = mmssC(base); return; }
+      const r = (fim - Date.now()) / 1000;
+      if (r <= 0) { fim = 0; desc.classList.add('fim'); desc.classList.remove('rodando'); rotEl.textContent = 'Descanso acabou. Bora pra próxima.'; tempoEl.textContent = '0:00'; try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch (e) {} return; }
+      desc.classList.add('rodando'); desc.classList.remove('fim'); rotEl.textContent = 'Descansando'; tempoEl.textContent = mmssC(r);
+    };
+    iv = setInterval(tick, 250);
+    const desenha = () => {
+      topo.replaceChildren(); quadro.replaceChildren();
+      const n = feitos.size, tot = exs.length, pend = exs.filter(e => !feitos.has(e.id)), vez = pend.find(e => !puladas.includes(e.id)) || (puladas.length ? (puladas.length = 0, pend[0]) : null);
+      const pr = elD('p', 'tr-fh-n sem-maiusc'); pr.append(elD('b', '', String(n)), elD('span', '', ' de ' + tot + ' exercícios')); const bar = elD('div', 'trilho-prog p-barra'), bi = elD('i'); bi.style.width = (tot ? Math.round(100 * n / tot) : 0) + '%'; bar.append(bi); topo.append(pr, bar);
+      if (flash) { quadro.append(elD('p', 'tr-flash', flash)); flash = ''; }
+      if (!vez) { topo.classList.add('ok'); desc.hidden = true; quadro.append(elD('p', 'tr-fh-msg', tot ? 'Treino concluído. Bom trabalho, bebe uma água.' : 'Sem exercícios nesta ficha ainda.')); return; }
+      desc.hidden = false; topo.classList.remove('ok');
+      const sx = /^(\d+)\s?x/i.exec(vez.p.serie), nSer = sx ? Math.min(+sx[1], 12) : 1, cur = (ser().s[vez.id] || 0);
+      const cd = elD('div', 'tr-mod-card'); cd.append(elD('small', 'tr-mod-g', vez.g), elD('b', 'tr-mod-nome', vez.p.nome));
+      if (vez.p.serie) cd.append(elD('i', 'tr-ex-serie', vez.p.serie)); if (vez.p.det) cd.append(elD('small', 'tr-ex-det', vez.p.det));
+      if (nSer > 1) { const dots = elD('div', 'tr-dots'); for (let i = 0; i < nSer; i++) dots.append(elD('span', i < cur ? 'on' : '')); cd.append(elD('small', 'tr-mod-s', 'Série ' + Math.min(cur + 1, nSer) + ' de ' + nSer), dots); }
+      quadro.append(cd);
+      const ok = elD('button', 'tr-grande', nSer > 1 ? (cur + 1 >= nSer ? 'Concluir última série' : 'Concluir série ' + (cur + 1)) : 'Concluir exercício'); ok.type = 'button';
+      ok.onclick = () => {
+        const o = ser(); o.s[vez.id] = cur + 1; trGrava('treino-series', o);
+        const acabou = cur + 1 >= nSer; flash = acabou ? FESTA_TR[Math.floor(Math.random() * FESTA_TR.length)] : 'Série ' + (cur + 1) + ' feita.';
+        if (acabou) { feitos.add(vez.id); guardaMarcados(v, l, feitos); }
+        if (!exs.every(e => feitos.has(e.id))) { fim = Date.now() + base * 1000; tick(); } else fim = 0;
+        desenha();
+      };
+      quadro.append(ok);
+      const prox = pend.filter(e => e.id !== vez.id)[0];
+      if (prox) { const b2 = elD('button', 'tr-bt tr-pula', 'Deixar pra depois'); b2.type = 'button'; b2.onclick = () => { puladas.push(vez.id); desenha(); }; quadro.append(b2, elD('p', 'tr-prox', 'Depois: ' + prox.p.nome)); }
+    };
+    desenha(); tick();
+  });
+}
+// No meu ritmo (modo preguiça, May 25/11): versão reduzida (3 primeiros exercícios da ficha, a ficha em si não muda), meta de 5 minutos com pausa, frases gentis e reconhecimento mesmo incompleto
+function abreModoRitmo(v, l) {
+  tela('No meu ritmo', c => {
+    c.classList.add('tr-ficha', 'tr-modo');
+    const feitos = marcados(v, l), exs = exsDaLista(l).slice(0, 3), META = 300;
+    const reg = (n) => { const o = trJson('treino-ritmo-dias', {}); o[diaLocal()] = Math.max(n, o[diaLocal()] || 0); trGrava('treino-ritmo-dias', o); };
+    const est = () => { const o = trJson('treino-ritmo', {}); return o.dia === diaLocal() ? o : { dia: diaLocal(), acum: 0, desde: 0, meta: META }; };
+    const salva = o => trGrava('treino-ritmo', o);
+    const gasto = o => o.acum + (o.desde ? (Date.now() - o.desde) / 1000 : 0);
+    const topo = elD('div', 'tr-fh'), fr = elD('p', 'tr-fh-msg tr-frase', FRASES_RITMO[Math.floor(Math.random() * FRASES_RITMO.length)]), cron = elD('div', 'tr-desc'), lista = elD('div', 'tr-mod-ex'), fim = elD('div', 'tr-mod-ex');
+    topo.append(elD('small', 'tr-fh-sub', 'Versão reduzida · ' + exs.length + (exs.length === 1 ? ' exercício' : ' exercícios') + ' da ficha. A ficha inteira continua guardada.'), fr); c.append(topo, cron, lista, fim);
+    const rot = elD('small', 'tr-desc-r', ''), tempo = elD('b', 'tr-desc-t', mmssC(META)), bts = elD('div', 'tr-desc-bt'), bt = elD('button', 'tr-grande', 'Começar 5 minutos'), parar = elD('button', 'tr-bt', 'Parar por hoje'); bt.type = parar.type = 'button';
+    bts.append(parar); cron.append(rot, tempo); c.append(); cron.append(bt, bts);
+    const pinta = () => {
+      const o = est(), g = gasto(o), r = o.meta - g, rod = !!o.desde;
+      cron.classList.toggle('rodando', rod); cron.classList.toggle('fim', r <= 0);
+      if (r <= 0) { rot.textContent = 'Cinco minutos feitos. Isso já valeu.'; tempo.textContent = '0:00'; bt.textContent = 'Seguir mais 5 minutos'; if (o.desde) { o.acum = g; o.desde = 0; salva(o); } }
+      else { rot.textContent = rod ? 'No seu ritmo' : g > 0 ? 'Em pausa · retome quando quiser' : 'Meta de hoje: só 5 minutos'; tempo.textContent = mmssC(r); bt.textContent = rod ? 'Pausar' : g > 0 ? 'Retomar' : 'Começar 5 minutos'; }
+    };
+    bt.onclick = () => { const o = est(); reg(feitos.size); if (o.meta - gasto(o) <= 0) o.meta += META; else if (o.desde) { o.acum = gasto(o); o.desde = 0; } else o.desde = Date.now(); salva(o); pinta(); };
+    parar.onclick = () => { const o = est(); if (o.desde) { o.acum = gasto(o); o.desde = 0; salva(o); } reg(feitos.size); store.set('treino-ativo', ''); fechaPainel(); showNote(feitos.size ? 'Bom descanso. Hoje contou: você fez ' + feitos.size + (feitos.size === 1 ? ' exercício.' : ' exercícios.') : 'Bom descanso. Você veio, e isso conta.'); };
+    const iv = setInterval(() => { if (!c.isConnected) { clearInterval(iv); return; } pinta(); }, 500);
+    const desenha = () => {
+      lista.replaceChildren();
+      exs.forEach(e => {
+        const b = elD('button', 'tr-rit-ex' + (feitos.has(e.id) ? ' ok' : '')); b.type = 'button'; b.setAttribute('aria-pressed', String(feitos.has(e.id)));
+        const t = elD('span', 'tr-rit-tx'); t.append(elD('b', '', e.p.nome)); if (e.p.serie) t.append(elD('i', 'tr-ex-serie', e.p.serie)); b.append(elD('span', 'tr-rit-ck'), t);
+        b.onclick = () => { if (feitos.has(e.id)) feitos.delete(e.id); else { feitos.add(e.id); fr.textContent = FESTA_TR[Math.floor(Math.random() * FESTA_TR.length)]; } guardaMarcados(v, l, feitos); reg(feitos.size); if (!feitos.size) { /* ficha volta ao normal */ } desenha(); };
+        lista.append(b);
+      });
+      fim.replaceChildren(); const n = exs.filter(e => feitos.has(e.id)).length;
+      if (n && n >= exs.length) fim.append(elD('p', 'tr-fh-msg', 'Versão reduzida completa. Seu esforço de hoje já conta; o resto da ficha fica pra quando você quiser.'));
+      else if (n) fim.append(elD('p', 'tr-fh-msg', 'Você fez ' + n + (n === 1 ? ' exercício' : ' exercícios') + ' hoje. Isso conta.'));
+    };
+    pinta(); desenha();
+  });
+}
+// Calendário (#455 seção 7): mês com treino concluído, interrompido, no ritmo, folga e programado; descanso nunca é falha. Fontes: historico, marcas do dia (neste aparelho), folgas, abrir.dias/porDia.
+let calMes = null, calSel = '';
+function montaCalTreino(w, d) {
+  const hojeS = diaLocal(), H = d.historico || [], dias = diasMarcados(), prog = trJson('treino-prog', {}), ritmo = trJson('treino-ritmo-dias', {}), ab = d.abrir || {};
+  const folgas = new Set([...(d.folgas || []), ...trJson('treino-folgas', [])]);
+  const fmt = (a, m, dd) => a + '-' + String(m + 1).padStart(2, '0') + '-' + String(dd).padStart(2, '0');
+  const nomeLista = id => { for (const v of d.viagens) for (const l of v.listas) if (l.id === id) return semHojeFalso(l.nome); return ''; };
+  const wd = s => { const [a, m, dd] = s.split('-').map(Number); return new Date(a, m - 1, dd).getDay(); };
+  const status = s => {
+    const p = prog[s];
+    if (H.some(x => x.dia === s) || (p && p[1] && p[0] >= p[1])) return 'feito';
+    if (ritmo[s] !== undefined) return 'ritmo';
+    if (p && p[0]) return 'meio';
+    if (dias[s]) return 'feito';
+    if (folgas.has(s)) return 'folga';
+    return (ab.dias || []).includes(wd(s)) ? (s >= hojeS ? 'prog' : 'nada') : 'desc';
+  };
+  const ROT = { feito: 'Treino concluído', meio: 'Treino interrompido', ritmo: 'No seu ritmo', folga: 'Dia de folga', prog: 'Treino programado', desc: 'Dia de descanso', nada: 'Sem registro' };
+  if (!calMes) { const [a, m] = hojeS.split('-').map(Number); calMes = { a, m: m - 1 }; }
+  const raiz = elD('div', 'tr-cal'); w.append(raiz);
+  const pinta = () => {
+    raiz.replaceChildren();
+    // resumo da semana (seg a dom)
+    const ini = new Date(); ini.setHours(0, 0, 0, 0); ini.setDate(ini.getDate() - ((ini.getDay() + 6) % 7)); const sem = []; for (let i = 0; i < 7; i++) { const x = new Date(ini); x.setDate(ini.getDate() + i); sem.push(x.toLocaleDateString('sv')); }
+    const st = sem.map(status), cnt = k => st.filter(x => x === k).length;
+    const tl = elD('div', 'tr-tiles'); [[cnt('feito') + cnt('ritmo') + cnt('meio'), 'treinos na semana'], [cnt('prog'), 'ainda programados'], [cnt('desc') + cnt('folga'), 'dias de descanso']].forEach(([n, r]) => { const t = elD('div', 'tr-tile'); t.append(elD('b', '', String(n)), elD('span', '', r)); tl.append(t); }); raiz.append(elD('div', 'p-sec', 'Esta semana'), tl);
+    const { a, m } = calMes, nomeMes = new Date(a, m, 1).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
+    const nav = elD('div', 'tr-cal-nav'), ant = elD('button', 'tr-cal-seta', '‹'), prox = elD('button', 'tr-cal-seta', '›'), tit = elD('b', 'tr-cal-mes', nomeMes); ant.type = prox.type = 'button'; ant.setAttribute('aria-label', 'Mês anterior'); prox.setAttribute('aria-label', 'Próximo mês');
+    ant.onclick = () => { calMes = m === 0 ? { a: a - 1, m: 11 } : { a, m: m - 1 }; pinta(); }; prox.onclick = () => { calMes = m === 11 ? { a: a + 1, m: 0 } : { a, m: m + 1 }; pinta(); };
+    nav.append(ant, tit, prox); raiz.append(nav);
+    const g = elD('div', 'tr-cal-g'); ['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'].forEach(n => g.append(elD('small', 'tr-cal-h', n)));
+    const vazios = (new Date(a, m, 1).getDay() + 6) % 7, nd = new Date(a, m + 1, 0).getDate();
+    for (let i = 0; i < vazios; i++) g.append(elD('span', 'tr-cal-v'));
+    for (let dd = 1; dd <= nd; dd++) { const s = fmt(a, m, dd), k = status(s), b = elD('button', 'tr-cal-d c-' + k + (s === hojeS ? ' hoje' : '') + (s === calSel ? ' sel' : ''), String(dd)); b.type = 'button'; b.setAttribute('aria-label', dd + ': ' + ROT[k]); b.onclick = () => { calSel = s; pinta(); }; g.append(b); }
+    raiz.append(g);
+    const lg = elD('div', 'tr-cal-leg'); [['feito', 'Concluído'], ['meio', 'Interrompido'], ['ritmo', 'No ritmo'], ['prog', 'Programado'], ['folga', 'Folga'], ['desc', 'Descanso']].forEach(([k, n]) => { const x = elD('span', 'tr-cal-lg'); x.append(elD('i', 'c-' + k), n); lg.append(x); }); raiz.append(lg);
+    const s = calSel || hojeS, k = status(s), cd = elD('div', 'tr-cal-det'), [, mm, dd2] = s.split('-');
+    cd.append(elD('small', '', ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'][wd(s)] + ' ' + dd2 + '/' + mm + (s === hojeS ? ' · hoje' : '')), elD('b', '', ROT[k]));
+    const regs = H.filter(x => x.dia === s);
+    if (regs.length) regs.forEach(x => { cd.append(elD('span', 'tr-cal-nm', x.nome)); const ex = (x.ex || []).map(e => e.n + (e.kg != null ? ' ' + String(e.kg).replace('.', ',') + ' kg' : '')).join(' · '); if (ex) cd.append(elD('small', '', ex)); });
+    else if (k === 'feito' && dias[s]) cd.append(elD('span', 'tr-cal-nm', dias[s]));
+    else if (k === 'meio') cd.append(elD('span', 'tr-cal-nm', (dias[s] || 'Treino') + ': ' + prog[s][0] + ' de ' + prog[s][1] + ' exercícios'));
+    else if (k === 'ritmo') cd.append(elD('span', 'tr-cal-nm', ritmo[s] ? ritmo[s] + (ritmo[s] === 1 ? ' exercício' : ' exercícios') + ' no seu ritmo' : 'Você veio, e isso conta.'));
+    else if (k === 'prog') cd.append(elD('span', 'tr-cal-nm', nomeLista((ab.porDia || {})[wd(s)] || ab.lista || '') || 'Treino do dia'));
+    else if (k === 'desc' || k === 'folga') cd.append(elD('small', '', 'Descansar também faz parte.'));
+    raiz.append(cd);
+  };
+  pinta();
+}
 function semHojeFalso(txt) {   // "Perna · hoje (29/10)" num dia que não é 29/10 vira "Perna · 29/10": data velha não pode ter cara de atual
   const d = new Date(), hj = String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0');
   return String(txt || '').replace(/\s*[-·]?\s*hoje\s*\((\d{1,2})\/(\d{1,2})\)/gi, (m0, dd, mm) => (dd.padStart(2, '0') + '/' + mm.padStart(2, '0') === hj ? m0 : ''));   // data velha some do título (Sigma, 06/11/2026 18:03)
@@ -6562,14 +6710,15 @@ function montaTreino(c, d) {
   const abas = elD('div', 'tr-abas'), corpo = elD('div', 'tr-corpo'); abas.setAttribute('role', 'tablist'); c.append(abas, corpo);
   const pinta = () => {
     abas.replaceChildren(); corpo.replaceChildren();
-    [['treino', 'Treino'], ['mural', 'Mural']].forEach(([id, nome]) => { const b = elD('button', 'tr-aba' + (trAba === id ? ' on' : ''), nome); b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(trAba === id)); b.onclick = () => { trAba = id; pinta(); }; abas.append(b); });
+    [['treino', 'Treino'], ['calendario', 'Calendário'], ['mural', 'Mural']].forEach(([id, nome]) => { const b = elD('button', 'tr-aba' + (trAba === id ? ' on' : ''), nome); b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(trAba === id)); b.onclick = () => { trAba = id; pinta(); }; abas.append(b); });
     if (trAba === 'mural') return montaMural(corpo);
+    if (trAba === 'calendario') return montaCalTreino(corpo, d);
     const b = botao('chart', 'Estatística', 'semana, cargas, comparação com a base', () => abreEstatistica(d.historico || [])); b.classList.add('treino-est');
     const folga = () => store.get('treino-folga') === diaLocal() || (d.folgas || []).includes(diaLocal());
     const ab = d.abrir || {}, sem = new Date().getDay(), hoje = !folga() && (ab.dias || []).includes(sem) ? ((ab.porDia || {})[sem] || ab.lista || '') : '';   // o treino do dia vem primeiro (Sigma #374, 17/11): mesma regra do abrir sozinho, porDia ou a lista padrão
     const bf = botao(folga() ? 'moon' : 'sofa', folga() ? 'Hoje é folga' : 'Hoje não vou', folga() ? 'o treino não abre sozinho hoje · tocar desfaz' : 'o treino não abre sozinho hoje', () => {
-      if (store.get('treino-folga') === diaLocal()) { store.set('treino-folga', ''); showNote('Folga desfeita: o treino volta a abrir no horário'); }
-      else { store.set('treino-folga', diaLocal()); showNote('Beleza, hoje o treino não abre sozinho'); }
+      if (store.get('treino-folga') === diaLocal()) { folgaTr(false); showNote('Folga desfeita: o treino volta a abrir no horário'); }
+      else { folgaTr(true); showNote('Beleza, hoje o treino não abre sozinho'); }
       c.replaceChildren(); montaTreino(c, d);
     });
     const regras = [];
@@ -6745,7 +6894,9 @@ function abreChecklist(v, l) {
         c.querySelectorAll('.tr-sec-n').forEach(el => { const vivos = el._g.itens.filter(itemVivo); el.textContent = vivos.filter(it => feitos.has(it[0])).length + ' de ' + vivos.length; });
       };
       if (l.sub) fh.append(elD('small', 'tr-fh-sub', semHojeFalso(l.sub)));
-      fh.append(prog, barraP, msgF); c.append(fh);
+      fh.append(prog, barraP, msgF);
+      if (total) { const md = elD('div', 'tr-modos'), b1 = elD('button', 'tr-modo-bt', 'Modo treino'), b2 = elD('button', 'tr-modo-bt leve', 'Hoje vamos no seu ritmo'); b1.type = b2.type = 'button'; b1.onclick = () => abreModoTreino(v, l); b2.onclick = () => abreModoRitmo(v, l); md.append(b1, b2); fh.append(md); }   // v774
+      c.append(fh);
     } else c.append(prog, barraP);
     conta();
     if (v._arq === 'menu/treino.json') {   // "Hoje não vou" em cima, a 1ª coisa: é na hora que abre que ela decide se vai (May 17:51, Sigma 18:03)
@@ -6753,8 +6904,8 @@ function abreChecklist(v, l) {
       const rot = () => { nv.textContent = store.get('treino-folga') === diaLocal() ? 'Hoje é folga · tocar desfaz' : 'Hoje não vou'; };
       rot();
       nv.onclick = () => {
-        if (store.get('treino-folga') === diaLocal()) { store.set('treino-folga', ''); showNote('Folga desfeita: o treino volta a abrir no horário'); rot(); return; }
-        store.set('treino-folga', diaLocal()); store.set('treino-ativo', ''); fechaPainel(); showNote('Beleza, hoje é folga: o treino não abre sozinho');   // fecha e volta pra conversa
+        if (store.get('treino-folga') === diaLocal()) { folgaTr(false); showNote('Folga desfeita: o treino volta a abrir no horário'); rot(); return; }
+        folgaTr(true); store.set('treino-ativo', ''); fechaPainel(); showNote('Beleza, hoje é folga: o treino não abre sozinho');   // fecha e volta pra conversa
       };
       nv.classList.add('tr-fh-nv'); fh.append(nv);
     }
@@ -6762,7 +6913,7 @@ function abreChecklist(v, l) {
     // Treino editável pelo app (May, 09/11/2026): lança, edita e apaga exercício direto no menu/treino.json; item é [id, texto, { apagado }]; a marcação da semana vai pro feitos do JSON (12/11/2026)
     const muda = (g, fn, msg) => { const antes = JSON.parse(JSON.stringify(g.itens)); fn(g); total = totalItens(l); conta(); desenha(); return gravaJson(v._arq, dd => { const vv = (dd.viagens || []).find(x => x.id === v.id), ll = vv && vv.listas.find(x => x.id === l.id), gg = ll && ll.grupos.find(x => x.nome === g.nome); if (gg) fn(gg); }, msg, null).then(ok => { if (ok) return true; g.itens.splice(0, g.itens.length, ...antes); total = totalItens(l); conta(); desenha(); showNote('Não guardou: voltou como estava. Confere a internet e tenta de novo.', true); return false; }); };   // falhou: volta como estava (Sigma #151)
     const camposEx = [{ nome: 'texto', rotulo: NOME_IT_M, tipo: 'texto_longo', obrigatorio: true }];
-    const partesEx = t => { const m = /^(.{2,}?)\s+(\d+\s?x\s?\d+(?:\s?[-–]\s?\d+)?)(?![\w])[\s,·:;-]*([\s\S]*)$/i.exec(t); return m ? { nome: m[1].replace(/[\s,:;-]+$/, ''), serie: m[2].replace(/\s/g, ''), det: m[3].trim() } : { nome: t, serie: '', det: '' }; };   // só pra exibir: o texto guardado não muda (regra: não mexer na ficha)
+    const partesEx = partesTr;
     const curto = t => { let n = partesEx(String(t).replace(/\s*✅\s*/g, ' ').trim()).nome; n = n.split(/\s\(|[.:;]\s/)[0].trim() || n; return n.length > 32 ? n.slice(0, 30).replace(/[\s,.;:-]+$/, '') + '…' : n; };
     const novoEx = g => { const k = Date.now().toString(36); edFormulario({ titulo: 'Novo ' + NOME_IT, campos: camposEx, aoSalvar: async f => { await muda(g, gg => { if (!gg.itens.some(it => it[0] === 'u-' + k)) gg.itens.push(['u-' + k, f.texto, { criado: edAgora() }]); }, NOME_IT_M + ' novo pelo app'); } }); };
     const editaEx = (g, it) => edFormulario({ titulo: 'Editar ' + NOME_IT, campos: camposEx, v: { texto: it[1] }, aoSalvar: async f => { await muda(g, gg => { const x = gg.itens.find(y => y[0] === it[0]); if (x) x[1] = f.texto; }, NOME_IT_M + ' editado pelo app'); }, apagarForte: 'Apagar “' + curto(it[1]) + '”', aoApagar: () => apagaEx(g, it) });
