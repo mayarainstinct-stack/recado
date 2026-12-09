@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-09.774">
+<meta name="app-versao" content="2026-12-09.775">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <title>Recados</title>
@@ -20,7 +20,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="base.css?v=2026-12-09.774"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-09.775"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -6130,8 +6130,9 @@ function abreModoTreino(v, l) {
   tela('Modo treino', c => {
     c.classList.add('tr-ficha', 'tr-modo');
     const feitos = marcados(v, l), exs = exsDaLista(l), puladas = [];
-    const ser = () => { const o = trJson('treino-series', {}); return o.dia === diaLocal() ? o : { dia: diaLocal(), s: {} }; };
-    const topo = elD('div', 'tr-fh'), quadro = elD('div', 'tr-mod-ex'), desc = elD('div', 'tr-desc'); c.append(topo, quadro, desc);
+    let serM = trJson('treino-series', {}); if (serM.dia !== diaLocal()) serM = { dia: diaLocal(), s: {} }; const ser = () => serM;   // estado na memória da tela; o aparelho só guarda (se o armazenamento falhar, a tela continua)
+    const obsM = trJson('treino-obs', {});   // observação por exercício, guardada só neste aparelho
+    const topo = elD('div', 'tr-fh'), quadro = elD('div', 'tr-mod-ex'), desc = elD('div', 'tr-desc'); c.append(topo, desc, quadro); desc.classList.add('cp');   // descanso em cima: ±15 s e Pular ficam acima da dobra
     let fim = 0, base = +store.get('treino-desc') || 60, iv = 0, flash = '';
     const tempoEl = elD('b', 'tr-desc-t', mmssC(base)), rotEl = elD('small', 'tr-desc-r', 'Descanso');
     const chips = elD('div', 'tr-desc-ch');
@@ -6160,6 +6161,7 @@ function abreModoTreino(v, l) {
       const cd = elD('div', 'tr-mod-card'); cd.append(elD('small', 'tr-mod-g', vez.g), elD('b', 'tr-mod-nome', vez.p.nome));
       if (vez.p.serie) cd.append(elD('i', 'tr-ex-serie', vez.p.serie)); if (vez.p.det) cd.append(elD('small', 'tr-ex-det', vez.p.det));
       if (nSer > 1) { const dots = elD('div', 'tr-dots'); for (let i = 0; i < nSer; i++) dots.append(elD('span', i < cur ? 'on' : '')); cd.append(elD('small', 'tr-mod-s', 'Série ' + Math.min(cur + 1, nSer) + ' de ' + nSer), dots); }
+      { const ob = elD('textarea', 'tr-obs'); ob.rows = 2; ob.placeholder = 'Observação deste exercício (fica neste aparelho)'; ob.setAttribute('aria-label', 'Observação'); ob.value = obsM[l.id + ':' + vez.id] || ''; ob.oninput = () => { if (ob.value) obsM[l.id + ':' + vez.id] = ob.value; else delete obsM[l.id + ':' + vez.id]; trGrava('treino-obs', obsM); }; cd.append(ob); }
       quadro.append(cd);
       const ok = elD('button', 'tr-grande', nSer > 1 ? (cur + 1 >= nSer ? 'Concluir última série' : 'Concluir série ' + (cur + 1)) : 'Concluir exercício'); ok.type = 'button';
       ok.onclick = () => {
@@ -6181,8 +6183,9 @@ function abreModoRitmo(v, l) {
   tela('No meu ritmo', c => {
     c.classList.add('tr-ficha', 'tr-modo');
     const feitos = marcados(v, l), exs = exsDaLista(l).slice(0, 3), META = 300;
-    const reg = (n) => { const o = trJson('treino-ritmo-dias', {}); o[diaLocal()] = Math.max(n, o[diaLocal()] || 0); trGrava('treino-ritmo-dias', o); };
-    const est = () => { const o = trJson('treino-ritmo', {}); return o.dia === diaLocal() ? o : { dia: diaLocal(), acum: 0, desde: 0, meta: META }; };
+    const hojeN = () => [...feitos].filter(id => dataFeito((v._feitos || {})[v.id + ':' + l.id + ':' + id]) === diaLocal()).length;   // tudo que foi marcado hoje na ficha, não só os 3 da versão reduzida
+    const regM = trJson('treino-ritmo-dias', {}), reg = (n) => { regM[diaLocal()] = Math.max(n, regM[diaLocal()] || 0); trGrava('treino-ritmo-dias', regM); };
+    let estM = trJson('treino-ritmo', {}); if (estM.dia !== diaLocal()) estM = { dia: diaLocal(), acum: 0, desde: 0, meta: META }; const est = () => estM;   // memória da tela; o aparelho só guarda
     const salva = o => trGrava('treino-ritmo', o);
     const gasto = o => o.acum + (o.desde ? (Date.now() - o.desde) / 1000 : 0);
     const topo = elD('div', 'tr-fh'), fr = elD('p', 'tr-fh-msg tr-frase', FRASES_RITMO[Math.floor(Math.random() * FRASES_RITMO.length)]), cron = elD('div', 'tr-desc'), lista = elD('div', 'tr-mod-ex'), fim = elD('div', 'tr-mod-ex');
@@ -6195,20 +6198,20 @@ function abreModoRitmo(v, l) {
       if (r <= 0) { rot.textContent = 'Cinco minutos feitos. Isso já valeu.'; tempo.textContent = '0:00'; bt.textContent = 'Seguir mais 5 minutos'; if (o.desde) { o.acum = g; o.desde = 0; salva(o); } }
       else { rot.textContent = rod ? 'No seu ritmo' : g > 0 ? 'Em pausa · retome quando quiser' : 'Meta de hoje: só 5 minutos'; tempo.textContent = mmssC(r); bt.textContent = rod ? 'Pausar' : g > 0 ? 'Retomar' : 'Começar 5 minutos'; }
     };
-    bt.onclick = () => { const o = est(); reg(feitos.size); if (o.meta - gasto(o) <= 0) o.meta += META; else if (o.desde) { o.acum = gasto(o); o.desde = 0; } else o.desde = Date.now(); salva(o); pinta(); };
-    parar.onclick = () => { const o = est(); if (o.desde) { o.acum = gasto(o); o.desde = 0; salva(o); } reg(feitos.size); store.set('treino-ativo', ''); fechaPainel(); showNote(feitos.size ? 'Bom descanso. Hoje contou: você fez ' + feitos.size + (feitos.size === 1 ? ' exercício.' : ' exercícios.') : 'Bom descanso. Você veio, e isso conta.'); };
+    bt.onclick = () => { const o = est(); reg(hojeN()); if (o.meta - gasto(o) <= 0) { o.meta += META; o.acum = Math.min(o.acum, o.meta - META); o.desde = Date.now(); } else if (o.desde) { o.acum = gasto(o); o.desde = 0; } else o.desde = Date.now(); salva(o); pinta(); };
+    parar.onclick = () => { const o = est(); if (o.desde) { o.acum = gasto(o); o.desde = 0; salva(o); } reg(hojeN()); store.set('treino-ativo', ''); fechaPainel(); showNote(hojeN() ? 'Bom descanso. Hoje contou: você fez ' + hojeN() + (hojeN() === 1 ? ' exercício.' : ' exercícios.') : 'Bom descanso. Você veio, e isso conta.'); };
     const iv = setInterval(() => { if (!c.isConnected) { clearInterval(iv); return; } pinta(); }, 500);
     const desenha = () => {
       lista.replaceChildren();
       exs.forEach(e => {
         const b = elD('button', 'tr-rit-ex' + (feitos.has(e.id) ? ' ok' : '')); b.type = 'button'; b.setAttribute('aria-pressed', String(feitos.has(e.id)));
         const t = elD('span', 'tr-rit-tx'); t.append(elD('b', '', e.p.nome)); if (e.p.serie) t.append(elD('i', 'tr-ex-serie', e.p.serie)); b.append(elD('span', 'tr-rit-ck'), t);
-        b.onclick = () => { if (feitos.has(e.id)) feitos.delete(e.id); else { feitos.add(e.id); fr.textContent = FESTA_TR[Math.floor(Math.random() * FESTA_TR.length)]; } guardaMarcados(v, l, feitos); reg(feitos.size); if (!feitos.size) { /* ficha volta ao normal */ } desenha(); };
+        b.onclick = () => { if (feitos.has(e.id)) feitos.delete(e.id); else { feitos.add(e.id); fr.textContent = FESTA_TR[Math.floor(Math.random() * FESTA_TR.length)]; } guardaMarcados(v, l, feitos); reg(hojeN()); if (!feitos.size) { /* ficha volta ao normal */ } desenha(); };
         lista.append(b);
       });
       fim.replaceChildren(); const n = exs.filter(e => feitos.has(e.id)).length;
       if (n && n >= exs.length) fim.append(elD('p', 'tr-fh-msg', 'Versão reduzida completa. Seu esforço de hoje já conta; o resto da ficha fica pra quando você quiser.'));
-      else if (n) fim.append(elD('p', 'tr-fh-msg', 'Você fez ' + n + (n === 1 ? ' exercício' : ' exercícios') + ' hoje. Isso conta.'));
+      else if (hojeN()) fim.append(elD('p', 'tr-fh-msg', 'Você fez ' + hojeN() + (hojeN() === 1 ? ' exercício' : ' exercícios') + ' hoje. Isso conta.'));
     };
     pinta(); desenha();
   });
@@ -6246,7 +6249,7 @@ function montaCalTreino(w, d) {
     const g = elD('div', 'tr-cal-g'); ['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'].forEach(n => g.append(elD('small', 'tr-cal-h', n)));
     const vazios = (new Date(a, m, 1).getDay() + 6) % 7, nd = new Date(a, m + 1, 0).getDate();
     for (let i = 0; i < vazios; i++) g.append(elD('span', 'tr-cal-v'));
-    for (let dd = 1; dd <= nd; dd++) { const s = fmt(a, m, dd), k = status(s), b = elD('button', 'tr-cal-d c-' + k + (s === hojeS ? ' hoje' : '') + (s === calSel ? ' sel' : ''), String(dd)); b.type = 'button'; b.setAttribute('aria-label', dd + ': ' + ROT[k]); b.onclick = () => { calSel = s; pinta(); }; g.append(b); }
+    for (let dd = 1; dd <= nd; dd++) { const s = fmt(a, m, dd), k = status(s), b = elD('button', 'tr-cal-d c-' + k + (s === hojeS ? ' hoje' : '') + (s === calSel ? ' sel' : ''), String(dd)); b.type = 'button'; b.setAttribute('aria-label', dd + ': ' + ROT[k]); b.onclick = () => { calSel = s; pinta(); const dt = raiz.querySelector('.tr-cal-det'); if (dt) dt.scrollIntoView({ behavior: 'smooth', block: 'center' }); }; g.append(b); }
     raiz.append(g);
     const lg = elD('div', 'tr-cal-leg'); [['feito', 'Concluído'], ['meio', 'Interrompido'], ['ritmo', 'No ritmo'], ['prog', 'Programado'], ['folga', 'Folga'], ['desc', 'Descanso']].forEach(([k, n]) => { const x = elD('span', 'tr-cal-lg'); x.append(elD('i', 'c-' + k), n); lg.append(x); }); raiz.append(lg);
     const s = calSel || hojeS, k = status(s), cd = elD('div', 'tr-cal-det'), [, mm, dd2] = s.split('-');
