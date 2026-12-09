@@ -1,3 +1,4 @@
+// v768 Envio: balao de falha mostra o motivo (sem internet, GitHub demorou, etc.) tambem apos reabrir o app, e o proximo envio que der certo grava as falhas em _geral/recados/FALHAS-DE-ENVIO.md
 // v767 Planta (#451 fase 1): traco com peso certo (parede 0,15 m, movel 1 px, cota 0,6 px), texto e cota em tamanho fixo de tela em qualquer zoom (--u), comodo aberto com contorno ciano fino sem brilho grosso, nome do comodo vira 1 linha, 2 linhas ou numero conforme cabe (numero tambem na lista), cota so no comodo aberto, Apagar com o nome da coisa
 // v766 Maquinas (#450 fase 3): cartoes da grade com selo de estado (diagnostico manda, senao o texto dela, nunca verde sem diagnostico), barra de zerados sobre jogos, nome maior, robo maior e brilho discreto na cor da maquina
 // v765 Treino reformulado (#455): ficha do dia em cartoes (placar, frase gentil, exercicio com nome e series em destaque, mais area de toque), Apagar com o nome do exercicio, Estatistica em blocos curtos

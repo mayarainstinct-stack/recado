@@ -1438,7 +1438,7 @@ const RELOGIO = '<svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="tr
 const pendentes = {};   // id -> { p, el }
 const PEND_KEY = 'pendentes';
 function lerPendentes() { try { const l = JSON.parse(store.get(PEND_KEY) || '[]'); return Array.isArray(l) ? l : []; } catch (e) { return []; } }
-const paraGuardar = p => ({ id: p.id, arq: p.arq, text: p.text, re: p.re, fotos: p.fotos.filter(x => x.nome).map(x => x.rot !== undefined ? { nome: x.nome, rot: x.rot } : x.nome), perdidas: (p.perdidas || 0) + p.fotos.filter(x => !x.nome).length, audio: p.audio ? { nome: p.audio.nome, subiu: !!p.audio.subiu, tentou: !!p.audio.tentou } : null, linhas: p.linhas || null, em: p.em });
+const paraGuardar = p => ({ id: p.id, arq: p.arq, text: p.text, re: p.re, fotos: p.fotos.filter(x => x.nome).map(x => x.rot !== undefined ? { nome: x.nome, rot: x.rot } : x.nome), perdidas: (p.perdidas || 0) + p.fotos.filter(x => !x.nome).length, audio: p.audio ? { nome: p.audio.nome, subiu: !!p.audio.subiu, tentou: !!p.audio.tentou } : null, linhas: p.linhas || null, em: p.em, falha: p.falha || null });
 function guardaPendente(p) { store.set(PEND_KEY, JSON.stringify([...lerPendentes().filter(x => x.id !== p.id), paraGuardar(p)])); }
 function tiraPendente(id) { const t = lerPendentes(), l = t.filter(x => x.id !== id); if (t.some(x => x.id === id && x.audio)) tiraAudio(id); store.set(PEND_KEY, l.length ? JSON.stringify(l) : ''); }
 // Áudio do pendente no IndexedDB (localStorage não aguenta binário): { buf, tipo } por id. Falhou = fica só na memória (perde no reload).
@@ -1487,9 +1487,66 @@ const infoPend = (el, t) => { const s = el.querySelector('.meta span'); if (s) s
 function marcaPend(el, p, falhou) {
   el.classList.toggle('falhou', falhou);
   const tk = el.querySelector('.tick');
-  if (falhou) { tk.classList.remove('relogio'); tk.innerHTML = icone('warn') + ' não foi, toque para reenviar'; tk.title = 'Não foi enviada'; }
+  if (falhou) { tk.classList.remove('relogio'); tk.innerHTML = icone('warn') + ' não foi' + (p.falha && p.falha.motivo ? ': ' + p.falha.motivo : '') + ', toque para reenviar'; tk.title = 'Não foi enviada'; }
   else { tk.classList.add('relogio'); tk.innerHTML = RELOGIO; tk.title = 'Enviando'; }
   infoPend(el, falhou && p.perdidas ? (p.perdidas > 1 ? p.perdidas + ' fotos não subiram' : '1 foto não subiu') : horaDe(p.em));
+}
+// Falha de envio (v768): o motivo fica no pendente (aparece no balão, inclusive depois de reabrir) e numa lista no aparelho que o próximo envio bem-sucedido grava em _geral/recados/FALHAS-DE-ENVIO.md. Sem token, senha nem conteúdo da mensagem.
+const FALHAS_KEY = 'falhas-envio', FALHAS_ARQ = '_geral/recados/FALHAS-DE-ENVIO.md';
+function motivoCurto(e) {
+  e = e || {};
+  if (e.audioPerdido) return 'áudio não ficou guardado no aparelho';
+  if (e.inseguro) return 'leitura da caixa falhou';
+  if (e.limite) return 'GitHub segurou a conexão';
+  if (e.status === 401) return 'chave vencida';
+  if (e.status === 403) return 'chave sem permissão';
+  if (e.rede || navigator.onLine === false) return 'sem internet';
+  if (e.timeout) return 'GitHub demorou demais';
+  if (e.status >= 500) return 'GitHub instável';
+  if (e.status) return 'erro ' + e.status;
+  return 'motivo não identificado';
+}
+function tamFalhaKB(p) {
+  let n = 0;
+  try {
+    p.fotos.forEach(f => { if (f.b64) n += f.b64.length * 0.75; else if (f.arq && f.arq.size) n += f.arq.size; });
+    if (p.audio && p.audio.blob && p.audio.blob.size) n += p.audio.blob.size;
+  } catch (e) {}
+  return Math.round(n / 1024);
+}
+function registraFalha(p, erro) {
+  try {
+    const e = erro || {};
+    p.falha = { motivo: motivoCurto(e), status: e.status || null, rede: !!e.rede, timeout: !!e.timeout, em: Date.now(), fotos: p.fotos.length, audio: !!p.audio, tam: tamFalhaKB(p), ua: String(navigator.userAgent || '').replace(/^Mozilla\/5\.0 /, '').replace(/[|\r\n]/g, ' ').slice(0, 60) };
+    let l = []; try { l = JSON.parse(store.get(FALHAS_KEY) || '[]'); if (!Array.isArray(l)) l = []; } catch (e2) { l = []; }
+    l.push(p.falha); store.set(FALHAS_KEY, JSON.stringify(l.slice(-20)));
+  } catch (e3) {}
+}
+let relatandoFalhas = false;
+async function relataFalhas() {
+  if (relatandoFalhas) return;
+  let l = []; try { l = JSON.parse(store.get(FALHAS_KEY) || '[]'); } catch (e) { return; }
+  if (!Array.isArray(l) || !l.length) return;
+  relatandoFalhas = true;
+  try {
+    const linhas = l.map(f => '- [' + stamp(new Date(f.em)) + '] ' + String(f.motivo || '').replace(/[|\r\n]/g, ' ') + ' | ' + (f.status || '-') + ' | ' + (f.fotos || 0) + ' | ' + (f.audio ? 'sim' : 'não') + ' | ' + (f.tam || 0) + ' KB | ' + String(f.ua || '').replace(/[|\r\n]/g, ' ')).join('\n');
+    const url = apiDe(FALHAS_ARQ);
+    const g = await api(url);
+    let md = '', sha;
+    if (g.status === 404) md = '# Falhas de envio do app Recados\n\n';
+    else {
+      if (!g.ok) throw erroDe(g.status);
+      const f = await g.json();
+      if (f.encoding !== 'base64' || typeof f.content !== 'string') throw erroDe(0);
+      md = b64decode(f.content); sha = f.sha;
+    }
+    md = md.replace(/\s*$/, '') + '\n' + linhas + '\n';
+    await apiOk(url, { method: 'PUT', body: JSON.stringify({ message: 'falhas de envio do iPhone', content: b64encode(md), ...(sha ? { sha } : {}) }) });
+    // só limpa o que foi gravado (falhas novas durante a gravação ficam pra próxima)
+    let atual = []; try { atual = JSON.parse(store.get(FALHAS_KEY) || '[]'); } catch (e) {}
+    const resto = (Array.isArray(atual) ? atual : []).filter(x => !l.some(y => y.em === x.em && y.motivo === x.motivo));
+    store.set(FALHAS_KEY, resto.length ? JSON.stringify(resto) : '');
+  } catch (e) {} finally { relatandoFalhas = false; }
 }
 function novoPendente(text, fotos, arq, extra) {
   if (respondendo && respondendo.nome !== 'Você' && !document.body.classList.contains('modo-trab') && !(fotos && fotos.length) && !/^🎤 /.test(text || '')) {   // respondeu a mensagem de alguém: já marca o @ de quem mandou, pro vigia dele pegar (May via Lyra, 06/11/2026 08:43)
@@ -1593,8 +1650,8 @@ async function enviar(p, el) {
       }
     }
   } finally {
-    if (ok) { delete pendentes[p.id]; tiraPendente(p.id); el.remove(); desenhaEscrita(p.arq, ok); Som.foi(); }
-    else { guardaPendente(p); marcaPend(el, p, true); if (FILE === p.arq && !el.isConnected) recolocaPendentes(); showNote(erro && erro.audioPerdido ? 'O áudio não ficou guardado no aparelho. Descarta e grava de novo.' : msgErro(erro || {}, p.audio && !p.audio.subiu ? 'mandar o áudio' : 'salvar'), true); }
+    if (ok) { delete pendentes[p.id]; tiraPendente(p.id); el.remove(); desenhaEscrita(p.arq, ok); Som.foi(); relataFalhas(); }
+    else { registraFalha(p, erro); guardaPendente(p); marcaPend(el, p, true); if (FILE === p.arq && !el.isConnected) recolocaPendentes(); showNote(erro && erro.audioPerdido ? 'O áudio não ficou guardado no aparelho. Descarta e grava de novo.' : msgErro(erro || {}, p.audio && !p.audio.subiu ? 'mandar o áudio' : 'salvar'), true); }
     sending = false; syncBtn(); irProFim();
   }
   return !!ok;
@@ -1602,7 +1659,7 @@ async function enviar(p, el) {
 // os que não foram em outra abertura do app voltam como balão "não foi"
 lerPendentes().forEach(r => {
   if (!r || !r.id || !r.arq || pendentes[r.id]) return;
-  const p = { id: r.id, arq: r.arq, text: r.text || '', re: r.re || null, fotos: (r.fotos || []).map(n => typeof n === 'string' ? { nome: n } : { nome: n.nome, rot: n.rot || '' }), perdidas: r.perdidas || 0, audio: r.audio && r.audio.nome ? { nome: r.audio.nome, subiu: !!r.audio.subiu, tentou: !!r.audio.tentou, guardou: true } : null, linhas: r.linhas || null, em: r.em || Date.now() };   // áudio: o arquivo volta do IndexedDB no reenvio
+  const p = { id: r.id, arq: r.arq, text: r.text || '', re: r.re || null, fotos: (r.fotos || []).map(n => typeof n === 'string' ? { nome: n } : { nome: n.nome, rot: n.rot || '' }), perdidas: r.perdidas || 0, audio: r.audio && r.audio.nome ? { nome: r.audio.nome, subiu: !!r.audio.subiu, tentou: !!r.audio.tentou, guardou: true } : null, linhas: r.linhas || null, em: r.em || Date.now(), falha: r.falha && r.falha.motivo ? r.falha : null };   // áudio: o arquivo volta do IndexedDB no reenvio
   const el = bolhaPendente(p); marcaPend(el, p, true); pendentes[p.id] = { p, el };
 });
 // Status fora do load() (05/11/2026): antes ia junto de cada busca de 4 s. online.txt a cada 45 s; na Geral (grupo) quem diz é o heartbeat de cada um (60 s).
