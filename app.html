@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-10.794">
+<meta name="app-versao" content="2026-12-10.795">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <title>Recados</title>
@@ -21,7 +21,7 @@
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap" media="print" onload="this.media='all'">
 <script>if (location.hash === '#diagnostico') document.documentElement.classList.add('abre-diag');</script><!-- #469: veio da Máquinas: pinta escuro desde o 1º quadro, sem o fundo claro do app enquanto o script carrega -->
-<link rel="stylesheet" href="base.css?v=2026-12-10.794"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-10.795"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -6715,10 +6715,12 @@ function abrePlanta(m) {   // planta com cara de AutoCAD (May 15:50); metade de 
     const recarrega = k => { plantaSel = k.nome; desenhaTela(); };
     const lancaCoisa = k => edFormulario({ titulo: 'Coisa nova em ' + k.nome, campos: CAMPOS_CO, aoSalvar: async v => { const id = k.nome + '|' + v.nome; if (OP) await OP.op({ tipo: 'lanca', item: { id: id + '|' + Date.now().toString(36), novo: true, comodo: k.nome, ...v, criado: edAgora() } }, 'Coisa nova na planta pelo app'); recarrega(k); } });
     const editaCoisa = (k, ci) => edFormulario({ titulo: 'Editar ' + ci.nome, campos: CAMPOS_CO, v: ci, aoSalvar: async v => { if (OP) await OP.op({ tipo: 'edita', id: ci.chave, v, quando: edAgora() }, 'Coisa da planta editada pelo app'); recarrega(k); }, apagarForte: 'Apagar ' + (ci.nome.length > 26 ? ci.nome.slice(0, 25).trim() + '…' : ci.nome), aoApagar: async () => { if (OP) await OP.op({ tipo: 'apaga', id: ci.chave, on: true, quando: edAgora() }, 'Coisa da planta apagada pelo app (fica guardada)'); recarrega(k); edFaixaDesfazer((ci.nome.length > 26 ? ci.nome.slice(0, 25).trim() + '…' : ci.nome) + ' apagado', async () => { if (OP) await OP.op({ tipo: 'apaga', id: ci.chave, on: false, quando: edAgora() }, 'Apagado desfeito pelo app'); recarrega(k); }); } });
+    const num0 = v => String(Math.round(v * 100) / 100).replace('.', ',');
     const NS = 'http://www.w3.org/2000/svg', ns = (t, at) => { const e = document.createElementNS(NS, t); Object.entries(at || {}).forEach(([a, v]) => e.setAttribute(a, v)); return e; };
     const svg = ns('svg', { class: 'pl-svg', preserveAspectRatio: 'xMidYMid meet' }), cx = elD('div', 'pl-caixa cad'), semMov = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const barra = elD('div', 'cad-barra'), camada = elD('span', '', ''), coord = elD('span', 'cad-coord', ''); barra.append(elD('b', '', 'PLANTA.DWG'), camada, coord);
-    const status = elD('div', 'cad-status'), niveis = [];
+    const barra = elD('div', 'cad-barra'), coord = elD('span', 'cad-coord', ''), tz = d.terreno || {}, carimbo = [tz.largura != null && tz.comprimento != null ? num0(tz.largura) + ' x ' + num0(tz.comprimento) + ' m' : '', tz.area != null ? num0(tz.area) + ' m²' : ''].filter(Boolean).join(' · ');   // v795 (#451 fase 3): carimbo da barra de cima, só do d.terreno (nada de data, autor ou nº de prancha) e as coordenadas na mesma linha
+    barra.append(elD('b', '', 'PLANTA BAIXA'), elD('span', 'cad-carimbo', carimbo ? '· ' + carimbo : ''), coord);
+    const status = elD('div', 'cad-status'), niveis = [], escala = elD('div', 'cad-esc'), escBar = elD('i'), escTx = elD('span', '', ''); escala.append(escBar, escTx);
     const NOMES = ['CÔMODOS', 'MÓVEIS', 'EM CIMA'];   // os 3 níveis dela (08/11 10:52): 1 só os cômodos (com cota e nome), 2 o que fica no chão e na parede, 3 o que fica em cima deles (TV, videogame); cada coisa diz o nível no dado
     const todo = [-0.6, -0.6, d.largura + 1.2, d.altura + 1.2]; let vb = todo.slice(), anim = 0, fimVoo = 0, nivel = 0, sel = null, selC = null;
     let ajusta = () => {}, tAj = 0, zCls = '';   // v767 (#451 fase 1): --u = metros por pixel de tela; texto e traço fino de tamanho fixo na tela em qualquer zoom; classe z0/z1/z2 diz o que aparece (casa inteira, meio, cômodo aberto)
@@ -6746,24 +6748,26 @@ function abrePlanta(m) {   // planta com cara de AutoCAD (May 15:50); metade de 
     poe(vb);
     const num = v => String(Math.round(v * 100) / 100).replace('.', ',');
     const areaDe = k => k.pts ? Math.abs(k.pts.reduce((a, q, i) => { const o = k.pts[(i + 1) % k.pts.length]; return a + q[0] * o[1] - o[0] * q[1]; }, 0)) / 2 : k.w * k.h;   // em L a área é a do contorno, não a da caixa
+    { const df = ns('defs'), pt = ns('pattern', { id: 'cad-grade', x: 0, y: 0, width: 1, height: 1, patternUnits: 'userSpaceOnUse' });   // v795 (#451 fase 3): grade em metros, fina a cada 0,5 m e forte a cada 1 m, acompanha o zoom
+      pt.append(ns('path', { d: 'M.5 0V1M0 .5H1', class: 'cad-g1' }), ns('path', { d: 'M0 0V1M1 0V1M0 0H1M0 1H1', class: 'cad-g2' })); df.append(pt); svg.append(df, ns('rect', { x: -3, y: -3, width: d.largura + 6, height: d.altura + 6, fill: 'url(#cad-grade)', class: 'cad-grade' })); }
     svg.append(ns('rect', { x: 0, y: 0, width: d.largura, height: d.altura, class: 'cad-terreno' }));
     const camadas = [ns('g', { class: 'cad-l1' }), ns('g', { class: 'cad-l2' }), ns('g', { class: 'cad-l3' })]; camadas.forEach(g => { g.style.display = 'none'; svg.append(g); });
     const linha = (g, x1, y1, x2, y2, cls) => { const l = ns('line', { x1, y1, x2, y2, class: cls, pathLength: 1 }); g.append(l); return l; };
     // desenho de cada coisa numa caixa de 0 a 1 (traço de planta baixa); [palavra, largura, comprimento em metros, traços]
     const TIPOS = [
       [/moto/i, .72, 2.02, ['M.5 .02C.8 .08 .92 .3 .88 .5C.86 .72 .76 .93 .5 .98C.24 .93 .14 .72 .12 .5C.08 .3 .2 .08 .5 .02Z', 'M.06 .22H.94', 'M.5 .02V.12M.5 .86V.98', 'M.34 .3H.66L.62 .44H.38Z', 'M.36 .5H.64V.8H.36Z']],   // moto carenada e gorda, de cima: a Ninja 300 (May 18:09)
-      [/\bgol\b|hatch/i, 1.63, 3.88, ['M.12 .02H.88Q.98 .02 .98 .12V.9Q.98 .98 .9 .98H.1Q.02 .98 .02 .9V.12Q.02 .02 .12 .02Z', 'M.16 .28H.84L.8 .42H.2Z', 'M.2 .42V.8M.8 .42V.8', 'M.2 .8H.8L.86 .94H.14Z', 'M0 .17V.31M1 .17V.31M0 .7V.84M1 .7V.84']],   // hatch (o Gol): a traseira acaba no vidro de trás, sem porta-malas (May 18:08)
-      [/carro|siena|fiat|sed[aã]/i, 1.64, 4.16, ['M.12 .02H.88Q.98 .02 .98 .12V.88Q.98 .98 .88 .98H.12Q.02 .98 .02 .88V.12Q.02 .02 .12 .02Z', 'M.16 .25H.84L.8 .37H.2Z', 'M.2 .37V.64M.8 .37V.64', 'M.2 .64H.8L.84 .73H.16Z', 'M.1 .8H.9', 'M0 .15V.28M1 .15V.28M0 .68V.81M1 .68V.81']],   // sedã (o Siena): vidro de trás e depois o porta-malas
-      [/cama/i, 1.4, 1.9, ['M0 0H1V1H0Z', 'M.08 .05H.46V.19H.08Z', 'M.54 .05H.92V.19H.54Z', 'M0 .27H1']],
-      [/sof[aá]/i, 2, .85, ['M0 0H1V1H0Z', 'M0 .32H1', 'M.1 .32V1M.9 .32V1', 'M.5 .32V1']],
+      [/\bgol\b|hatch/i, 1.63, 3.88, ['M.14 .02H.86Q.98 .04 .98 .16V.86Q.98 .98 .86 .98H.14Q.02 .98 .02 .86V.16Q.02 .04 .14 .02Z', 'M.12 .05L.24 .09M.88 .05L.76 .09', 'M.2 .13Q.5 .09 .8 .13', 'M.15 .27Q.5 .23 .85 .27L.8 .4H.2Z', 'M.22 .4H.78V.66H.22Z', 'M.2 .66H.8L.84 .83H.16Z', 'M.1 .95L.2 .92M.9 .95L.8 .92', 'M-.01 .14H.03V.29H-.01ZM.97 .14H1.01V.29H.97ZM-.01 .7H.03V.85H-.01ZM.97 .7H1.01V.85H.97Z']],   // hatch (o Gol), traço refeito v795: capô, para-brisa, teto, vidro de trás, faróis, lanternas e rodas; sem porta-malas (May 18:08)
+      [/carro|siena|fiat|sed[aã]/i, 1.64, 4.16, ['M.14 .02H.86Q.98 .04 .98 .16V.86Q.98 .98 .86 .98H.14Q.02 .98 .02 .86V.16Q.02 .04 .14 .02Z', 'M.12 .05L.24 .09M.88 .05L.76 .09', 'M.2 .13Q.5 .09 .8 .13', 'M.15 .26Q.5 .22 .85 .26L.8 .38H.2Z', 'M.22 .38H.78V.62H.22Z', 'M.2 .62H.8L.85 .74Q.5 .78 .15 .74Z', 'M.14 .83H.86', 'M.1 .95L.2 .92M.9 .95L.8 .92', 'M-.01 .12H.03V.27H-.01ZM.97 .12H1.01V.27H.97ZM-.01 .68H.03V.83H-.01ZM.97 .68H1.01V.83H.97Z']],   // sedã (o Siena), traço refeito v795: capô, para-brisa, teto, vidro de trás, porta-malas, faróis, lanternas e rodas
+      [/cama/i, 1.4, 1.9, ['M0 0H1V1H0Z', 'M0 .07H1', 'M.1 .11H.43Q.47 .11 .47 .15V.25Q.47 .29 .43 .29H.1Q.06 .29 .06 .25V.15Q.06 .11 .1 .11Z', 'M.57 .11H.9Q.94 .11 .94 .15V.25Q.94 .29 .9 .29H.57Q.53 .29 .53 .25V.15Q.53 .11 .57 .11Z', 'M0 .42C.25 .36 .75 .48 1 .42', 'M.05 .5V.95M.95 .5V.95']],   // cama refeita v795: cabeceira, dois travesseiros, dobra do edredom e as bordas da colcha
+      [/sof[aá]/i, 2, .85, ['M.05 0H.95Q1 0 1 .05V.95Q1 1 .95 1H.05Q0 1 0 .95V.05Q0 0 .05 0Z', 'M.1 .06V.97M.9 .06V.97', 'M.1 .3H.9', 'M.14 .36H.47V.92H.14Z', 'M.53 .36H.86V.92H.53Z']],   // sofá refeito v795: braços, encosto e dois assentos
       [/puff/i, 1.4, .35, ['M.12 .5a.11 .38 0 1 0 .001 0', 'M.37 .5a.11 .38 0 1 0 .001 0', 'M.62 .5a.11 .38 0 1 0 .001 0', 'M.87 .5a.11 .38 0 1 0 .001 0']],
-      [/guarda-roupa|arm[aá]rio/i, 1.8, .6, ['M0 0H1V1H0Z', 'M.5 0V1', 'M.45 .4V.6M.55 .4V.6']],
+      [/guarda-roupa|arm[aá]rio/i, 1.8, .6, ['M0 0H1V1H0Z', 'M.03 .08H.97V.97H.03Z', 'M.34 .08V.97M.67 .08V.97', 'M.3 .45V.62M.38 .45V.62M.63 .45V.62M.71 .45V.62']],   // guarda-roupa refeito v795: três portas com puxador e a borda do tampo
       [/m[oó]vel|rack|nicho|estante|gaveta/i, 1.2, .45, ['M0 0H1V1H0Z', 'M.33 0V1M.66 0V1']],
       [/\btv\b|monitor|televis/i, 1.1, .18, ['M0 .2H1V.8H0Z', 'M.42 .8V1H.58V.8']],
       [/geladeira/i, .7, .7, ['M0 0H1V1H0Z', 'M0 .38H1', 'M.82 .12V.28M.82 .5V.8']],
       [/fog[aã]o/i, .75, .6, ['M0 0H1V1H0Z', 'M.27 .3a.1 .1 0 1 0 .001 0', 'M.73 .3a.1 .1 0 1 0 .001 0', 'M.27 .7a.1 .1 0 1 0 .001 0', 'M.73 .7a.1 .1 0 1 0 .001 0', 'M.5 .5a.06 .06 0 1 0 .001 0']],
       [/m[aá]quina de lavar|lavar/i, .65, .65, ['M0 0H1V1H0Z', 'M.5 .25a.27 .27 0 1 0 .001 0', 'M.1 .1H.4']],
-      [/mesa em u/i, 2.4, 1.6, ['M0 0H1V1H.72V.3H.28V1H0Z']],
+      [/mesa em u/i, 2.4, 1.6, ['M0 0H1V1H.72V.3H.28V1H0Z', 'M.03 .05H.97V.97H.75V.27H.25V.97H.03Z']],   // mesa em U refeita v795: tampo com a borda de dentro
       [/mesa|balc[aã]o|bancada/i, 1.6, .6, ['M0 0H1V1H0Z', 'M.08 .2H.92']],
       [/cadeira|banqueta|banquinho/i, .55, .55, ['M.15 .25H.85V.95H.15Z', 'M.15 .05H.85V.18H.15Z']],
       [/guitarra|viol[aã]o/i, .45, 1.1, ['M.5 .6a.3 .2 0 1 0 .001 0', 'M.5 .6V.04', 'M.4 .04H.6', 'M.5 .8a.08 .06 0 1 0 .001 0']],
@@ -6856,9 +6860,26 @@ function abrePlanta(m) {   // planta com cara de AutoCAD (May 15:50); metade de 
         k.rbox = { cx: achou.x, cy: achou.y, cx0: k.rbox.cx0, cy0: k.rbox.cy0, w: k.w, h: k.h, solto: true }; t.classList.add('pequeno'); ar.remove(); k.rot = [t];   // com móvel desenhado, o nome fica no lugar livre achado (v767: tamanho fixo de tela, refeito no ajusta)
       }
     });
+    const rotulos = [];   // v795 (#451 fase 2): cadeia de cotas por fora da casa, esquerda e direita (comprimento de cada cômodo encostado no lado, tirado de h ou da aresta de pts), total e largura em cima
+    { const g = ns('g', { class: 'cad-cadeia' }), f2 = v => (Math.round(v * 100) / 100).toFixed(2).replace('.', ',');
+      const tique = (x, y) => linha(g, x - .05, y + .05, x + .05, y - .05, 'cad-cota'), tiqueH = (x, y) => linha(g, x - .05, y + .05, x + .05, y - .05, 'cad-cota');
+      const rot = (cx, cy, val, vert) => { const tx = ns('text', vert ? { x: cx, y: cy, class: 'cad-cota-t cad-cota-c', transform: 'rotate(-90 ' + cx + ' ' + cy + ')' } : { x: cx, y: cy, class: 'cad-cota-t cad-cota-c' }); const s = f2(val); tx.textContent = s; g.append(tx); rotulos.push({ el: tx, val, n: s.length, cx, cy, vert }); };
+      const lados = { e: [], d: [] };
+      d.comodos.forEach(k => { const v = k.pts ? k.pts.map((q, i) => [q, k.pts[(i + 1) % k.pts.length]]).filter(([a, b]) => a[0] === b[0]).map(([a, b]) => ({ x: a[0], a: Math.min(a[1], b[1]), b: Math.max(a[1], b[1]) })) : [{ x: null, a: k.y, b: k.y + k.h, ex: k.x, dx: k.x + k.w }];
+        v.forEach(e => { if (k.pts) { if (e.x <= .3) lados.e.push({ a: e.a, b: e.b, x: e.x, o: .105 }); else if (e.x >= d.largura - .3) lados.d.push({ a: e.a, b: e.b, x: e.x, o: .105 }); } else { if (e.ex <= .3) lados.e.push({ a: e.a, b: e.b, x: e.ex, o: .18 }); if (e.dx >= d.largura - .3) lados.d.push({ a: e.a, b: e.b, x: e.dx, o: .18 }); } }); });
+      [['e', -.25, -1], ['d', d.largura + .25, 1]].forEach(([l, xl, sg]) => lados[l].forEach(e => { const val = e.b - e.a; if (!(val > 0)) return;
+        linha(g, xl, e.a, xl, e.b, 'cad-cota'); [e.a, e.b].forEach(y => { linha(g, e.x + sg * e.o, y, xl + sg * .05, y, 'cad-cota cad-ext'); tique(xl, y); }); rot(xl, (e.a + e.b) / 2, val, true); }));
+      linha(g, -.5, 0, -.5, d.altura, 'cad-cota'); [0, d.altura].forEach(y => { linha(g, -.12, y, -.55, y, 'cad-cota cad-ext'); tique(-.5, y); }); rot(-.5, d.altura / 2, d.altura, true);
+      linha(g, 0, -.35, d.largura, -.35, 'cad-cota'); [0, d.largura].forEach(x => { linha(g, x, -.1, x, -.4, 'cad-cota cad-ext'); tiqueH(x, -.35); }); rot(d.largura / 2, -.35, d.largura, false);
+      camadas[0].append(g); }
     const CH = 6.6, LH = 12.5;   // largura de uma letra e altura de uma linha do nome, em px de tela (Consolas negrito 11 px)
+    const ESC = [2, 1, .5, .25, .1];
     ajusta = z => {   // fim do gesto (voo, pinça, arrasto, rodinha): o nome do cômodo escolhe 1 linha, 2 linhas ou número conforme o que cabe na tela, e a área só aparece se couber (v767, 25/11: sem getBBox, só conta)
-      const u = 1 / z; if (!(z > 0)) return;
+      const u = 1 / z; if (!(z > 0)) return; const gf = svg.querySelector('.cad-g1'); if (gf) gf.style.display = z < 28 ? 'none' : '';   // casa inteira: só a grade forte (a fina, a cada 0,5 m, vira mancha)
+      { const le = ESC.find(v => v * z <= 62) || ESC[ESC.length - 1]; escBar.style.width = Math.max(4, Math.round(le * z)) + 'px'; escTx.textContent = '0 — ' + num(le) + ' m'; }   // barra de escala: conta do zoom, não é dado (v795)
+      { const ks = rotulos.slice().sort((a, b) => b.val - a.val), fica = [];   // v795 (#451 fase 2): colisão das cotas externas, 1 vez no fim do gesto, por retângulo em metros; a de menor valor some (o número continua na aba Medidas)
+        ks.forEach(r => { const L = r.n * 6 * u, T = 11 * u, bx = r.vert ? [r.cx - T / 2, r.cx + T / 2, r.cy - L / 2, r.cy + L / 2] : [r.cx - L / 2, r.cx + L / 2, r.cy - T / 2, r.cy + T / 2], folga = 2 * u;
+          const bate = fica.some(o => bx[0] < o[1] + folga && bx[1] > o[0] - folga && bx[2] < o[3] + folga && bx[3] > o[2] - folga); r.el.style.display = bate ? 'none' : ''; if (!bate) fica.push(bx); }); }
       d.comodos.forEach((k, idx) => { const [t, a] = k.rot, r = k.rbox; if (!r || !t) return;
         const px = r.solto && z < 110 ? r.cx0 : r.cx, py = r.solto && z < 110 ? r.cy0 : r.cy, wpx = Math.max(0, r.w - .3) * z, hpx = Math.max(0, r.h - .12) * z, nome = k.nome.toUpperCase(), pal = nome.split(' '), meio = Math.ceil(pal.length / 2), ar = num(areaDe(k)) + ' m²';
         let ls, comArea = false;
@@ -6878,11 +6899,11 @@ function abrePlanta(m) {   // planta com cara de AutoCAD (May 15:50); metade de 
     const liga = n => {   // liga as camadas até n; a nova vai sendo traçada (as linhas correm) e o texto aparece (fade liberado só aqui, May 12:49)
       camadas.forEach((g, k) => { g.style.display = k < n ? '' : 'none'; });
       const nova = camadas[n - 1]; if (!semMov && n > nivel) { nova.classList.remove('desenhando'); void nova.getBBox(); nova.classList.add('desenhando'); }
-      nivel = n; camada.textContent = 'CAMADA ' + n + ' · ' + NOMES[n - 1]; niveis.forEach((b, k) => b.classList.toggle('on', k < n));
+      nivel = n; niveis.forEach((b, k) => { b.classList.toggle('on', k < n); b.classList.toggle('atual', k === n - 1); b.setAttribute('aria-pressed', k === n - 1 ? 'true' : 'false'); });
     };
-    const info = elD('div', 'pl-info'), topo = elD('div', 'pl-info-topo'), nomeEl = elD('b', '', 'Casa inteira'), sub = elD('span', '', ''), nav = elD('nav', 'pl-abas'), corpo = elD('div', 'pl-corpo');
+    const info = elD('div', 'pl-info'), topo = elD('div', 'pl-info-topo'), nomeEl = elD('b', '', 'Casa inteira'), sub = elD('span', '', ''), m2El = elD('em', 'pl-m2', ''), nav = elD('nav', 'pl-abas'), corpo = elD('div', 'pl-corpo');
     const inteira = elD('button', 'pl-volta'); inteira.type = 'button'; inteira.innerHTML = icone('home'); inteira.setAttribute('aria-label', 'Casa inteira'); inteira.onclick = () => toca(null);
-    const tt = elD('div', 'pl-tt'); tt.append(nomeEl, sub); topo.append(tt, inteira); info.append(topo, nav, corpo);
+    const tt = elD('div', 'pl-tt'); tt.append(nomeEl, sub); topo.append(tt, m2El, inteira); info.append(topo, nav, corpo);   // v795 (#451 fase 4): cartão do cômodo com m² ao lado do nome, fora do desenho (não tampa nada)
     const surge = els => els.forEach((el, k) => { if (!semMov && el.animate) el.animate([{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], { duration: 320, delay: 60 + k * 50, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' }); });
     let abaAt = 0, abasAt = [];
     const pintaAbas = (abas, ini) => {   // embaixo as informações em abas; a de cima nunca sai (May 16:50)
@@ -6895,33 +6916,57 @@ function abrePlanta(m) {   // planta com cara de AutoCAD (May 15:50); metade de 
     const tocaCoisa = ci => {   // tocou na coisa (na lista ou no desenho): a planta voa até ela e ela acende
       if (sel !== ci.k) toca(ci.k, true);
       if (selC && selC.g) selC.g.classList.remove('on'); selC = ci; if (nivel < (ci.nivel || 2)) liga(ci.nivel || 2);   // tocou na TV: abre o nível 3
-      if (ci.g) { ci.g.classList.add('on'); enquadra(ci.x, ci.y, ci.ww, ci.hh, Math.max(.7, Math.max(ci.ww, ci.hh) * .9)); coord.textContent = 'X ' + num(ci.x) + '  Y ' + num(ci.y); } else coord.textContent = (ci.onde || 'sem lugar no chão').toUpperCase().slice(0, 30);   // coisa de parede ou sem medida: fica no cômodo e diz onde está cabecalho({ icone: 'home', sub: ci.k.nome + ' · ' + ci.nome });
+      if (ci.g) { ci.g.classList.add('on'); enquadra(ci.x, ci.y, ci.ww, ci.hh, Math.max(.7, Math.max(ci.ww, ci.hh) * .9)); coord.textContent = 'X ' + num(ci.x) + '  Y ' + num(ci.y); } else coord.textContent = (ci.onde || 'sem lugar no chão').toUpperCase().slice(0, 20);   // coisa de parede ou sem medida: fica no cômodo e diz onde está cabecalho({ icone: 'home', sub: ci.k.nome + ' · ' + ci.nome });
       marcaLista(); const li = corpo.querySelector('[data-n="' + ci.n + '"]'); if (li) li.scrollIntoView({ block: 'nearest', behavior: semMov ? 'auto' : 'smooth' });
     };
+    const legenda = cp => {   // v795 (#451 fase 3): só o que aparece no desenho; cada traço com a mesma cor e o mesmo jeito do mapa
+      const pd = d.comodos.flatMap(k => k.portas_d || []), cs = d.comodos.flatMap(k => k.coisas || []).filter(c => c.desenhar), sw = (cont, extra) => { const e = ns('svg', { viewBox: '0 0 44 18', class: 'pl-lg-sw' }); cont(e); return e; };
+      const L = (e, a, b, c, dd, cl, at) => e.append(ns('line', { x1: a, y1: b, x2: c, y2: dd, class: cl, ...(at || {}) }));
+      const itens = [
+        ['Parede', sw(e => L(e, 3, 9, 41, 9, 'lg-parede'))],
+        pd.some(x => !['vao', 'sanfona', 'camarao'].includes(x.tipo)) && ['Porta com o arco de abrir', sw(e => { L(e, 8, 15, 8, 3, 'lg-porta'); e.append(ns('path', { d: 'M8 3A12 12 0 0 1 20 15', class: 'lg-porta' })); })],
+        pd.some(x => x.tipo === 'sanfona' || x.tipo === 'camarao') && ['Porta sanfona (folhas dobradas)', sw(e => e.append(ns('path', { d: 'M4 14L12 8L20 14L28 8L36 14', class: 'lg-porta' })))],
+        pd.some(x => x.tipo === 'vao') && ['Vão, passagem sem porta', sw(e => { L(e, 3, 9, 14, 9, 'lg-parede'); L(e, 30, 9, 41, 9, 'lg-parede'); })],
+        d.comodos.some(k => (k.aberto || []).length) && ['Divisa aberta, sem parede', sw(e => L(e, 3, 9, 41, 9, 'lg-divisa'))],
+        ['Cota, medida em metros', sw(e => { L(e, 4, 9, 40, 9, 'lg-cota'); L(e, 4, 4, 4, 14, 'lg-cota'); L(e, 40, 4, 40, 14, 'lg-cota'); })],
+        cs.length && ['Móvel ou objeto, em escala', sw(e => e.append(ns('rect', { x: 8, y: 3, width: 28, height: 12, class: 'lg-obj' })))],
+        cs.some(c => c.projeto) && ['Projeto: ainda não existe', sw(e => e.append(ns('rect', { x: 8, y: 3, width: 28, height: 12, class: 'lg-obj lg-proj' })))],
+        cs.some(c => !c.fixo) && ['Lugar aproximado: só se sabe o cômodo', sw(e => { const t = ns('text', { x: 22, y: 13, class: 'lg-apx' }); t.textContent = '≈'; e.append(t); })],
+        (cs.some(c => c.numerado) || d.comodos.some(k => k.numerado)) && ['Número: o nome não coube, a lista diz qual é', sw(e => { e.append(ns('rect', { x: 14, y: 2, width: 16, height: 14, class: 'lg-chip' })); const t = ns('text', { x: 22, y: 13, class: 'lg-chip-t' }); t.textContent = '1'; e.append(t); })],
+      ].filter(Boolean);
+      const ul = elD('ul', 'pl-leg'); itens.forEach(([t, ic]) => { const li = elD('li'); li.append(ic, elD('span', '', t)); ul.append(li); }); cp.append(ul);
+    };
     const toca = (k, semAba) => {
+      cx.classList.toggle('com-sel', !!k);   // cômodo aberto: a cadeia externa sai e ficam as cotas dele
       if (sel) { sel.g.classList.remove('on'); sel.gq.classList.remove('on'); sel.rot.forEach(t => t.classList.remove('apagado')); } if (selC) { if (selC.g) selC.g.classList.remove('on'); selC = null; } sel = k;
       if (!k) {
-        enquadra(0, 0, d.largura, d.altura, 0.8); nomeEl.textContent = 'Casa inteira'; sub.textContent = 'Terreno ' + num(d.largura) + ' × ' + num(d.altura) + ' m · ' + d.comodos.length + ' cômodos'; coord.textContent = 'TOCA PRA ABRIR'; inteira.hidden = true; cabecalho({ icone: 'home', sub: 'Toca num cômodo' });
-        pintaAbas([['Cômodos', cp => { const ul = elD('ul', 'pl-itens'); d.comodos.forEach((kk, ik) => { const li = elD('li', 'pl-toca', kk.nome); li.dataset.k = ik; li.onclick = () => toca(kk); ul.append(li); }); cp.append(ul); }],
-          ['Medidas', cp => { const ul = elD('ul', 'pl-med'); d.comodos.forEach(kk => { const li = elD('li'); li.append(elD('span', '', kk.nome), elD('b', '', num(kk.w) + ' × ' + num(kk.h) + ' m · ' + num(areaDe(kk)) + ' m²')); li.onclick = () => toca(kk); ul.append(li); }); cp.append(ul); }]]);
+        enquadra(0, 0, d.largura, d.altura, 0.8); nomeEl.textContent = 'Casa inteira'; sub.textContent = 'Terreno ' + num(d.largura) + ' × ' + num(d.altura) + ' m · ' + d.comodos.length + ' cômodos'; m2El.textContent = tz.area != null ? num(tz.area) + ' m²' : ''; m2El.hidden = tz.area == null; coord.textContent = 'TOCA PRA ABRIR'; inteira.hidden = true; cabecalho({ icone: 'home', sub: 'Toca num cômodo' });
+        pintaAbas([['Cômodos', cp => { const ul = elD('ul', 'pl-cards'); d.comodos.forEach((kk, ik) => { const li = elD('li', 'pl-card pl-toca'), nc = kk.coisas.length; li.dataset.k = ik; li.append(elD('b', '', kk.nome), elD('span', '', num(kk.w) + ' × ' + num(kk.h) + ' m'), elD('em', '', num(areaDe(kk)) + ' m² · ' + (nc ? nc + (nc === 1 ? ' coisa' : ' coisas') : 'sem coisas'))); li.onclick = () => toca(kk); ul.append(li); }); cp.append(ul); }],
+          ['Medidas', cp => { const ul = elD('ul', 'pl-med'); d.comodos.forEach(kk => { const li = elD('li'); li.append(elD('span', '', kk.nome), elD('b', '', num(kk.w) + ' × ' + num(kk.h) + ' m · ' + num(areaDe(kk)) + ' m²')); li.onclick = () => toca(kk); ul.append(li); }); cp.append(ul); }],
+          ['Legenda', legenda]]);
         surge([nomeEl, sub]); return;
       }
       k.g.classList.add('on'); k.gq.classList.add('on'); if (k.coisas.length) k.rot.forEach(t => t.classList.add('apagado')); inteira.hidden = false;   // dentro do cômodo o nome grande sai da frente dos desenhos (o nome tá embaixo)
       enquadra(k.x, k.y, k.w, k.h, Math.max(k.w, k.h) * 0.12 + 0.3); if (nivel < 2) liga(2);
-      nomeEl.textContent = k.nome; sub.textContent = num(k.w) + ' × ' + num(k.h) + ' m · ' + num(areaDe(k)) + ' m²'; coord.textContent = 'X ' + num(k.x) + '  Y ' + num(k.y); cabecalho({ icone: 'home', sub: k.nome });
+      nomeEl.textContent = k.nome; sub.textContent = num(k.w) + ' × ' + num(k.h) + ' m'; m2El.textContent = num(areaDe(k)) + ' m²'; m2El.hidden = false; coord.textContent = 'X ' + num(k.x) + '  Y ' + num(k.y); cabecalho({ icone: 'home', sub: k.nome });
       const abas = [['Coisas · ' + k.coisas.length, cp => {
         const nvC = elD('button', 'pl-bt on', '+ Coisa'); nvC.type = 'button'; nvC.onclick = () => lancaCoisa(k);
         if (!k.coisas.length) { cp.append(elD('p', 'p-nota', k.obs || 'Ainda não tem nada anotado daqui.'), nvC); return; }
-        const ul = elD('ul', 'pl-lista'); k.coisas.forEach(ci => { const li = elD('li', 'pl-toca'); li.dataset.n = ci.n; const ic = ns('svg', { viewBox: '-.1 -.1 1.2 1.2', class: 'pl-ic', preserveAspectRatio: 'xMidYMid meet' }); ci.tp[3].forEach(p => ic.append(ns('path', { d: p, 'vector-effect': 'non-scaling-stroke' }))); const tx = elD('span', '', (ci.numerado ? (ci.n + 1) + ' · ' : '') + ci.nome); if (ci.medida || ci.onde) tx.append(elD('small', 'pl-med-it', [ci.medida || 'Sem medida anotada', ci.onde].filter(Boolean).join(' · '))); if (!ci.desenhar) li.classList.add('fora'); if (ci.projeto) li.classList.add('projeto'); li.append(ic, tx, edMini('note', 'Editar', () => editaCoisa(k, ci))); li.onclick = () => tocaCoisa(ci); ul.append(li); });
+        const ul = elD('ul', 'pl-lista'); k.coisas.forEach(ci => { const li = elD('li', 'pl-toca pl-coisa'); li.dataset.n = ci.n; const ic = ns('svg', { viewBox: '-.1 -.1 1.2 1.2', class: 'pl-ic', preserveAspectRatio: 'xMidYMid meet' }); ci.tp[3].forEach(p => ic.append(ns('path', { d: p, 'vector-effect': 'non-scaling-stroke' })));
+          const cab = elD('div', 'pl-coisa-h'), campo = (r, v, vazio) => { const f = elD('div', 'pl-campo' + (v ? '' : ' vazio')); f.append(elD('small', '', r), elD('span', '', v || vazio)); return f; };   // v795 (#451 fase 4): ícone e nome em cima, Medida (com a origem) e Onde lado a lado, nº do desenho em chip
+          cab.append(ic, elD('b', '', ci.nome)); if (ci.numerado) cab.append(elD('em', 'pl-chip', String(ci.n + 1))); cab.append(edMini('note', 'Editar', () => editaCoisa(k, ci)));
+          const cc = elD('div', 'pl-coisa-c'); cc.append(campo('Medida', ci.medida, 'Sem medida anotada'), campo('Onde', ci.onde, 'Não anotado')); li.append(cab, cc);
+          if (!ci.desenhar) li.classList.add('fora'); if (ci.projeto) li.classList.add('projeto'); li.onclick = () => tocaCoisa(ci); ul.append(li); });
         cp.append(ul, nvC, elD('p', 'p-nota', 'O lugar no desenho é aproximado quando só se sabe a parede. Apagada = fica na parede ou em cima de outra coisa.')); marcaLista();
       }], ['Medidas', cp => { const ul = elD('ul', 'pl-med'); [['Largura', num(k.w) + ' m'], ['Comprimento', num(k.h) + ' m'], ['Área', num(areaDe(k)) + ' m²'], ['Perímetro', num(2 * (k.w + k.h)) + ' m'], ['Posição', 'X ' + num(k.x) + ' · Y ' + num(k.y)]].forEach(([a, b]) => { const li = elD('li'); li.append(elD('span', '', a), elD('b', '', b)); ul.append(li); }); cp.append(ul); }]];
+      abas.push(['Legenda', legenda]);
       if ((k.tomadas || []).length) abas.splice(1, 0, ['Tomadas · ' + k.tomadas.length, cp => { const ul = elD('ul', 'pl-med'); k.tomadas.forEach(t => { const li = elD('li'); li.append(elD('span', '', t)); ul.append(li); }); cp.append(ul, elD('p', 'p-nota', 'Da May em 21/10 (casa/TOMADAS-DA-CASA-21-10-2026.md).')); }]);   // tomadas de cada cômodo, do levantamento dela
       if (k.obs || k.doc || k.alexa || k.eletrica || k.portas || k.janelas || k.pe_direito) abas.push(['Sobre', cp => { if (k.obs) cp.append(elD('p', 'pl-obs', k.obs)); [['Pé-direito', k.pe_direito ? [k.pe_direito] : null], ['Portas', k.portas], ['Janelas', k.janelas], ['Alexa', k.alexa], ['Elétrica', k.eletrica]].forEach(([t, xs]) => { if (!(xs || []).length) return; cp.append(elD('small', 'ob-folha-rot', t)); const ul = elD('ul', 'pl-med'); xs.forEach(x => { const li = elD('li'); li.append(elD('span', '', x)); ul.append(li); }); cp.append(ul); }); if (k.doc) { const ab = elD('button', 'pl-bt on', 'Inventário completo'); ab.type = 'button'; ab.onclick = () => abreCartoes({ nome: k.nome, arq: k.doc }); cp.append(ab); } }]);
       if (!semAba || abasAt.length < 2 || !/^Coisas/.test(abasAt[0][0]) || nomeEl.dataset.k !== k.nome) pintaAbas(abas, 0); nomeEl.dataset.k = k.nome;
       surge([nomeEl, sub]);
     };
-    NOMES.forEach((t, k) => { const b = elD('button', 'cad-nivel', String(k + 1)); b.type = 'button'; b.title = t; b.onclick = () => liga(k + 1); niveis.push(b); status.append(b); });
-    status.prepend(elD('span', 'cad-st', 'DETALHE'));
+    NOMES.forEach((t, k) => { const b = elD('button', 'cad-nivel'); b.type = 'button'; b.title = 'Camada ' + (k + 1) + ': ' + t; b.setAttribute('aria-label', 'Camada ' + (k + 1) + ', ' + t); b.append(elD('b', '', String(k + 1)), elD('span', '', t)); b.onclick = () => liga(k + 1); niveis.push(b); status.append(b); });   // v795 (#451 fase 4): 3 botões de 84 x 44 px com número e nome; atual = branco no ciano, camadas de baixo ligadas = contorno ciano
+    status.append(escala);
     cx.append(barra, svg, status); c.append(cx, info); liga(1); const inicia = n => { if ((svg.clientWidth < 10 || svg.clientHeight < 10) && n < 30) return requestAnimationFrame(() => inicia(n + 1)); toca(plantaSel ? d.comodos.find(z => z.nome === plantaSel) || null : null); plantaSel = ''; }; requestAnimationFrame(() => inicia(0));
   });
 }
