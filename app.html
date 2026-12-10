@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-10.799">
+<meta name="app-versao" content="2026-12-10.800">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <title>Recados</title>
@@ -21,7 +21,7 @@
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap" media="print" onload="this.media='all'">
 <script>if (location.hash === '#diagnostico') document.documentElement.classList.add('abre-diag');</script><!-- #469: veio da Máquinas: pinta escuro desde o 1º quadro, sem o fundo claro do app enquanto o script carrega -->
-<link rel="stylesheet" href="base.css?v=2026-12-10.799"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-10.800"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -4986,7 +4986,7 @@ async function dpAtualiza() {
 }
 function abreDiagnostico(m) {
   if (m && m.arq) return abreProjetos(m);
-  if (m) return abreProjetos(Object.assign({}, m, { arq: 'menu/trabalho/diagnostico-projetos.json' }));   // aberto pelo menu do Trabalho: SO projetos de trabalho; os PCs de casa ficam no Geral (18/11/2026)
+  if (m) return abreProjetos(Object.assign({}, m, { arq: 'menu/trabalho/diagnostico-projetos.json', painel: true }));   // aberto pelo menu do Trabalho: SO projetos de trabalho; os PCs de casa ficam no Geral (18/11/2026)
   dpFConf = ''; dpFMsg = null; dpCfgR = null; dpCfgMsg = null; dpAlNv = ''; tela('Diagnóstico Pro', c => {
     painel.style.setProperty('--c', '#8B5CF6'); painel.classList.add('tema-diag'); c.classList.add('dp-tela'); cabecalho({ icone: 'pulso' });
     const raiz = elD('div', 'dp'), lado = elD('nav', 'dp-nav'), centro = elD('div', 'dp-centro'), topo = elD('div', 'dp-topo'), tit = elD('div', 'dp-tit'), cont = elD('div', 'dp-conts'), main = elD('main', 'dp-main');
@@ -5021,14 +5021,39 @@ function infoApp() {
 function abreProjetos(m) {
   tela(m.nome, c => {
     painel.style.setProperty('--c', '#15803D'); c.classList.add('pj-tela', 'dg-tela'); cabecalho({});
-    c.append(cabNx('Projetos', 'Como vão os projetos', 'Toque em um projeto para ver os detalhes.'));
-    const resumo = elD('div', 'nx-grade'), grade = elD('div', 'dg-grade'); c.append(resumo, grade); esqueletoGrade(grade, 4);
+    const trab = document.body.classList.contains('modo-trab'), pn = trab && !!m.painel, qd = trab && !m.painel;   // #318 3/5: no Trabalho, Diagnóstico = painel de instrumentos e Projetos = quadro de cartões (mesmo dado)
+    c.append(pn ? cabNx('Diagnóstico', 'Painel dos projetos', 'Toque em um projeto para ver o diagnóstico dele.') : cabNx('Projetos', 'Como vão os projetos', 'Toque em um projeto para ver os detalhes.'));
+    const resumo = elD('div', pn || qd ? 'pj-resumo' : 'nx-grade'), grade = elD('div', pn ? 'dgi-lista' : qd ? 'qd-quadro' : 'dg-grade'); c.append(resumo, grade); if (!pn && !qd) esqueletoGrade(grade, 4);
     lerArquivo(m.arq).then(t => JSON.parse(t)).then(dg => {
       const dia = (dg.dias || [dg])[0] || {}, pcs = dia.pcs || [], pj = x => PROJ_T[(x.robo || '').toLowerCase()] || ['#059669', 'doc'];
       const esperam = pcs.reduce((n, x) => n + (x.peca || []).length, 0), atencao = pcs.filter(x => x.estado && x.estado !== 'ok').length;
       cabecalho({ sub: pcs.length + ' projetos' });
-      [['Pedem atenção', atencao], ['Esperam por você', esperam]].forEach(([r, n]) => { const d = elD('div', 'nx-num'); d.append(elD('small', 'nx-rot', r), elD('b', 'nx-val', String(n))); resumo.append(d); });
       grade.removeAttribute('aria-busy'); grade.replaceChildren();
+      if (pn) {
+        const tot = pcs.length, ordem = tot - atencao, mostrador = (v, de, cor, r) => { const d = elD('div', 'dgi-mostr ' + cor); d.style.setProperty('--p', de ? v / de : 0); const ar = elD('span', 'dgi-arco'); ar.append(elD('b', '', String(v)), elD('small', '', 'de ' + de)); d.append(ar, elD('span', 'dgi-rot', r)); return d; };
+        const pl = elD('section', 'dgi-painel'); pl.setAttribute('aria-label', 'Resumo dos projetos');
+        const lcd = elD('div', 'dgi-lcd'); lcd.append(elD('small', '', 'esperam por você'), elD('b', 'nx-mono', String(esperam).padStart(2, '0')));
+        pl.append(mostrador(ordem, tot, 'verde', 'em ordem'), mostrador(atencao, tot, 'ambar', 'pedem atenção'), lcd); resumo.append(pl);
+        pcs.forEach(x => { const n = (x.peca || []).length, ic = pj(x)[1], b = elD('button', 'dgi-linha ' + (x.estado && x.estado !== 'ok' ? 'atencao' : 'ok')); b.type = 'button'; b.setAttribute('aria-label', x.pc + ': ' + (x.estado && x.estado !== 'ok' ? 'pede atenção' : 'em ordem') + ', ' + n + (n === 1 ? ' coisa espera' : ' coisas esperam') + ' por você. Toque para ver o diagnóstico.');
+          const sg = elD('span', 'dgi-seg'); for (let i = 0; i < Math.max(n, 1); i++) sg.append(elD('i', n ? 'on' : '')); const nm = elD('span', 'dgi-nm'); nm.append(elD('b', '', x.pc), elD('small', '', n ? n + (n === 1 ? ' espera por você' : ' esperam por você') : 'nada espera por você')); b.append(elD('i', 'dgi-led'), nm, sg, elD('i', 'dgi-seta', '›')); b.onclick = () => abreProjetoDet(x, ic); grade.append(b); });
+        if (!pcs.length) grade.append(elD('p', 'nx-vazio', 'Ainda sem relatório dos projetos.'));
+        return;
+      }
+      if (qd) {
+        [['Pedem atenção', atencao + ' ' + (atencao === 1 ? 'projeto' : 'projetos')], ['Esperam por você', esperam + (esperam === 1 ? ' coisa' : ' coisas')]].forEach(([r, n]) => { const d = elD('span', 'pj-pil'); d.append(elD('small', '', r), elD('b', '', n)); resumo.append(d); });
+        [['Pedem atenção', x => x.estado && x.estado !== 'ok', 'atencao'], ['Em ordem', x => !(x.estado && x.estado !== 'ok'), 'ok']].forEach(([tit, cabe, k]) => {
+          const lista = pcs.filter(cabe); if (!lista.length) return;
+          const col = elD('section', 'qd-col ' + k), ch = elD('div', 'qd-cab'); ch.append(elD('b', '', tit), elD('span', '', String(lista.length))); col.append(ch);
+          lista.forEach(x => { const n = (x.peca || []).length, cor = pj(x)[0], b = elD('button', 'qd-cartao'); b.type = 'button'; b.style.setProperty('--pc', cor); b.setAttribute('aria-label', x.pc + ': ' + (n ? n + (n === 1 ? ' coisa espera' : ' coisas esperam') + ' por você' : 'nada espera por você') + '. Toque para ver os detalhes.');
+            const tp = elD('span', 'qd-topo'), ic = elD('span', 'qd-ic'); ic.innerHTML = icone(pj(x)[1]); tp.append(ic, elD('b', '', x.pc), elD('span', 'qd-n', n ? String(n) : '0')); b.append(tp);
+            if (n) b.append(elD('small', 'qd-pre', simples(x.peca[0])), n > 1 ? elD('small', 'qd-mais', '+ ' + (n - 1) + (n === 2 ? ' coisa' : ' coisas')) : ''); else b.append(elD('small', 'qd-pre', 'nada espera por você'));
+            b.onclick = () => abreProjetoDet(x, pj(x)[1]); col.append(b); });
+          grade.append(col);
+        });
+        if (!pcs.length) grade.append(elD('p', 'nx-vazio', 'Ainda sem relatório dos projetos.'));
+        return;
+      }
+      [['Pedem atenção', atencao], ['Esperam por você', esperam]].forEach(([r, n]) => { const d = elD('div', 'nx-num'); d.append(elD('small', 'nx-rot', r), elD('b', 'nx-val', String(n))); resumo.append(d); });
       pcs.forEach(x => { const n = (x.peca || []).length; grade.append(cartaoGrade({ icone: pj(x)[1], nome: x.pc, sub: n ? n + (n === 1 ? ' coisa espera' : ' coisas esperam') + ' por você' : 'nada espera por você', estado: x.estado, aoTocar: () => abreProjetoDet(x, pj(x)[1]) })); });
       if (!pcs.length) grade.append(elD('p', 'nx-vazio', 'Ainda sem relatório dos projetos.'));
     }).catch(() => { grade.removeAttribute('aria-busy'); grade.replaceChildren(elD('p', 'nx-vazio', 'Ainda sem relatório dos projetos.')); });
@@ -5358,6 +5383,14 @@ function abreLista(m) {
 }
 // ===== Listas da Saúde em JSON (May, 09/11/2026): Perguntas, O que levar, Quem passou cada laudo, Autocuidado, Transição. Mesmo editor único; abas no lugar de rolagem; feito grava no JSON.
 // Formato: { sobre, titulo, marcavel, migrar_marcas_de, campos, itens: [{ id, grupo (vira aba), subgrupo, tipo: item|nota, texto, feito, apagado }] }
+// Rotina do Trabalho (#318 3/5): linha de horários. O relógio de cada grupo mostra a 1ª hora escrita nas regras dele (10h, 17:00); sem hora no texto, o anel fica tracejado e sem ponteiros. Só leitura do texto, nada é gravado.
+const RT_HORA = /\b(\d{1,2})(?::(\d{2})|h(\d{2})?)(?!\w)/;
+function rtRelogio(txt) {
+  const r = elD('span', 'rt-rel'), m = RT_HORA.exec(String(txt || '')); r.setAttribute('aria-hidden', 'true');
+  if (m && +m[1] < 24 && +(m[2] || m[3] || 0) < 60) { const h = +m[1], mi = +(m[2] || m[3] || 0); r.style.setProperty('--h', ((h % 12) * 30 + mi / 2) + 'deg'); r.style.setProperty('--m', (mi * 6) + 'deg'); } else r.classList.add('sem');
+  r.append(elD('i')); return r;
+}
+const rtTexto = (el, txt) => String(txt || '').split(/(\*\*[^*]+\*\*|\b\d{1,2}(?::\d{2}|h(?:\d{2})?)(?!\w))/).forEach(p => { if (/^\*\*[^*]+\*\*$/.test(p)) el.append(elD('b', '', p.slice(2, -2))); else if (/^\d{1,2}(?::\d{2}|h(?:\d{2})?)$/.test(p) && +p.match(/^\d+/)[0] < 24) el.append(elD('b', 'rt-hora', p)); else if (p) el.append(document.createTextNode(p)); });
 const slNeg = (el, txt) => String(txt || '').split(/(\*\*[^*]+\*\*)/).forEach(p => { if (/^\*\*[^*]+\*\*$/.test(p)) el.append(elD('b', '', p.slice(2, -2))); else if (p) el.append(document.createTextNode(p)); });
 function abreSaudeLista(m, soGrupo) {   // soGrupo: tela filha com um grupo só (vindo do submenu)
   tela(m.nome, async c => {
@@ -5396,18 +5429,18 @@ function abreSaudeLista(m, soGrupo) {   // soGrupo: tela filha com um grupo só 
         gs.forEach(g => { const its = vis.filter(x => (x.grupo || '') === g && x.tipo !== 'nota'), b = elD('button', 'sl-item sl-grupo'), tx = elD('div', 'sl-tx'); b.type = 'button'; tx.append(elD('span', 'sl-t', g || 'Geral')); if (marcavel && its.length) tx.append(elD('small', 'sl-feito', its.filter(x => x.feito).length + ' de ' + its.length + ' feitos')); b.append(tx, elD('i', 'sl-seta', '›')); b.onclick = () => abreSaudeLista({ ...m, nome: g || m.nome }, g); card.append(b); });
         if (gs.length) w.append(card); return;
       }
-      const trabSl = document.body.classList.contains('modo-trab') && semAbas; if (trabSl && !c.querySelector('.nx-cab')) c.prepend(cabNx('Trabalho', m.nome, 'Horários e regras fixas do dia a dia. Toque em uma regra para mudar.'));
+      const trabSl = document.body.classList.contains('modo-trab') && semAbas; c.classList.toggle('tr-rot', trabSl); if (trabSl && !c.querySelector('.nx-cab')) c.prepend(cabNx('Trabalho', m.nome, 'Horários e regras fixas do dia a dia. Toque em uma regra para mudar.'));
       abasEl.replaceChildren(); abasEl.hidden = semAbas || grupos.length < 2;   // sem_abas (Autocuidado, May 18/11/2026): página única rolando, uma seção por grupo
       if (!semAbas) grupos.forEach(g => { const b = elD('button', 'sl-aba' + (g === aba ? ' on' : ''), g); b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(g === aba)); b.onclick = () => { aba = g; pinta(); pCorpo.scrollTop = 0; }; abasEl.append(b); });
       w.replaceChildren();
       if (!vis.length) { w.append(elD('p', 'p-nota', 'Nada por aqui ainda. Toca no + pra acrescentar.')); return; }
       (semAbas ? grupos : [aba]).forEach(gAtual => {
-      if (semAbas) w.append(elD('h3', 'sl-secao', gAtual || 'Geral'));
+      if (semAbas) { const hs = elD('h3', 'sl-secao'); if (trabSl) { hs.classList.add('rt-sec'); hs.append(rtRelogio(vis.filter(x => (x.grupo || '') === gAtual).map(x => x.texto).join(' ')), elD('span', '', gAtual || 'Geral')); } else hs.textContent = gAtual || 'Geral'; w.append(hs); }
       const subs = []; vis.filter(x => (x.grupo || '') === gAtual).forEach(x => { let s = subs.find(y => y[0] === (x.subgrupo || '')); if (!s) { s = [x.subgrupo || '', []]; subs.push(s); } s[1].push(x); });
       subs.forEach(([nomeSub, lista]) => {
         const card = elD('section', 'sl-card'); if (nomeSub) card.append(elD('h4', 'sl-sub', nomeSub));
         lista.forEach(x => {
-          const linha = elD('div', 'sl-item' + (x.tipo === 'nota' ? ' nota' : '') + (x.feito ? ' feito' : '')), tx = elD('div', 'sl-tx'), t = elD('span', 'sl-t'); slNeg(t, x.texto); tx.append(t);
+          const linha = elD('div', 'sl-item' + (x.tipo === 'nota' ? ' nota' : '') + (x.feito ? ' feito' : '')), tx = elD('div', 'sl-tx'), t = elD('span', 'sl-t'); (trabSl ? rtTexto : slNeg)(t, x.texto); tx.append(t);
           if (x.feito) tx.append(elD('small', 'sl-feito', edRotuloFeito(x)));
           if (x.proxima && !x.feito) tx.append(elD('small', 'sl-feito', 'Próxima: ' + (edDataBr(x.proxima) === new Date().toLocaleDateString('pt-BR') ? 'hoje' : x.proxima)));
           if (x.perguntada) tx.append(elD('small', 'sl-feito', 'Perguntada em ' + edQuando(x.perguntada)));
@@ -7923,9 +7956,15 @@ function abreCheck(m) {
       const cab = elD('div', 'ck-cab'); cab.append(elD('b', '', 'Para fazer'), elD('span', '', dataExtenso(new Date(hoje + 'T12:00'), { weekday: 'long', day: 'numeric', month: 'long' }))); w.append(cab);
       const amanha = soma(1), semana = soma(7), dm = s => s.slice(8, 10) + '/' + s.slice(5, 7);
       const grupos = [['Atrasado', x => x.data && x.data < hoje], ['Hoje', x => x.data === hoje], ['Amanhã', x => x.data === amanha], ['Esta semana', x => x.data > amanha && x.data <= semana], ['Mais pra frente', x => x.data > semana], ['Sem data', x => !x.data]];
+      const SF = { 'Atrasado': 'v', 'Hoje': 'a', 'Amanhã': 'a', 'Esta semana': 'g', 'Mais pra frente': 'g', 'Sem data': 'g' };   // #318 3/5: semáforo do Checklist do Trabalho (vermelho atrasado, amarelo hoje e amanhã, verde o resto)
+      if (trabCk) {
+        const poste = elD('div', 'sf-poste'); poste.setAttribute('role', 'group'); poste.setAttribute('aria-label', 'Tarefas por urgência');
+        [['v', 'atrasados'], ['a', 'hoje e amanhã'], ['g', 'mais adiante']].forEach(([k, r]) => { const n = itens.filter(x => { const g = grupos.find(y => y[1](x)); return g && SF[g[0]] === k; }).length, l = elD('div', 'sf-luz-cx' + (n ? ' acesa' : '')); l.append(elD('b', 'sf-luz sf-' + k, String(n)), elD('small', '', r)); poste.append(l); });
+        w.append(poste);
+      }
       if (!itens.length) w.append(elD('p', 'ck-vazio', 'Nada para fazer agora.'));
       const linha = (x, nome) => {
-        const b = elD('div', 'ck-item' + (x.feito ? ' feito' : '')); b.setAttribute('role', 'button'); b.tabIndex = 0;
+        const b = elD('div', 'ck-item' + (x.feito ? ' feito' : '') + (trabCk && !x.feito && SF[nome] ? ' sf-' + SF[nome] : '')); b.setAttribute('role', 'button'); b.tabIndex = 0;
         b.innerHTML = '<span class="ck-caixa"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 6.5"/></svg></span><span class="ck-tx"><span class="ck-t"></span><span class="ck-risco"><svg viewBox="0 0 100 12" preserveAspectRatio="none"><path d="M1 7 C 18 4, 30 9, 48 6 S 80 4, 99 7"/></svg></span><small></small></span>';
         b.querySelector('.ck-t').textContent = x.saude && !/ver em Saúde/i.test(x.texto || '') ? (x.texto || 'Um item de saúde') + ' · ver em Saúde' : trabCk ? simples(x.texto) : x.texto;
         b.querySelector('small').textContent = x.feito ? edRotuloFeito(x) : [x.data && nome !== 'Hoje' && nome !== 'Amanhã' ? dm(x.data) : '', x.de].filter(Boolean).join(' · ');
@@ -7938,7 +7977,7 @@ function abreCheck(m) {
       grupos.forEach(([nome, cabe]) => {
         const lista = itens.filter(cabe).sort((a, b) => (a.data || '').localeCompare(b.data || ''));
         if (!lista.length) return;
-        ckAlvo = elD('div', 'ck-grupo'); ckCols.append(ckAlvo); ckAlvo.append(elD('div', 'ck-sec' + (nome === 'Atrasado' ? ' atraso' : ''), nome)); lista.forEach(x => linha(x, nome)); ckAlvo = null;
+        ckAlvo = elD('div', 'ck-grupo'); ckCols.append(ckAlvo); ckAlvo.append(elD('div', 'ck-sec' + (nome === 'Atrasado' ? ' atraso' : '') + (trabCk ? ' sf-' + SF[nome] : ''), nome)); lista.forEach(x => linha(x, nome)); ckAlvo = null;
       });
       if (feitos.length) { ckAlvo = elD('div', 'ck-grupo ck-feitos'); ckCols.append(ckAlvo); ckAlvo.append(elD('div', 'ck-sec', 'Feitos')); feitos.sort((a, b) => String(b.feito).slice(6, 10).concat(String(b.feito).slice(3, 5), String(b.feito).slice(0, 2), String(b.feito).slice(11)).localeCompare(String(a.feito).slice(6, 10).concat(String(a.feito).slice(3, 5), String(a.feito).slice(0, 2), String(a.feito).slice(11)))).forEach(x => linha(x, 'Feitos')); }
     };
@@ -10674,7 +10713,7 @@ function abreBanco(m) {
     let D; try { D = JSON.parse(await lerArquivo(m.arq)); } catch (e) { sk.textContent = 'Não abriu. Confere a internet.'; return; }
     sk.remove();
     const cartao = k => { const d = elD('div', 'nx-num nx-' + (k.tom || 'neutro')); d.append(elD('small', 'nx-rot', k.rotulo), elD('b', 'nx-val', k.valor)); return d; };
-    const grade = lista => { const g = elD('div', 'nx-grade'); lista.forEach(k => g.append(cartao(k))); return g; };
+    const grade = lista => { const g = elD('section', 'nx-cartao bh-ext'); lista.forEach(k => { const l = elD('div', 'bh-lanc bh-' + (k.tom || 'neutro')); l.append(elD('span', 'bh-rot', k.rotulo), elD('i', 'bh-pt'), elD('b', 'nx-mono bh-val', k.valor)); g.append(l); }); return g; };   // #318 3/5: extrato (rótulo ..... valor), os mesmos números de antes
     const cab = (sobre, tit, sub) => { const h = elD('div', 'nx-cab'); h.append(elD('small', 'nx-sobre', sobre), elD('h2', 'nx-tit', tit), elD('p', 'nx-sub', sub)); return h; };
     const abas = elD('div', 'nx-abas'), area = elD('div', 'nx-area'); c.append(abas, area);
     const selo = (t, tom) => elD('span', 'nx-chip nx-chip-' + (tom || 'ok'), t);
@@ -10683,11 +10722,13 @@ function abreBanco(m) {
       const j = D.jornada || {}, per = elD('div', 'nx-cartao nx-jornada');
       [['Período', j.periodo], ['Jornada', j.padrao], ['Almoço', j.almoco], ['Previsto por dia', j.previsto]].forEach(([r, v]) => { const x = elD('div'); x.append(elD('small', '', r), elD('b', 'nx-mono', v || '')); per.append(x); });
       area.append(per);
+      const bn = D.banco || {}, cb = bn.cartoes || [], ch = cb.find(k => /saldo/i.test(k.rotulo || '')) || cb[0];
+      if (ch) { const h = elD('section', 'bh-saldo bh-' + (ch.tom || 'neutro')); h.append(elD('small', '', ch.rotulo), elD('b', 'nx-mono', ch.valor), elD('span', '', 'no banco desde ' + (bn.desde || ''))); area.insertBefore(h, per); }   // saldo grande no topo, como o cartão de um banco
       area.append(elD('h3', 'nx-sec', 'Mês ' + ((D.mes || {}).titulo || '')), grade((D.mes || {}).cartoes || []));
-      const bn = D.banco || {}; area.append(elD('h3', 'nx-sec', 'Banco desde ' + (bn.desde || '')), grade(bn.cartoes || []));
+      area.append(elD('h3', 'nx-sec', 'Banco desde ' + (bn.desde || '')), grade(cb));
       if (bn.nota) area.append(elD('p', 'nx-nota', bn.nota));
       const dd = elD('section', 'nx-cartao'); dd.append(elD('h3', 'nx-sec-int', 'Novembro dia a dia'));
-      (D.dias || []).forEach(d => { const l = elD('div', 'nx-linha'), esq = elD('div', 'nx-linha-tx'); esq.append(elD('b', '', d.dia + ' ' + (d.sem || '')), elD('small', '', [d.horario, d.nota].filter(Boolean).join(' · '))); l.append(esq); if (d.saldo) l.append(elD('span', 'nx-mono nx-' + d.tom, d.saldo)); dd.append(l); });
+      dd.classList.add('bh-ext'); (D.dias || []).forEach(d => { const l = elD('div', 'nx-linha bh-dia bh-' + (d.tom || 'zero')), dt = elD('div', 'bh-data'); dt.append(elD('b', 'nx-mono', d.dia || ''), elD('small', '', d.sem || '')); l.append(dt, elD('small', 'bh-desc', [d.horario, d.nota].filter(Boolean).join(' · '))); if (d.saldo) l.append(elD('span', 'nx-mono bh-val nx-' + d.tom, d.saldo)); dd.append(l); });
       area.append(dd);
       const dc = elD('section', 'nx-cartao'); dc.append(elD('h3', 'nx-sec-int', 'Decididos recentemente'));
       (D.decididos || []).forEach(d => { const l = elD('div', 'nx-linha'), esq = elD('div', 'nx-linha-tx'); esq.append(elD('b', '', d.tipo + ' · ' + d.quando), elD('small', '', d.texto)); l.append(esq, selo(d.status)); dc.append(l); });
