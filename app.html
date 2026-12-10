@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-10.805">
+<meta name="app-versao" content="2026-12-10.806">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <title>Recados</title>
@@ -21,7 +21,7 @@
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap" media="print" onload="this.media='all'">
 <script>if (location.hash === '#diagnostico') document.documentElement.classList.add('abre-diag');</script><!-- #469: veio da Máquinas: pinta escuro desde o 1º quadro, sem o fundo claro do app enquanto o script carrega -->
-<link rel="stylesheet" href="base.css?v=2026-12-10.805"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-10.806"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -8694,7 +8694,7 @@ function abreMarca(m) {
       }
       if ((x.arquivos || []).length) {
         const f = elD('div', 'mc-arqs');
-        x.arquivos.forEach(a => { const b = elD('button', 'mc-arq', a.nome); b.type = 'button'; b.onclick = () => abreTexto({ nome: a.nome, arq: a.arq }); f.append(b); });
+        x.arquivos.forEach(a => { const b = elD('button', 'mc-arq', a.nome); b.type = 'button'; b.onclick = () => abreDocMarca({ nome: a.nome, arq: a.arq, cor: x.cor, marca: x.nome, logo: (x.logos || [])[0] }); f.append(b); });   // v806: documento da marca em cartões (antes: texto corrido)
         sec.append(f);
       }
       c.append(sec);
@@ -8854,6 +8854,79 @@ function abreTexto(m) {
       box.append(el);
     });
     fechaTab();
+  });
+}
+// v806: documento da marca (Identidade visual, Estratégia, README...) em cartões: capa com logo e atalhos, uma seção recolhível por "##", cores viram amostras que copiam o hex, avisos e regras em destaque, cada arte com seu cartão
+function abreDocMarca(m) {
+  tela(m.nome, async c => {
+    c.classList.add('mcd-tela'); c.style.setProperty('--mc', m.cor || '#B3261E');
+    const nota = skCarga(); c.append(nota);
+    let md; try { md = await lerArquivo(m.arq); } catch (e) { nota.textContent = msgErro(e, 'abrir este documento'); return; }
+    nota.remove();
+    const EMO = /^(\p{Extended_Pictographic}[\uFE0F\u200D\p{Extended_Pictographic}]*)\s*/u, HEX = /^`?(#[0-9a-f]{6})`?$/i;
+    const mdi = (el, t) => { mdInline(el, t); el.querySelectorAll('code.md-code').forEach(k => { if (HEX.test(k.textContent)) { k.classList.add('mcd-hex'); k.style.setProperty('--h', k.textContent); } }); return el; };
+    const secs = []; const ini = { titulo: '', emo: '', blocos: [] }; let atual = ini, titulo = '', intro = [];
+    const nova = t => { const e = (t.match(EMO) || [])[1] || ''; atual = { titulo: t.replace(EMO, ''), emo: e, blocos: [] }; secs.push(atual); };
+    const L = md.split(/\r?\n/); let i = 0;
+    while (i < L.length) {
+      const l = L[i];
+      if (/^\s*<!--/.test(l) || /^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(l) || /^\s*$/.test(l)) { i++; continue; }
+      if (/^# /.test(l)) { titulo = l.slice(2).trim(); i++; continue; }
+      if (/^## /.test(l)) { nova(l.slice(3).trim()); i++; continue; }
+      if (/^###+ /.test(l)) { atual.blocos.push({ t: 'h', x: l.replace(/^#+ /, '') }); i++; continue; }
+      if (/^\s*\|.*\|\s*$/.test(l)) { const r = []; while (i < L.length && /^\s*\|.*\|\s*$/.test(L[i])) r.push(L[i++]); atual.blocos.push({ t: 'tab', x: r.filter(q => !/^\s*\|?\s*:?-{2,}/.test(q)).map(mdCelulas) }); continue; }
+      if (/^\s*>/.test(l)) { const r = []; while (i < L.length && /^\s*>/.test(L[i])) r.push(L[i++].replace(/^\s*>\s?/, '')); (secs.length ? atual.blocos : intro).push({ t: 'nota', x: r.filter(Boolean) }); continue; }
+      if (/^\s*[-*] /.test(l)) { const r = []; while (i < L.length && /^\s*[-*] /.test(L[i])) r.push(L[i++].replace(/^\s*[-*] (\[[ x]\] )?/, '')); atual.blocos.push({ t: 'ul', x: r }); continue; }
+      if (/^\s*\d+[.)] /.test(l)) { const r = []; while (i < L.length && /^\s*\d+[.)] /.test(L[i])) r.push(L[i++].replace(/^\s*\d+[.)] /, '')); atual.blocos.push({ t: 'ol', x: r }); continue; }
+      const arte = l.match(/^\*\*`([^`]+)`\*\*\s*(.*)$/);   // **`pasta/arquivo.png`** *(orig. IMG)* + a descrição na linha de baixo
+      if (arte) { i++; const d = []; while (i < L.length && L[i].trim() && !/^(#|\s*[-*>|]|\*\*`)/.test(L[i])) d.push(L[i++]); atual.blocos.push({ t: 'arte', arq: arte[1], orig: arte[2], x: d.join(' ') }); continue; }
+      const dest = l.match(/^\*\*([A-Za-zÀ-ú][^*:]{1,47})(?::\*\*|\*\*:)\s*(.*)$/);   // "**Sacada de design:** texto" ou "**Regra fixada:**" sozinha
+      if (dest && /:/.test(l.slice(0, dest[1].length + 6)) ) { atual.blocos.push({ t: 'dest', rot: dest[1], x: dest[2] }); i++; continue; }
+      atual.blocos.push({ t: 'p', x: l }); i++;
+    }
+    if (ini.blocos.length) { if (secs.length) ini.titulo = 'Resumo'; secs.unshift(ini); }   // texto antes do 1º "##" (ou documento sem "##") não se perde
+    const semTitulo = secs.length === 1 && !secs[0].titulo;
+    // capa: logo da marca, nome do documento, resumo e atalhos pras seções
+    const ncores = secs.reduce((n, s) => n + s.blocos.filter(b => b.t === 'tab').reduce((k, b) => k + (b.x.slice(1).filter(r => r.some(z => HEX.test(z))).length), 0), 0);
+    const capa = elD('header', 'mcd-capa'), tt = elD('div', 'mcd-capa-tx');
+    if (m.logo) { const lg = elD('span', 'mcd-logo'), im = elD('img'); im.alt = ''; lg.style.background = m.logo.fundo || '#0E1420'; lg.append(im); fotoUrl(m.logo.arq, true).then(u => { im.src = u; }).catch(() => { lg.hidden = true; }); capa.append(lg); }
+    const th = elD('h2'); mdi(th, (titulo || m.nome).replace(EMO, '')); tt.append(elD('small', '', m.marca || 'Marca'), th);
+    const meta = elD('div', 'mcd-meta'); if (secs.length > 1 || secs[0]?.titulo) meta.append(elD('span', '', secs.length + (secs.length === 1 ? ' seção' : ' seções'))); if (ncores) meta.append(elD('span', '', ncores + (ncores === 1 ? ' cor' : ' cores'))); if (meta.children.length) tt.append(meta);
+    capa.append(tt); c.append(capa);
+    const nota2 = (xs, cls) => { const n = elD('div', cls || 'mcd-nota'); xs.forEach(x => n.append(mdi(elD('p'), x))); return n; };
+    if (intro.length) intro.forEach(b => c.append(nota2(b.x)));
+    const nav = elD('nav', 'mcd-nav'), dets = [];
+    const bloco = b => {
+      if (b.t === 'h') return mdi(elD('h4', 'mcd-h'), b.x);
+      if (b.t === 'p') return mdi(elD('p', 'mcd-p'), b.x);
+      if (b.t === 'nota') return nota2(b.x);
+      if (b.t === 'ul' || b.t === 'ol') { const u = elD(b.t, 'mcd-lista'); b.x.forEach(x => u.append(mdi(elD('li'), x))); return u; }
+      if (b.t === 'dest') { const d = elD('div', 'mcd-dest' + (b.x ? '' : ' so-rotulo')); d.append(elD('b', '', b.rot.replace(/:$/, ''))); if (b.x) d.append(mdi(elD('span'), b.x)); return d; }
+      if (b.t === 'arte') { const d = elD('div', 'mcd-arte'), top = elD('div', 'mcd-arte-top'), arq = elD('code', '', b.arq.split('/').pop()); top.append(elD('i', '', '🖼'), arq); if (b.orig) { const o = elD('small'); mdi(o, b.orig.replace(/[*()]/g, '')); top.append(o); } d.append(top); if (b.x) d.append(mdi(elD('p'), b.x)); d.title = b.arq; return d; }
+      const hx = b.x[0] ? b.x.slice(1).some(r => r.some(z => HEX.test(z))) : false;
+      if (hx) {   // tabela de cores: cada linha vira amostra que copia o hex ao tocar
+        const g = elD('div', 'mcd-cores');
+        b.x.slice(1).forEach(r => { const k = r.findIndex(z => HEX.test(z)), nm = (r[0] || '').replace(/\*\*/g, '').replace(EMO, '');
+          if (k < 0) { const o = elD('div', 'mcd-cor sem'); o.append(elD('b', '', nm), mdi(elD('span'), r.slice(1).join(' · '))); g.append(o); return; }
+          const h = r[k].match(HEX)[1].toUpperCase(), btn = elD('button', 'mcd-cor'), amo = elD('i'), uso = r.filter((z, q) => q !== 0 && q !== k).join(' · ');
+          btn.type = 'button'; btn.style.setProperty('--h', h); btn.setAttribute('aria-label', nm + ' ' + h + ', toque para copiar'); amo.setAttribute('aria-hidden', 'true');
+          btn.append(amo, elD('b', '', nm), elD('code', '', h)); if (uso) btn.append(elD('small', '', uso.replace(/\*\*/g, '')));
+          btn.onclick = () => { try { navigator.clipboard.writeText(h).catch(() => {}); } catch (e) {} showNote(h + ' copiado'); }; g.append(btn); });
+        return g;
+      }
+      const w = mdTabela(b.x.map(r => '| ' + r.join(' | ') + ' |')); w.classList.add('mcd-tab'); return w;
+    };
+    secs.forEach((s, n) => {
+      const ncor = s.blocos.some(b => b.t === 'tab' && b.x.slice(1).some(r => r.some(z => HEX.test(z))));
+      if (semTitulo) { const card = elD('section', 'mcd-sec corpo-unico'); s.blocos.forEach(b => card.append(bloco(b))); c.append(card); return; }
+      const d = elD('details', 'mcd-sec'), sm = elD('summary', 'mcd-sum'), ic = elD('span', 'mcd-ic', s.emo || String(n + 1)), tx = elD('span', 'mcd-sum-tx');
+      d.id = 'mcd-' + n; tx.append(mdi(elD('b'), s.titulo || m.nome)); tx.append(elD('small', '', s.blocos.length + (s.blocos.length === 1 ? ' bloco' : ' blocos')));
+      sm.append(ic, tx, elD('span', 'mcd-seta')); d.append(sm);
+      const corpo = elD('div', 'mcd-corpo'); s.blocos.forEach(b => corpo.append(bloco(b))); d.append(corpo);
+      d.open = n === 0 || ncor || s.blocos.length <= 5; dets.push(d); c.append(d);
+      const ch = elD('button', 'mcd-chip', (s.titulo || '').replace(/\s*\(.*$/, '').slice(0, 28)); ch.type = 'button'; ch.onclick = () => { d.open = true; d.scrollIntoView({ behavior: 'smooth', block: 'start' }); }; nav.append(ch);
+    });
+    if (nav.children.length > 2) capa.after(nav);
   });
 }
 // ---- Agenda em cartões: o mesmo .md da Agenda (## seção · "- **data:** texto" · sub-item "  - …" · "📷 caminho" vira foto)
