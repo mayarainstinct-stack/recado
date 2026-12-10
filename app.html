@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-09.782">
+<meta name="app-versao" content="2026-12-09.783">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <title>Recados</title>
@@ -20,7 +20,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="base.css?v=2026-12-09.782"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-09.783"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -3583,8 +3583,8 @@ function dpCausa(e) {
   if (e.timeout) return 'lento';
   return 'rede';
 }
-const DP_PRIO = ['chave', 'limite', 'permissao', 'github', 'lento', 'rede'];
-const DP_CAUSA_TXT = { rede: ['Sem internet agora', 'Toque em Atualizar quando a conexão voltar.'], chave: ['A chave do GitHub venceu', 'Cole a chave nova no campo que apareceu.'], limite: ['O GitHub segurou a conexão por excesso de leitura', 'Ela volta sozinha; toque em Atualizar depois.'], permissao: ['A chave do app não tem permissão para ler as medições', 'Confira a chave nas configurações do app.'], github: ['O GitHub está fora do ar agora', 'Toque em Atualizar daqui a pouco.'], lento: ['O GitHub demorou demais para responder', 'Toque em Atualizar para tentar de novo.'] };
+const DP_PRIO = ['chave', 'limite', 'permissao', 'acesso', 'github', 'lento', 'rede'];
+const DP_CAUSA_TXT = { rede: ['Sem internet agora', 'Toque em Atualizar quando a conexão voltar.'], chave: ['A chave do GitHub venceu', 'Cole a chave nova no campo que apareceu.'], limite: ['O GitHub segurou a conexão por excesso de leitura', 'Ela volta sozinha; toque em Atualizar depois.'], permissao: ['A chave do app não tem permissão para ler as medições', 'Confira a chave nas configurações do app.'], acesso: ['O repositório não devolveu nenhum arquivo do diagnóstico que já existia (a chave do app pode ter perdido o acesso a ele)', 'Confira a chave nas configurações do app e toque em Atualizar.'], github: ['O GitHub está fora do ar agora', 'Toque em Atualizar daqui a pouco.'], lento: ['O GitHub demorou demais para responder', 'Toque em Atualizar para tentar de novo.'] };
 function dpFrase(causa, copiaEm) {
   const [t, o] = DP_CAUSA_TXT[causa] || DP_CAUSA_TXT.rede;
   return copiaEm ? t + ': mostrando a cópia de ' + dpDataHora(copiaEm) + '. ' + o : t + ', e este aparelho ainda não guardou nenhuma leitura. ' + o;
@@ -3607,8 +3607,10 @@ async function dpBusca(copia) {   // lê o que existe: 2 arquivos de cadastro e 
   const pcsJ = 'casa/diagnostico-pcs.json', maqJ = 'casa/maquinas.json', dirs = ['medido', 'historico', 'coleta'].map(d => DP_BASE + d);
   await Promise.all([le(pcsJ, true), le(maqJ, true), ...dirs.map(ls)]);
   const dia = a[pcsJ] ? ((a[pcsJ].dias || [a[pcsJ]])[0] || {}) : null, reg = ((dia && dia.pcs) || []).map(x => x.pc);
+  const todos404 = cadFalta.length === 2 && !!copia && Object.keys(copia.a).length > 0;   // tudo devolveu 404 mas já existiu cópia: é falha de acesso (chave sem acesso ao repositório), não PC que não enviou
+  if (todos404) { Object.keys(copia.a).forEach(k => { a[k] = copia.a[k]; if (!velhos.includes(k)) velhos.push(k); }); Object.assign(lista, copia.lista || {}); falhas.push('acesso'); }
   const arqs = [];
-  dirs.forEach(d => { const nomes = lista[d] || (d.endsWith('/coleta') ? reg : reg.map(p => p + '.json')); nomes.forEach(n => { if (d.endsWith('/coleta')) arqs.push(d + '/' + n + '/uso.json'); else if (/\.json$/.test(n)) arqs.push(d + '/' + n); }); });
+  if (!todos404) dirs.forEach(d => { const nomes = lista[d] || (d.endsWith('/coleta') ? reg : reg.map(p => p + '.json')); nomes.forEach(n => { if (d.endsWith('/coleta')) arqs.push(d + '/' + n + '/uso.json'); else if (/\.json$/.test(n)) arqs.push(d + '/' + n); }); });
   await Promise.all(arqs.map(x => le(x)));
   const causa = DP_PRIO.find(c => falhas.includes(c)) || null;
   const semCad = cadFalta.length === 2, usouCopiaCad = cadFalta.some(x => velhos.includes(x));
