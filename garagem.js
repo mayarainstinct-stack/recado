@@ -95,9 +95,10 @@ const CSS = `
 .gr-tela .gr-carro { position: absolute; bottom: -2px; width: 22px; height: 26px; background: linear-gradient(90deg, #3C3F45, #70757D); border: 2px solid #23252A; }
 .gr-tela .gr-carro.e { left: -20px; } .gr-tela .gr-carro.d { right: -20px; }
 .gr-tela .gr-pontos { position: absolute; left: 0; right: 0; top: calc(var(--gr-palco) - 16px); z-index: 3; display: flex; justify-content: center; gap: 8px; pointer-events: none; }
-.gr-tela .gr-ponto { pointer-events: auto; width: 10px; height: 8px; padding: 0; border: 0; background: rgba(255,255,255,.35); clip-path: polygon(2px 0, 100% 0, calc(100% - 2px) 100%, 0 100%); transition: width .35s cubic-bezier(.5,0,.3,1), background-color .35s; }
-.gr-tela .gr-ponto.on { width: 30px; background: var(--gr-am); }
-.gr-tela .gr-ponto::before { content: ''; display: block; margin: -18px -6px; height: 44px; }
+.gr-tela .gr-ponto { pointer-events: auto; position: relative; width: 10px; height: 8px; padding: 0; border: 0; background: none; transition: width .35s cubic-bezier(.5,0,.3,1); }
+.gr-tela .gr-ponto::after { content: ''; position: absolute; inset: 0; background: rgba(255,255,255,.35); clip-path: polygon(2px 0, 100% 0, calc(100% - 2px) 100%, 0 100%); transition: background-color .35s; }
+.gr-tela .gr-ponto.on { width: 30px; } .gr-tela .gr-ponto.on::after { background: var(--gr-am); }
+.gr-tela .gr-ponto::before { content: ''; position: absolute; left: -4px; right: -4px; top: 50%; height: 44px; transform: translateY(-50%); }   /* #568: o clip-path do ponto cortava a área de toque; agora o desenho (::after) é que é recortado e o ::before dá 44 px de altura */
 .gr-tela .gr-nome { flex: none; position: relative; padding: 12px 16px 12px; background: #1E1F23; border-top: 3px solid var(--v); box-shadow: 0 -6px 0 #141518 inset; }
 .gr-tela .gr-nome h3 { margin: 0; font: 700 40px/.9 var(--gr-imp); font-synthesis: none; text-transform: uppercase; letter-spacing: .03em; color: #F7F7F5; -webkit-mask-image: linear-gradient(to bottom, #000 47%, transparent 47%, transparent 53%, #000 53%); mask-image: linear-gradient(to bottom, #000 47%, transparent 47%, transparent 53%, #000 53%); }
 .gr-tela .gr-modelo { margin-top: 6px; font: 600 12px/1.25 var(--gr-mono); color: #C9CCD2; letter-spacing: .02em; }

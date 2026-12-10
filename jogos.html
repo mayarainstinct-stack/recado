@@ -896,6 +896,14 @@ window.J2TOCA=window.J2PROMESSA.then(A=>{const el=document.getElementById("abert
 function aplicaEdj1(j,e){if(!e||e.aplicado)return;if(e.status){j.status=e.status;if(e.status=="zerado"){j.pct=100;j.estimado=false}}if(e.quero!=null)j.desejo=e.quero?{...(j.desejo||{}),quero:true,motivo:(j.desejo&&j.desejo.motivo)||"Quero jogar"}:(j.desejo&&j.desejo.quero?null:j.desejo);if("parei" in e)j.parei=e.parei;if(e.observacao!=null)j.observacao=e.observacao;if(e.capa_url)j.capa=e.capa_url;if(e.titulo)j.titulo=e.titulo;if(e.console)j.console=e.console;if(e.emulador!=null)j.emulador=e.emulador;if("pct" in e){j.pct=e.pct;j.estimado=false}if(e.ultima)j.ultima_vez=e.ultima}
 const jogoNovo=(id,n)=>({id,titulo:n.titulo,console:n.console||"",console_emulado:false,plataformas:[],onde_joga:null,status:"nao_comecou",pct:0,estimado:true,capa:null,parei:"",prints:[],relatos:[],pendencias:[],historico:[],onde_tenho:[],lembrancas:[],posts:[],problemas:[],no_launcher:false,lancado_no_app:true})
 function aplicaEdj(D,ed){const por={};D.jogos.forEach(j=>por[j.id]=j);Object.keys(ed||{}).forEach(id=>{const e=ed[id];if(!por[id]&&e&&e.novo&&e.novo.titulo){const n=jogoNovo(id,e.novo);D.jogos.push(n);por[id]=n}if(por[id])aplicaEdj1(por[id],e)});window.APAGADOS=window.APAGADOS||{};for(let i=D.jogos.length-1;i>=0;i--){const j=D.jogos[i],e=(ed||{})[j.id];if(e&&e.apagado){window.APAGADOS[j.id]=j;D.jogos.splice(i,1)}}}
+// #572/#13: mensagem com a causa real (sem rede, arquivo ausente, chave, GitHub fora), nunca "confere a internet" no escuro
+function msgJogos(e){const m=/^dados (\d+)$/.exec(String(e&&e.message)),st=m?+m[1]:0
+if(!st&&(navigator.onLine===false||e instanceof TypeError))return"Sem internet. Não foi possível abrir os jogos; volta pra tela inicial e abre de novo quando a conexão voltar."
+if(st===404)return"Não foi possível abrir os jogos: o arquivo da tela de jogos não está no repositório (foi apagado ou mudou de lugar)."
+if(st===401||st===403)return"Não foi possível abrir os jogos: a chave do GitHub não tem permissão ou venceu. Volta pros recados e cola a chave nova."
+if(st>=500)return"O GitHub está instável agora. Não foi possível abrir os jogos; abre de novo daqui a pouco."
+if(e instanceof SyntaxError)return"Não foi possível abrir os jogos: o arquivo veio com defeito. Abre de novo; se continuar, ele precisa ser regravado."
+return"Não foi possível abrir os jogos. O GitHub não respondeu direito; abre de novo daqui a pouco."}
 async function carrega(){
 if(!TOKEN){location.replace("app.html");return}
 // tudo em paralelo: no 4G cada ida e volta pesa, e antes eram 5 em fila (Vega, 06/11/2026)
@@ -912,7 +920,7 @@ const RETRATO=matchMedia("(orientation: portrait)"),fundosDo=()=>{const t=RETRAT
 function fundoDa(a){requestAnimationFrame(()=>window.posDqJ&&window.posDqJ());const p=FUNDOS[a]||FUNDOS.jogando,app=document.getElementById("app");app.classList.toggle("dourado",a=="concluidos");priv(p).then(u=>{if(FUNDOS[a]==p)app.style.setProperty("--fundo-img",`url("${u}")`)}).catch(()=>{})}
 if(TOKEN&&!J2JA&&!new URLSearchParams(location.search).has("semabertura"))document.getElementById("abertura").classList.add("on")
 if(TOKEN)priv("categorias/games/tela/j2-selo.webp").then(u=>document.querySelectorAll("#app header .j2img,#abertura .j2img").forEach(i=>{i.src=u;i.removeAttribute("data-p")})).catch(()=>{})
-carrega().then(comeca).catch(e=>{document.getElementById("abertura").classList.remove("on");document.body.innerHTML='<p style="padding:24px;font:600 16px system-ui;color:#fff">Não foi possível abrir os jogos. Confere a internet e tenta de novo.</p><p style="padding:0 24px"><a href="app.html" style="color:#8CE6C8;font:600 15px system-ui">Voltar pros recados</a></p>'})
+carrega().then(comeca).catch(e=>{document.getElementById("abertura").classList.remove("on");document.body.innerHTML='<p style="padding:24px;font:600 16px system-ui;color:#fff">'+msgJogos(e)+'</p><p style="padding:0 24px"><a href="app.html" style="color:#8CE6C8;font:600 15px system-ui">Voltar pros recados</a></p>'})
 function comeca(){
 const D=window.JOGOS,J=D.jogos,POR={};J.forEach(j=>POR[j.id]=j)
 const RAIZ_INST="",RAIZ_DOCS=""
