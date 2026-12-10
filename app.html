@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-10.796">
+<meta name="app-versao" content="2026-12-10.797">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <title>Recados</title>
@@ -21,7 +21,7 @@
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap" media="print" onload="this.media='all'">
 <script>if (location.hash === '#diagnostico') document.documentElement.classList.add('abre-diag');</script><!-- #469: veio da Máquinas: pinta escuro desde o 1º quadro, sem o fundo claro do app enquanto o script carrega -->
-<link rel="stylesheet" href="base.css?v=2026-12-10.796"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-10.797"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -10245,6 +10245,22 @@ function abreVisual(m) {
     try { d = JSON.parse(await lerArquivo(m.arq)); } catch (e) { p.textContent = 'Não abriu. Confere a internet.'; return; }
     const edArq = m.arq.replace(/[^/]+$/, 'edicoes/') + m.arq.split('/').pop();   // listas e passos marcáveis e editáveis sem Claude (Sigma #223): a edição mora à parte (saude/visual/edicoes/<tela>.json), o JSON da tela continua só o que veio da fonte
     let VE = { itens: [] }; try { VE = JSON.parse(await lerArquivo(edArq)); VE.itens = VE.itens || []; } catch (e) { VE = { itens: [] }; }
+    // Fonte única (#162): item { ref: "<tela>:<id>" } é lido do item de mesmo id na tela <tela>.json da mesma pasta (ex.: plano:exame-sangue-13-11); campos escritos junto da ref valem por cima. Se a outra tela não abrir ou o id não existir, o item sai e a aba mostra um aviso
+    const refTelas = {}, refDir = m.arq.replace(/[^/]+$/, '');
+    for (const ab of (d.abas || [])) for (const bl of (ab.blocos || [])) {
+      if (!(bl.itens || []).some(x => x && typeof x === 'object' && x.ref)) continue;
+      let falhou = false;
+      const novos = [];
+      for (const x of bl.itens) {
+        if (!x || typeof x !== 'object' || !x.ref) { novos.push(x); continue; }
+        const [tl, rid] = String(x.ref).split(':');
+        if (!(tl in refTelas)) { try { refTelas[tl] = JSON.parse(await lerArquivo(refDir + tl + '.json')); } catch (e) { refTelas[tl] = null; } }
+        let o = null; ((refTelas[tl] || {}).abas || []).forEach(a2 => (a2.blocos || []).forEach(b2 => (b2.itens || []).forEach(y => { if (y && y.id === rid && !o) o = y; })));
+        if (o) { const { ref, ...resto } = x; novos.push(Object.assign({}, o, resto)); } else falhou = true;
+      }
+      bl.itens = novos;
+      if (falhou && !ab.refAviso) { ab.refAviso = true; ab.blocos.splice(ab.blocos.indexOf(bl), 0, { t: 'aviso', tom: 'atencao', titulo: 'Faltam alguns itens', texto: 'Os exames que vêm da tela "O plano" não puderam ser carregados agora. O resto desta tela está completo. Confere a internet e abre de novo para eles aparecerem.' }); }
+    }
     p.remove();
     (d.pre || []).forEach(a => { fotoUrl(a).catch(() => {}); });   // imagens da pasta ficam guardadas no aparelho já na 1ª abertura (funciona sem internet depois)
     painel.classList.add('tema-saude');   // dentro da Saúde tudo é rosa, mesmo quando a tela abre direto (sem a Saúde como mãe) ou de dentro do Trabalho (May 11/11)
