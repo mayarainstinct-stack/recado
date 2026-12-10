@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-10.791">
+<meta name="app-versao" content="2026-12-10.792">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <title>Recados</title>
@@ -20,7 +20,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="base.css?v=2026-12-10.791"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-10.792"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -3658,8 +3658,9 @@ function dpMonta(raw) {
     p.medBad = p.med ? (!mm ? 'a medição veio sem data válida' : mm > fut ? 'a data da medição (' + p.med.medido + ') está no futuro; o relógio do PC pode estar errado' : '') : '';
     p.usoBad = p.uso ? (!um ? 'a coleta contínua veio sem data válida' : um > fut ? 'a data da coleta contínua (' + p.uso.atualizado + ') está no futuro; o relógio do PC pode estar errado' : '') : '';
     if (p.medBad) { p.medIgn = p.med; p.med = null; }   // medição sem data válida ou do futuro não entra em nota, cartão, gráfico nem alerta
-    const ts = [!p.medBad && mm, !p.usoBad && um].filter(Boolean); p.ts = ts.length ? Math.max(...ts) : 0;
-    p.selo = p.corrompido ? 'falha' : p.semLeitura ? 'leitura' : !p.ts ? 'sem' : dpH(p.ts) <= DP_HORAS_EM_DIA ? 'dia' : 'velha';
+    const ts = [!p.medBad && mm, !p.usoBad && um].filter(Boolean); p.ts = ts.length ? Math.max(...ts) : 0;   // p.ts = o app recebeu algo deste PC; NUNCA serve para dizer medição em dia
+    p.tsr = p.med ? mm : p.ts;   // hora de referência do selo e da saúde: a da medição quando há medição; só sem medição vale a da coleta (e aí o selo diz Coleta)
+    p.selo = p.corrompido ? 'falha' : p.semLeitura ? 'leitura' : !p.ts ? 'sem' : dpH(p.tsr) <= DP_HORAS_EM_DIA ? 'dia' : 'velha';
     p.saude = dpSaude(p); return p;
   });
   if (raw.causa && !raw.temCopia && pcs.some(p => p.med || p.uso)) aviso = dpFrase(raw.causa, 0, true);   // leu uma parte: não diz que nada foi guardado
@@ -3684,7 +3685,7 @@ function dpSaude(p) {   // começa em 100 e perde por critério medido; a lista 
   if (m.erro_hardware_30d) perde(dpVez(m.erro_hardware_30d, 'erro', 'erros') + ' de hardware em 30 dias', -Math.min(15, m.erro_hardware_30d * 5));
   if (m.driver_caiu_30d) perde('Driver de vídeo caiu ' + dpVez(m.driver_caiu_30d, 'vez', 'vezes') + ' em 30 dias', -Math.min(15, m.driver_caiu_30d * 3));
   if (m.ram_livre_gb != null && m.ram_gb && (m.ram_livre_gb < 1.5 || m.ram_livre_gb / m.ram_gb < .1)) perde('Pouca memória livre (' + dpN(m.ram_livre_gb) + ' GB de ' + dpN(m.ram_gb) + ' GB)', -10);
-  const h = dpH(p.ts); if (h > DP_HORAS_VELHA) perde('Medição desatualizada (a última é de ' + dpDataHora(p.ts) + ')', -20, true); else if (h > DP_HORAS_EM_DIA) perde('Medição com mais de ' + DP_HORAS_EM_DIA + ' horas (a última é de ' + dpDataHora(p.ts) + ')', -10, true);
+  const h = dpH(p.tsr); if (h > DP_HORAS_VELHA) perde('Medição desatualizada (a última é de ' + dpDataHora(p.tsr) + ')', -20, true); else if (h > DP_HORAS_EM_DIA) perde('Medição com mais de ' + DP_HORAS_EM_DIA + ' horas (a última é de ' + dpDataHora(p.tsr) + ')', -10, true);
   const nota = Math.max(0, 100 + d.reduce((n, x) => n + x.pts, 0));
   return { nota, inval: [...new Set(Object.values(p.inv || {}))], motivos: d, problemas: d.filter(x => !x.dado).length, tom: nota >= 80 ? 'ok' : nota >= 50 ? 'atencao' : 'ruim' };
 }
@@ -4581,8 +4582,8 @@ function dpGeraAlertas(pcs, cfg, res) {
     // sem comunicação
     if (!p.ts) { if (p.medBad || p.usoBad) nao('comunicacao', p.medBad || p.usoBad); else if (p.semLeitura || p.ruimMed || p.ruimUso || p.conflito) nao('comunicacao', dpMotivoSemDado(p)); else add('comunicacao', 'atencao', 'Nenhuma medição recebida deste computador', 'sem data de medição', 0, 'Ligue o computador e confira se o coletor está instalado nele. Quando ele enviar a primeira medição, ela aparece aqui.'); }
     else {
-      const h = dpH(p.ts), n = nv(h, L.sem_medicao_h, true);
-      add('comunicacao', n, n === 'normal' ? (m ? 'Medição em dia (' : 'Coleta contínua em dia, sem medição do computador (') + txtHoras(h) + ')' : (m ? 'Última medição recebida ' : 'Última coleta contínua recebida, sem medição do computador, ') + txtHoras(h), (m ? 'última medição em ' : 'última coleta contínua em ') + dpDataHora(p.ts), p.ts,
+      const h = dpH(p.tsr), n = nv(h, L.sem_medicao_h, true);
+      add('comunicacao', n, n === 'normal' ? (m ? 'Medição em dia (' : 'Coleta contínua em dia, sem medição do computador (') + txtHoras(h) + ')' : (m ? 'Última medição recebida ' : 'Última coleta contínua recebida, sem medição do computador, ') + txtHoras(h), (m ? 'última medição em ' : 'última coleta contínua em ') + dpDataHora(p.tsr), p.tsr,
         'Veja se o computador está ligado e com internet. O app só sabe que nada novo chegou, não o motivo (desligado, sem internet ou coletor parado). Para pedir uma medição na hora, use Ferramentas (Diagnóstico completo), que precisa do coletor ligado.', copia ? 'Não foi possível ler os arquivos agora: esta conta usa a cópia guardada neste aparelho, e o computador pode ter enviado medição nova.' : '');
     }
     if (p.ts && p.medBad) nao('comunicacao', p.medBad); if (p.ts && p.usoBad) nao('coleta', p.usoBad); if (p.ruimMed && p.ts) nao('comunicacao', dpMotivoArq(p, 'med')); if (p.ruimUso && p.ts) nao('coleta', dpMotivoArq(p, 'uso'));
@@ -4800,10 +4801,10 @@ function dpAreaConf(pcs, dados) {
 const dpCap = s => String(s || '').charAt(0).toUpperCase() + String(s || '').slice(1);
 const dpDiaArq = ms => { const x = new Date(ms); return pad(x.getDate()) + '-' + pad(x.getMonth() + 1) + '-' + x.getFullYear(); };
 function dpRelSituacao(p) {   // separa em dia, desatualizado, sem medição, falha na coleta e falha de leitura; nunca afirma "offline" sem prova
-  const q = p.ts ? dpDataHora(p.ts) + ' (' + txtHoras(dpH(p.ts)) + ')' : '', de = p.med ? 'medição' : 'coleta contínua';
+  const q = p.tsr ? dpDataHora(p.tsr) + ' (' + txtHoras(dpH(p.tsr)) + ')' : '', de = p.med ? 'medição' : 'coleta contínua', u = dpTsUso(p), qu = p.med && u > p.tsr ? ' Coleta contínua em ' + dpDataHora(u) + ' (' + txtHoras(dpH(u)) + ').' : '';
   if (p.selo === 'dia' && !p.med) return ['Coleta em dia', 'nada', 'Este computador não tem medição para avaliar. Última coleta contínua em ' + q + ' (só o uso da CPU). Memória, disco, rede e hardware ficam Indisponíveis até ele enviar uma medição.'];
-  if (p.selo === 'dia') return ['Medição em dia', 'ok', 'Última ' + de + ' em ' + q + '.'];
-  if (p.selo === 'velha') return ['Desatualizado', 'atencao', (p.med ? '' : 'Este computador não tem medição para avaliar. ') + 'A última ' + de + ' é de ' + q + '. O app só sabe que nada novo chegou; não sabe se o computador está desligado, sem internet ou com o coletor parado.'];
+  if (p.selo === 'dia') return ['Medição em dia', 'ok', 'Última ' + de + ' em ' + q + '.' + qu];
+  if (p.selo === 'velha') return ['Desatualizado', 'atencao', (p.med ? '' : 'Este computador não tem medição para avaliar. ') + 'A última ' + de + ' é de ' + q + '.' + qu + ' O app só sabe que nada novo chegou; não sabe se o computador está desligado, sem internet ou com o coletor parado.'];
   if (p.selo === 'falha') return ['Falha na coleta', 'ruim', dpCap(p.ruimMed ? dpMotivoArq(p, 'med') : dpMotivoArq(p, 'uso')) + '.'];
   if (p.selo === 'leitura') return ['Sem leitura', 'nada', dpCap(p.causaTxt) + ': o app não conseguiu ler as medições agora. Isso não é problema do computador.'];
   return ['Sem medição', 'nada', dpCap(dpMotivoSemDado(p)) + '.'];
@@ -4897,7 +4898,7 @@ function dpRelPc(p, dados) {   // uma seção inteira de um computador
   evs.forEach(e => { const k = dpSolucao(e.tipo); if (vistas.has(k)) return; vistas.add(k); const li = elD('li'); li.append(elD('b', '', e.ult.texto + ': '), document.createTextNode(k)); rec.append(li); });
   if (!m && p.ts && !p.semLeitura) { const li = elD('li'); li.append(elD('b', '', 'Sem medição do computador: '), document.createTextNode('ligue o computador e confira se a medição dele está instalada e ligada; quando ele enviar a primeira medição, memória, disco, rede e hardware passam a ser avaliados aqui.')); rec.insertBefore(li, rec.firstChild); }
   if (rec.children.length) b.append(rec);
-  else if (nor.length) b.append(elD('p', 'rel-ok', 'Nenhuma ação necessária com os limites atuais. Os itens medidos estão dentro do esperado (dados de ' + (p.ts ? dpDataHora(p.ts) : 'data não informada') + ').'));
+  else if (nor.length) b.append(elD('p', 'rel-ok', 'Nenhuma ação necessária com os limites atuais. Os itens medidos estão dentro do esperado (dados de ' + (p.tsr ? dpDataHora(p.tsr) : 'data não informada') + ').'));
   else b.append(elD('p', 'rel-nada', p.semLeitura ? 'Indisponível: o app não conseguiu ler as medições agora. Toque em Atualizar no Diagnóstico Pro e gere o relatório de novo.' : 'Indisponível: sem medição para avaliar. Ligue o computador e confira se o coletor está instalado nele; quando ele enviar a medição, as recomendações aparecem aqui.'));
   sec.append(b);
   return sec;
