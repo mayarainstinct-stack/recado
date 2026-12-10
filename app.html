@@ -3564,7 +3564,7 @@ function cartaoGrade({ icone: ic, nome, sub, estado, extra, aoTocar }) {
 const listaNx = (itens, vazio) => { const cd = elD('section', 'nx-cartao'); if (!itens.length) cd.append(elD('p', 'nx-vazio', vazio)); else { const ul = elD('ul', 'nx-ul'); itens.forEach(t => ul.append(elD('li', '', simples(t)))); cd.append(ul); } return cd; };
 // ===== Diagnóstico Pro (#470 fase 2, 09/12/2026): Visão geral + Computadores + Conexão com o dado real; as outras áreas dizem que ainda não foram construídas.
 // Só leitura: casa/diagnostico-pcs.json (papel e estado), casa/maquinas.json (apelido), casa/diagnostico/{medido,historico}/<PC>.json e coleta/<PC>/uso.json. Nada é inventado: sem dado = "Indisponível" com o motivo.
-const DP_MSG_DADO = 'Os arquivos foram lidos, mas a medição de algum computador chegou incompleta (falta um campo ou a data) e o app não conseguiu montar a tela. Quando o computador enviar uma medição completa, toque em Atualizar; enquanto isso, a área Ferramentas pode pedir uma medição nova.';
+const DP_MSG_DADO = 'A medição de algum computador chegou incompleta (falta um campo ou a data) e a tela não pôde ser montada. Toque em Atualizar quando ele enviar de novo, ou peça uma medição nova em Ferramentas.';
 const DP_COR = { PC0: '#06B6D4', PC1: '#EF4444', PC2: '#22C55E', PC3: '#3B82F6', PC4: '#8B5CF6', PC5: '#F97316' };   // cor fixa de cada PC em todas as telas (May 25/11/2026: PC0 ciano); PC novo sem cor combinada fica neutro
 const DP_AREAS = [['visao', 'Visão geral'], ['pcs', 'Computadores'], ['diag', 'Diagnóstico'], ['comp', 'Comparativo'], ['hist', 'Histórico'], ['ferr', 'Ferramentas'], ['conx', 'Conexão'], ['alert', 'Alertas'], ['conf', 'Configurações']];
 const DP_HORAS_EM_DIA = 6, DP_HORAS_VELHA = 72, DP_BASE = 'casa/diagnostico/', DP_COPIA = 'dp-copia-v1';
@@ -3646,6 +3646,7 @@ function dpMonta(raw) {
     const fut = Date.now() + 6e5, mm = p.med ? dpMs(p.med.medido) : 0, um = p.uso ? dpMs(p.uso.atualizado) : 0;   // data inválida ou no futuro (relógio do PC errado) nunca vira "em dia"
     p.medBad = p.med ? (!mm ? 'a medição veio sem data válida' : mm > fut ? 'a data da medição (' + p.med.medido + ') está no futuro; o relógio do PC pode estar errado' : '') : '';
     p.usoBad = p.uso ? (!um ? 'a coleta contínua veio sem data válida' : um > fut ? 'a data da coleta contínua (' + p.uso.atualizado + ') está no futuro; o relógio do PC pode estar errado' : '') : '';
+    if (p.medBad) { p.medIgn = p.med; p.med = null; }   // medição sem data válida ou do futuro não entra em nota, cartão, gráfico nem alerta
     const ts = [!p.medBad && mm, !p.usoBad && um].filter(Boolean); p.ts = ts.length ? Math.max(...ts) : 0;
     p.selo = p.corrompido ? 'falha' : p.semLeitura ? 'leitura' : !p.ts ? 'sem' : dpH(p.ts) <= DP_HORAS_EM_DIA ? 'dia' : 'velha';
     p.saude = dpSaude(p); return p;
@@ -3677,7 +3678,7 @@ function dpSaude(p) {   // começa em 100 e perde por critério medido; a lista 
   return { nota, motivos: d, problemas: d.filter(x => !x.dado).length, tom: nota >= 80 ? 'ok' : nota >= 50 ? 'atencao' : 'ruim' };
 }
 const DP_SELO = { dia: ['Medição em dia', 'ok'], velha: ['Desatualizado', 'atencao'], sem: ['Sem medição', 'nada'], falha: ['Falha na coleta', 'ruim'], leitura: ['Sem leitura', 'nada'] };
-const dpSelo = p => { const [t, k] = DP_SELO[p.selo]; return elD('span', 'dp-selo dp-selo-' + k, t); };
+const dpSelo = p => { const [t, k] = DP_SELO[p.selo]; return elD('span', 'dp-selo dp-selo-' + k, !p.med && p.uso && p.ts && (p.selo === 'dia' || p.selo === 'velha') ? t.replace('Medição', 'Coleta') : t); };   // sem medição, o selo vem só da coleta contínua e diz isso
 function dpUltimaCpu(p) {
   const dias = (p.uso && p.uso.dias || []).filter(x => x.cpu_media != null && dpMs(x.dia) && dpMs(x.dia) <= Date.now()).sort((a, b) => dpMs(a.dia) - dpMs(b.dia)), u = dias[dias.length - 1];
   return u ? { v: u.cpu_media, dia: u.dia } : null;
@@ -3691,8 +3692,8 @@ function dpMetricasPc(p) {
   const w = elD('div', 'dp-mets'), m = p.med, c = dpUltimaCpu(p);
   w.append(dpIndispMet('Temperatura da CPU', 'neste PC'));
   if (c) w.append(dpMetrica('CPU', c.v + '%', 'média do dia ' + c.dia, dpBarra(c.v, c.v > 90 ? 'ruim' : c.v > 70 ? 'atencao' : 'ok'))); else w.append(dpIndispMet('CPU', p.uso ? 'sem uso medido' : 'sem coleta contínua'));
-  if (m && m.ram_gb && m.ram_livre_gb != null) { const usado = (m.ram_gb - m.ram_livre_gb) / m.ram_gb * 100; w.append(dpMetrica('RAM', dpN(m.ram_livre_gb) + ' GB livres de ' + dpN(m.ram_gb) + ' GB', (m.medido ? 'medido ' + dpDiaTxt(m.medido) : 'sem data de medição'), dpBarra(usado, usado > 90 ? 'ruim' : usado > 80 ? 'atencao' : 'ok'))); } else w.append(dpIndispMet('RAM', 'sem medição'));
-  if (m && m.disco_c_total_gb) { const f = m.disco_c_livre_gb / m.disco_c_total_gb; w.append(dpMetrica('Disco C:', dpN(m.disco_c_livre_gb) + ' GB livres de ' + dpN(m.disco_c_total_gb) + ' GB', '', dpBarra((1 - f) * 100, m.disco_c_livre_gb < 10 || f < .05 ? 'ruim' : m.disco_c_livre_gb < 30 || f < .15 ? 'atencao' : 'ok'))); } else w.append(dpIndispMet('Disco C:', 'sem medição'));
+  if (m && m.ram_gb && m.ram_livre_gb != null) { const usado = (m.ram_gb - m.ram_livre_gb) / m.ram_gb * 100; w.append(dpMetrica('RAM', dpN(m.ram_livre_gb) + ' GB livres de ' + dpN(m.ram_gb) + ' GB', (m.medido ? 'medido ' + dpDiaTxt(m.medido) : 'sem data de medição'), dpBarra(usado, usado > 90 ? 'ruim' : usado > 80 ? 'atencao' : 'ok'))); } else w.append(dpIndispMet('RAM', p.medBad ? 'medição ignorada: ' + p.medBad : 'sem medição'));
+  if (m && m.disco_c_total_gb) { const f = m.disco_c_livre_gb / m.disco_c_total_gb; w.append(dpMetrica('Disco C:', dpN(m.disco_c_livre_gb) + ' GB livres de ' + dpN(m.disco_c_total_gb) + ' GB', '', dpBarra((1 - f) * 100, m.disco_c_livre_gb < 10 || f < .05 ? 'ruim' : m.disco_c_livre_gb < 30 || f < .15 ? 'atencao' : 'ok'))); } else w.append(dpIndispMet('Disco C:', p.medBad ? 'medição ignorada: ' + p.medBad : 'sem medição'));
   return w;
 }
 function dpContaSaude(p, caixa) {
@@ -3715,7 +3716,7 @@ function dpCartaoPc(p) {
   sa.onclick = e => { e.stopPropagation(); if (!s) return; conta.hidden = !conta.hidden; sa.setAttribute('aria-expanded', String(!conta.hidden)); if (!conta.hidden) dpContaSaude(p, conta); };
   c.append(dpMetricasPc(p));
   if (s && s.problemas) { const a = elD('div', 'dp-atencao', 'Atenção: ' + dpVez(s.problemas, 'problema medido', 'problemas medidos')); a.dataset.tom = s.tom === 'ruim' ? 'ruim' : 'atencao'; c.append(a); }
-  c.append(elD('small', 'dp-quando', p.ts ? 'Última medição: ' + dpDataHora(p.ts) + ' (' + txtHoras(dpH(p.ts)) + ')' : p.semLeitura ? 'Não foi possível ler as medições agora' : 'Nenhuma medição recebida deste PC'));
+  c.append(elD('small', 'dp-quando', (p.ts ? 'Última ' + (p.med ? 'medição' : 'coleta contínua') + ': ' + dpDataHora(p.ts) + ' (' + txtHoras(dpH(p.ts)) + ')' : p.semLeitura ? 'Não foi possível ler as medições agora' : 'Nenhuma medição recebida deste PC') + (p.medBad ? '. A medição recebida foi ignorada: ' + p.medBad : '')));
   const abre = () => { dpSel = p.id; dpArea = 'diag'; dpDesenha(); };
   c.onclick = abre; c.onkeydown = e => { if (e.key === 'Enter' && e.target === c) abre(); };
   return c;
@@ -3811,6 +3812,7 @@ function dpConexao(pcs) {
 const dpTemp = { PC1: 'a medição de temperatura já está decidida para este PC, mas ainda não foi ligada', _: 'a temperatura ainda não é medida neste PC' };
 function dpMotivoArq(p, q) {   // por que falta o dado deste arquivo: só 404 vira "ainda não enviou"; qualquer outro erro é da leitura e nunca culpa o PC
   const med = q === 'med', t = med ? p.tMed : p.tUso, ruim = med ? p.ruimMed : p.ruimUso;
+  if (med && p.medBad) return p.medBad + '; esses valores não são usados até o computador enviar uma medição com data correta';
   if (med && p.conflito) return 'a medição guardada com o nome deste PC é de outro computador, o "' + p.conflito.maquina + '", e por isso não é mostrada aqui; este PC precisa enviar uma medição própria';
   if (t) return t.charAt(0).toLowerCase() + t.slice(1) + ': não foi possível ler ' + (med ? 'a medição' : 'a coleta contínua') + ' deste computador agora (isso não é problema do PC)';
   if (ruim) return 'o arquivo ' + (med ? 'de medição' : 'da coleta contínua') + ' deste computador está ilegível agora e volta ao normal quando ele enviar de novo';
@@ -3953,6 +3955,7 @@ const dpDia = ms => { const x = new Date(ms); return pad(x.getDate()) + '/' + pa
 const dpMin1 = t => t.charAt(0).toLowerCase() + t.slice(1);
 function dpMotivoCurto(p, q) {   // motivo curto para caber na célula; o texto inteiro fica no aviso do PC
   const med = q === 'med', t = med ? p.tMed : p.tUso, ruim = med ? p.ruimMed : p.ruimUso;
+  if (med && p.medBad) return p.medBad;
   if (med && p.conflito) return 'a medição guardada é de outro computador';
   if (t) return dpMin1(t) + ' (não foi possível ler agora)';
   if (ruim) return 'arquivo ilegível agora';
