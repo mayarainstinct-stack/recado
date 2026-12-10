@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-10.801">
+<meta name="app-versao" content="2026-12-10.802">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <title>Recados</title>
@@ -21,7 +21,7 @@
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap" media="print" onload="this.media='all'">
 <script>if (location.hash === '#diagnostico') document.documentElement.classList.add('abre-diag');</script><!-- #469: veio da Máquinas: pinta escuro desde o 1º quadro, sem o fundo claro do app enquanto o script carrega -->
-<link rel="stylesheet" href="base.css?v=2026-12-10.801"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-10.802"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -7314,22 +7314,25 @@ function abreFinancas(m) {
     // linha de planilha (#435): círculo, ícone, nome com uma linha de situação, valor alinhado à direita; a situação (cor + palavra) aparece uma vez só
     const finR = v => 'R$ ' + Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const ddmm = d => pad(d.getDate()) + '/' + pad(d.getMonth() + 1);
-    const cartao = it => {
+    const cartao = (it, carne) => {   // carne = aba Contas (#318 5/5): cada conta é um canhoto com o vencimento em destaque
       const l = elD('div', 'fn-lin' + (it.lado === 'receber' ? ' rec' : '')), ck = elD('button', 'fu-ck' + (it.pago ? ' on' : '')), meio = elD('div', 'fn-cmeio'), [sc, st] = selo(it), ent = it.ent, rec = it.lado === 'receber';
       ck.type = 'button'; ck.setAttribute('aria-label', it.pago ? 'Desmarcar' : rec ? 'Marcar recebido' : 'Marcar pago'); ck.innerHTML = '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 6.5"/></svg>'; ck.onclick = e => { e.stopPropagation(); marcaRapido(it); };
       const parc = ent.parcelas && ent.vp ? ' · ' + Math.min(ent.parcelas, Math.round(ent.pago / ent.vp) + (it.pago ? 0 : 1)) + ' de ' + ent.parcelas : '';
       const situ = elD('small', ''), pd = it.pago && finData(it.pago.data), w = elD('span', 'fn-st s-' + sc, it.pago ? (finFuturo(it.pago) ? (rec ? 'Vai receber ' : 'Vai pagar ') : rec ? 'Recebido ' : 'Pago ') + (pd ? ddmm(pd) : '') + (it.pago.forma ? ' · ' + it.pago.forma : '') : st);
       situ.append(w, (it.pago ? '' : ' · ' + (it.de ? 'era ' + ddmm(it.de) + ', agora ' : '') + ddmm(it.quando)) + parc + (it.cat === 'fixa' && ent.metade ? ' · sua metade' : ''));
       meio.append(elD('strong', '', it.nome), situ);
-      l.append(ck, icone2(rec && it.tipo === 'p' ? FN_REC : icoDe(ent, it.tipo === 'p')), meio, elD('div', 'fn-val', (rec ? '+ ' : '') + finR(it.pago && it.pago.valor !== '' ? it.pago.valor : it.valor))); l.onclick = () => detalhe(ent, it); return l;
+      const ic = icone2(rec && it.tipo === 'p' ? FN_REC : icoDe(ent, it.tipo === 'p')), val = elD('div', 'fn-val', (rec ? '+ ' : '') + finR(it.pago && it.pago.valor !== '' ? it.pago.valor : it.valor));
+      if (carne) { const vd = elD('div', 'fn-vd'); vd.append(ic, elD('b', '', String(it.quando.getDate())), elD('small', '', MES[it.quando.getMonth()].slice(0, 3))); l.classList.add('carne', 's-' + sc); l.append(vd, ck, meio, val); } else l.append(ck, ic, meio, val);
+      l.onclick = () => detalhe(ent, it); return l;
     };
-    const cartaoAnual = x => {
+    const cartaoAnual = (x, carne) => {
       const l = elD('button', 'fn-lin anual'), meio = elD('div', 'fn-cmeio'); l.type = 'button'; const situ = elD('small', ''); situ.append(elD('span', 'fn-st s-vencer', 'Anual'), (x.mes ? ' · vence em ' + x.mes : '') + (x.nota ? ' · ' + x.nota : ''));
       meio.append(elD('strong', '', x.nome), situ);
-      l.append(elD('i', 'fn-ckv'), icone2(icoDe(x, false)), meio, elD('div', 'fn-val', '—')); l.onclick = () => editaConta(x); return l;
+      if (carne) { const vd = elD('div', 'fn-vd'); vd.append(icone2(icoDe(x, false)), elD('b', '', x.mes ? String(x.mes).slice(0, 3) : '—')); l.classList.add('carne', 's-vencer'); l.append(vd, elD('i', 'fn-ckv'), meio, elD('div', 'fn-val', '—')); } else l.append(elD('i', 'fn-ckv'), icone2(icoDe(x, false)), meio, elD('div', 'fn-val', '—'));
+      l.onclick = () => editaConta(x); return l;
     };
     const tabela = (rows, opc) => {   // as linhas numa folha só, com cabeçalho e total quando for a lista inteira
-      const t = elD('div', 'fn-tab' + (opc && opc.solta ? ' solta' : ''));
+      const t = elD('div', 'fn-tab' + (opc && opc.solta ? ' solta' : '') + (opc && opc.carne ? ' carne' : ''));
       if (opc && opc.cab) { const h = elD('div', 'fn-th'); h.append(elD('span', '', opc.cab[0]), elD('span', '', opc.cab[1])); t.append(h); }
       t.append(...rows);
       if (opc && opc.total != null) { const f = elD('div', 'fn-tf'); f.append(elD('span', '', opc.rotulo || 'Total'), elD('b', '', finR(opc.total))); t.append(f); }
@@ -7465,10 +7468,10 @@ function abreFinancas(m) {
       const abas = elD('div', 'fn-filtros'); abas.setAttribute('role', 'tablist');
       FILTROS.forEach(([k, t]) => { const b = elD('button', 'fn-filtro' + (filtro === k ? ' on' : ''), t); b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', filtro === k ? 'true' : 'false'); b.onclick = () => { filtro = k; pinta(); }; abas.append(b); });
       pag.contas.append(abas);
-      const fl = FILTROS.find(x => x[0] === filtro)[2], vis = despesas.filter(fl), linhas = vis.map(cartao);
-      if (filtro === 'todas' || filtro === 'recorrentes') (filtro === 'recorrentes' ? S.anuais : anuais).forEach(x => linhas.push(cartaoAnual(x)));
+      const fl = FILTROS.find(x => x[0] === filtro)[2], vis = despesas.filter(fl), linhas = vis.map(x => cartao(x, true));
+      if (filtro === 'todas' || filtro === 'recorrentes') (filtro === 'recorrentes' ? S.anuais : anuais).forEach(x => linhas.push(cartaoAnual(x, true)));
       const somaV = vis.reduce((n, x) => n + finNum(x.pago && x.pago.valor !== '' ? x.pago.valor : x.valor), 0);
-      const lista = linhas.length ? tabela(linhas, { cab: ['Conta', 'Valor'], total: somaV, rotulo: 'Total · ' + vis.length + (vis.length === 1 ? ' conta' : ' contas') }) : elD('p', 'fu-vazio', filtro === 'pagas' ? 'Nenhuma conta paga neste mês.' : filtro === 'atrasadas' ? 'Nenhuma conta atrasada.' : 'Nenhuma conta aqui neste mês.');
+      const lista = linhas.length ? tabela(linhas, { carne: true, cab: ['Conta', 'Valor'], total: somaV, rotulo: 'Total · ' + vis.length + (vis.length === 1 ? ' conta' : ' contas') }) : elD('p', 'fu-vazio', filtro === 'pagas' ? 'Nenhuma conta paga neste mês.' : filtro === 'atrasadas' ? 'Nenhuma conta atrasada.' : 'Nenhuma conta aqui neste mês.');
       if (vis.some(x => !x.pago)) pag.contas.append(elD('p', 'fn-dica-topo', 'Toca no círculo pra marcar como paga.'));
       const add = elD('button', 'fn-add'); add.type = 'button'; add.append(elD('i', '', '+'), elD('span', '', 'Adicionar conta')); add.onclick = novaConta;
       pag.contas.append(lista, add);
@@ -9045,7 +9048,7 @@ function swRender(m, o = {}) {
       } else x.linhas.forEach(l => li.append(LN(l)));
     }
     if (nq) li.prepend(elD('div', 'sw-qtd', nq + (nq === 1 ? ' tarefa' : ' tarefas')));   // quantidade do dia no lado direito do título
-    if (red) { sec.classList.add('sem-data'); sec.append(li); } else sec.append(dt, li); raiz.append(sec);   // celular: sem o bloco da data (o dia já está no calendário)
+    if (red && !o.planner) { sec.classList.add('sem-data'); sec.append(li); } else sec.append(dt, li); raiz.append(sec);   // celular: sem o bloco da data (o dia já está no calendário); planner de mesa (#318 5/5): a folha de cada dia leva o dia no alto
   });
   if (red && (m.imp || []).length) {
     impBox = elD('section', 'sw-imps'); impBox.hidden = true;
@@ -9088,7 +9091,7 @@ function swRolaFimDoDia(raiz, k) {
   sc.scrollTop = Math.max(0, e.getBoundingClientRect().bottom - sc.getBoundingClientRect().top + sc.scrollTop - sc.clientHeight + 12);
 }
 function agendaSemanaTrab(c, F) {
-  painel.classList.add('tema-claro'); c.classList.add('sw-tela');
+  painel.classList.add('tema-claro'); c.classList.add('sw-tela', 'sw-planner');   // #318 5/5: Agenda da semana = planner de mesa (folha de papel com espiral, uma folha por dia; mesmo dado e mesmo toque)
   const modelo = swModeloTrab(F), hk = swChave(new Date()); let sel = modelo.dias.some(x => x.chave === hk) ? hk : (modelo.dias[0] || {}).chave, cal;
   const nada = elD('div', 'sw-vazio', 'Nada marcado neste dia'); nada.hidden = true;
   const escolhe = k => {   // mesmo jeito da Agenda pessoal: tocar num dia mostra só o dele; tocar de novo mostra a semana; hoje rola até a linha do agora
@@ -9099,7 +9102,7 @@ function agendaSemanaTrab(c, F) {
     posiciona(); requestAnimationFrame(posiciona);   // instantâneo, antes do primeiro desenho; vale ao trocar de dia
   };
   const marcas = {}; modelo.dias.forEach(x => { if (x.folga) marcas[x.chave] = ['#C878E8']; });   // só dia fora do comum (folga, viagem) leva marca; dia normal fica sem
-  const raiz = swRender(modelo, { reduzida: true, busca: true, exporta: () => swExportar(modelo), sel, aoEscolher: escolhe }), box = elD('div', 'ag-cal sw-calbox');
+  const raiz = swRender(modelo, { reduzida: true, planner: true, busca: true, exporta: () => swExportar(modelo), sel, aoEscolher: escolhe }), box = elD('div', 'ag-cal sw-calbox');
   raiz.querySelector('.sw-ancora').after(box); const prim = raiz.querySelector('.sw-dia'); if (prim) prim.before(nada); else raiz.append(nada); c.replaceChildren(raiz);
   cal = montaCalendario(box, c, { marcas, sel, aoEscolher: escolhe, compacto: true });
   escolhe(sel);
