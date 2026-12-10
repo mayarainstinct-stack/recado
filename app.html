@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-10.792">
+<meta name="app-versao" content="2026-12-10.793">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <title>Recados</title>
@@ -20,7 +20,8 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="base.css?v=2026-12-10.792"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<script>if (location.hash === '#diagnostico') document.documentElement.classList.add('abre-diag');</script><!-- #469: veio da Máquinas: pinta escuro desde o 1º quadro, sem o fundo claro do app enquanto o script carrega -->
+<link rel="stylesheet" href="base.css?v=2026-12-10.793"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -2950,9 +2951,9 @@ function abrir(c) {
   if (c.arq === TRAB.arq) geralLiberada = false;
   setTimeout(() => lemCarrega().then(mostraProximoLembrete), 500); const comMenu = c.arq === GERAL.arq || c.arq === TRAB.arq; mais.innerHTML = icone(comMenu ? 'grade' : 'more'); mais.setAttribute('aria-label', comMenu ? 'Menu' : 'Mais opções');
   mais.hidden = false;   // Trabalho mostra o ícone do Menu (grade), igual à Geral (May 09/11/2026); os pontinhos continuam NUNCA aparecendo no Trabalho (May 16:36 e 16:40: "nunca é pra aparecer os pontinhos no trabalho"); pra Geral, dois toques no anel da semana
-  irGeral.hidden = c.arq === GERAL.arq || escondeGeral(); irTrab.hidden = c.arq === TRAB.arq; abreMenu.hidden = c.arq !== GERAL.arq && c.arq !== TRAB.arq; document.body.classList.toggle('modo-trab', c.arq === TRAB.arq);   // Trabalho é só trabalho; Casa juntada na Geral (pedido dela, 02/11/2026)
+  irGeral.hidden = c.arq === GERAL.arq || escondeGeral(); irTrab.hidden = c.arq === TRAB.arq; abreMenu.hidden = c.arq !== GERAL.arq && c.arq !== TRAB.arq; if (!diagDeLink) document.body.classList.toggle('modo-trab', c.arq === TRAB.arq);   // Trabalho é só trabalho; Casa juntada na Geral (pedido dela, 02/11/2026)
   if (typeof ocultosConversa !== 'undefined') ocultosConversa = null;
-  document.body.classList.toggle('na-geral', c.arq === GERAL.arq);   // a Geral tem cara de casa (grafite, gamer); o Trabalho fica simples e sério (May, 07/11/2026 12:00)
+  if (!diagDeLink) document.body.classList.toggle('na-geral', c.arq === GERAL.arq);   // a Geral tem cara de casa (grafite, gamer); o Trabalho fica simples e sério (May, 07/11/2026 12:00)
   FILE = c.arq; API = apiDe(c.arq); nomeConv = c.nome; fotoConv = c.foto || (conversas.find(x => x.arq === c.arq) || {}).foto || '';
   logoEl.style.backgroundImage = ''; convAv.style.backgroundImage = ''; convAv.hidden = true;
   if (fotoConv) fotoUrl(fotoConv).then(u => { if (FILE === c.arq) { logoEl.style.backgroundImage = 'url(' + u + ')'; convAv.style.backgroundImage = 'url(' + u + ')'; convAv.hidden = false; } }).catch(() => {});
@@ -3152,8 +3153,10 @@ function desenhaTela() {
 }
 // Nada some do nada (#110, Sigma 12/11/2026): o painel que fecha desce como um cartão (cópia por cima, 0,2 s); o painel em si some na hora, então quem confere painel.hidden não muda
 function painelDesce() { if (painel.hidden || !painel.getClientRects().length) return; const g = painel.cloneNode(true); g.removeAttribute('id'); g.classList.add('p-fantasma'); const r = painel.getBoundingClientRect(), bg = getComputedStyle(painel).backgroundColor; Object.assign(g.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px', margin: '0', background: bg && bg !== 'rgba(0, 0, 0, 0)' ? bg : 'var(--bg)' }); g.setAttribute('aria-hidden', 'true'); g.inert = true; document.body.append(g); setTimeout(() => g.remove(), 320); }
-function fechaPainel() { const n = pilha.length; painelDesce(); painel.hidden = true; painel.classList.remove('tema-diag'); pilha = []; if (n && history.state && history.state.painel) { fechandoPainel = true; try { history.go(-history.state.painel); } catch (e) { fechandoPainel = false; } } }
+function fechaPainel() { const n = pilha.length; painelDesce(); painel.hidden = true; painel.classList.remove('tema-diag'); saiDiagLink(); pilha = []; if (n && history.state && history.state.painel) { fechandoPainel = true; try { history.go(-history.state.painel); } catch (e) { fechandoPainel = false; } } }
 let fechandoPainel = false, ultimoPop = 0, voltaParaOrigem = false;   // voltaParaOrigem: Diagnóstico aberto por link de outra página; ao fechar volta pra ela (18/11/2026)
+let diagDeLink = location.hash === '#diagnostico';   // #469 (true já na carga: start() chama abrir() antes do bloco do hash): Diagnóstico aberto pelo link da Máquinas: a conversa carrega por baixo, mas o body não troca de modo (Trabalho/Geral) enquanto ele estiver aberto
+function saiDiagLink() { document.documentElement.classList.remove('abre-diag'); if (!diagDeLink) return; diagDeLink = false; if (FILE) { document.body.classList.toggle('modo-trab', FILE === TRAB.arq); document.body.classList.toggle('na-geral', FILE === GERAL.arq); } }   // fechou sem voltar pra Máquinas: a conversa assume o modo dela
 const fechouPainel = () => { if (voltaParaOrigem) { voltaParaOrigem = false; setTimeout(() => { try { history.back(); } catch (e) {} }, 60); } };
 addEventListener('popstate', () => {   // voltar do navegador (deslizar da borda) = o mesmo voltar do app
   ultimoPop = Date.now();
@@ -10967,7 +10970,7 @@ token = store.get('gh-token');
 token ? start() : askToken();
 const voltouDeMenu = location.hash === '#menu' || (history.state && history.state.painel && !location.hash);   // calculado antes do Diagnóstico mexer no histórico
 if (location.hash === '#diagnostico') {   // veio da Máquinas: abre o Diagnóstico NA HORA, sem esperar a conversa do Trabalho (18/11/2026); o Diagnóstico só lê arquivos do inst
-  donosTela = ['orfeu', 'nyx', 'sigma'];
+  donosTela = ['orfeu', 'nyx', 'sigma']; diagDeLink = true;
   history.replaceState(null, '', location.pathname + location.search);
   voltaParaOrigem = (() => { try { return !!document.referrer && new URL(document.referrer).origin === location.origin && history.length > 1; } catch (e) { return false; } })();   // Voltar leva de volta pra página de onde veio
   menu.hidden = true; painel.hidden = false; pilha = []; Som.pagina();   // fica no tema da Máquinas, sem trocar pro modo Trabalho (May via Lyra 25/11 10:35, #469)
