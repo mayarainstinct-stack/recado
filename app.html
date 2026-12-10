@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-09.785">
+<meta name="app-versao" content="2026-12-10.786">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <title>Recados</title>
@@ -20,7 +20,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="base.css?v=2026-12-09.785"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-10.786"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -3565,7 +3565,7 @@ const listaNx = (itens, vazio) => { const cd = elD('section', 'nx-cartao'); if (
 // ===== Diagnóstico Pro (#470 fase 2, 09/12/2026): Visão geral + Computadores + Conexão com o dado real; as outras áreas dizem que ainda não foram construídas.
 // Só leitura: casa/diagnostico-pcs.json (papel e estado), casa/maquinas.json (apelido), casa/diagnostico/{medido,historico}/<PC>.json e coleta/<PC>/uso.json. Nada é inventado: sem dado = "Indisponível" com o motivo.
 const DP_COR = { PC0: '#06B6D4', PC1: '#EF4444', PC2: '#22C55E', PC3: '#3B82F6', PC4: '#8B5CF6', PC5: '#F97316' };   // cor fixa de cada PC em todas as telas (May 25/11/2026: PC0 ciano); PC novo sem cor combinada fica neutro
-const DP_AREAS = [['visao', 'Visão geral'], ['pcs', 'Computadores'], ['diag', 'Diagnóstico'], ['comp', 'Comparativo'], ['hist', 'Histórico'], ['ferr', 'Ferramentas', 'Diagnóstico completo, conectividade, processos, serviços e eventos, pedidos ao computador'], ['conx', 'Conexão'], ['conf', 'Configurações', 'Nome, cor e limites de alerta de cada computador']];
+const DP_AREAS = [['visao', 'Visão geral'], ['pcs', 'Computadores'], ['diag', 'Diagnóstico'], ['comp', 'Comparativo'], ['hist', 'Histórico'], ['ferr', 'Ferramentas'], ['conx', 'Conexão'], ['conf', 'Configurações', 'Nome, cor e limites de alerta de cada computador']];
 const DP_HORAS_EM_DIA = 6, DP_HORAS_VELHA = 72, DP_BASE = 'casa/diagnostico/', DP_COPIA = 'dp-copia-v1';
 let dpToqueAt = 0, dpArea = 'visao', dpSel = null, dpDados = null, dpCarga = null, dpRaiz = null;
 const dpMs = s => { const m = String(s || '').match(/^(\d\d)\/(\d\d)\/(\d{4})(?:\s+(\d\d):(\d\d))?/); return m ? new Date(+m[3], m[2] - 1, +m[1], +(m[4] || 0), +(m[5] || 0)).getTime() : 0; };
@@ -4328,6 +4328,154 @@ function dpHistorico(pcs, dados) {
   };
   topo.append(per, pers, cps, info, msg); w.append(topo, cor); desenha(); return w;
 }
+// ===== Ferramentas (#470 fase 6, 10/12/2026): pedidos ao coletor de cada PC, pela fila no git.
+// Tocar grava casa/diagnostico/fila/<PC>/<id>.json (mesmo caminho de gravação do app); o coletor busca a cada 5 minutos, executa e grava <id>.resultado.json.
+// Só aparece como ferramenta o que o coletor executa de verdade; o resto diz "Indisponível" e o motivo. PC sem coletor atualizado = "Indisponível neste computador".
+const DP_FILA = DP_BASE + 'fila/', DP_FILA_COPIA = 'dp-fila-v1', DP_FILA_MAX = 8, DP_VOLTA_MIN = 5, DP_EXPIRA_H = 24, DP_UAC_MIN = 10, DP_FILA_SEG = 20;
+const DP_FERR = [
+  { id: 'completo', t: 'Diagnóstico completo', d: 'Sistema, discos, processos, serviços, eventos e conexão de uma vez.' },
+  { id: 'conectividade', t: 'Verificar conectividade', d: 'Testa o roteador, a internet, os nomes de site e o GitHub.', vel: true },
+  { id: 'processos', t: 'Consultar processos', d: 'Os programas que mais usam memória e processador.' },
+  { id: 'servicos', t: 'Consultar serviços', d: 'Serviços do Windows em execução e os automáticos que estão parados.' },
+  { id: 'inicio', t: 'Programas do início do Windows', d: 'O que abre junto com o Windows.' },
+  { id: 'eventos', t: 'Eventos críticos', d: 'Falhas graves e erros registrados pelo Windows nos últimos 7 dias.' },
+  { id: 'drivers', t: 'Atualizações de drivers', d: 'Lista o que o Windows Update oferece. Não instala nada.' },
+  { id: 'integridade', t: 'Verificar integridade do sistema', d: 'Confere os arquivos do Windows (sfc e DISM), sem consertar nada.', admin: true },
+  { id: 'armazenamento', t: 'Verificar armazenamento', d: 'Confere o disco C: à procura de erros (chkdsk), sem corrigir nada.', admin: true },
+  { id: 'reparar', t: 'Reparar integridade do sistema', d: 'Conserta arquivos danificados do Windows (DISM e sfc).', admin: true, altera: true, conf: 'Isto vai ALTERAR o Windows do computador: baixa e troca arquivos do sistema, pode levar de 20 a 60 minutos e pode pedir reinício para terminar.' },
+  { id: 'corrigir', t: 'Corrigir erros do disco', d: 'Corrige erros encontrados no disco C: (chkdsk com correção).', admin: true, altera: true, conf: 'Isto vai ALTERAR o disco do computador: o Windows corrige erros de arquivos e pastas e pode pedir reinício para terminar. Salve o trabalho aberto antes.' }];
+const DP_FERR_INDISP = [
+  ['Gerar relatório', 'Indisponível: o relatório em PDF ainda não foi construído. Ele faz parte da área de Relatórios do Diagnóstico Pro, que vem depois.'],
+  ['Instalar driver', 'Indisponível: instalar driver por aqui ainda não está ligado. A ferramenta de atualizações de drivers só lista o que o Windows Update oferece; a instalação fica com o Windows Update do próprio computador.']];
+const DP_FER_ST = { fila: 'Na fila', executando: 'Executando', concluido: 'Concluído', falhou: 'Falhou', expirado: 'Expirou', nao_autorizado: 'Não autorizado no PC' };
+let dpFPc = '', dpFDados = {}, dpFTimer = 0, dpFMsg = null, dpFConf = '', dpFVel = false;
+const dpFMsId = id => { const m = String(id).match(/^(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)(\d\d)-/); return m ? new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]).getTime() : 0; };
+const dpFAcaoDe = it => (it.pedido && it.pedido.acao) || String(it.id).split('-')[2] || '';
+const dpFEstado = it => { const r = it.res; if (r && r.estado) return r.estado; return Date.now() - ((it.pedido && it.pedido.criado_ms) || dpFMsId(it.id)) > DP_EXPIRA_H * 36e5 ? 'expirado' : 'fila'; };
+const dpFAtivo = it => { const e = dpFEstado(it); return e === 'fila' || e === 'executando'; };
+const dpFHm = ms => dpDataHora(ms).slice(11);
+function dpFMotivo(p) {   // por que as ferramentas não existem neste PC ('' = existem)
+  if (!p.uso) return p.tUso ? p.tUso + ': não foi possível ler a coleta deste computador agora, e sem ela o app não sabe se o coletor está ligado. Toque em Atualizar quando isso passar.' : p.ruimUso ? 'O arquivo da coleta deste computador está com defeito, e sem ele o app não sabe se o coletor está ligado. Ele volta ao normal quando o coletor enviar de novo.' : 'Este computador ainda não tem o coletor ligado: ele nunca enviou uma coleta. As ferramentas passam a existir aqui quando o coletor for ligado nele.';
+  if (!p.uso.fila) return 'O coletor deste computador é de uma versão anterior e ainda não recebe pedidos do app. As ferramentas passam a existir aqui quando o coletor for atualizado nele.';
+  const ms = dpMs(p.uso.atualizado);
+  if (!ms || dpH(ms) > 24) return 'O coletor deste computador não enviou dados nas últimas 24 horas' + (ms ? ' (a última coleta é de ' + dpDataHora(ms) + ')' : '') + '. Um pedido só é executado com ele ligado e expiraria antes. Ligue o computador e peça de novo depois que ele enviar dados.';
+  return '';
+}
+const DP_FER_GRAVA = {
+  rede: 'Sem internet agora. O pedido não foi enviado: toque em Pedir quando a conexão voltar.',
+  chave: 'A chave do GitHub venceu. O pedido não foi enviado: cole a chave nova no campo que apareceu e peça de novo.',
+  limite: 'O GitHub segurou a conexão por excesso de uso. O pedido não foi enviado: ela volta sozinha, peça de novo em alguns minutos.',
+  permissao: 'A chave do app não tem permissão para gravar pedidos no repositório. O pedido não foi enviado: confira a chave nas configurações do app.',
+  github: 'O GitHub está fora do ar agora. O pedido não foi enviado: peça de novo daqui a pouco.',
+  lento: 'O GitHub demorou demais para responder, então não dá para saber se o pedido foi enviado. Toque em Atualizar e veja a lista antes de pedir de novo, para não duplicar.'
+};
+const dpFTxtGrava = e => e.status === 404 ? 'O GitHub não achou o repositório ou a pasta de pedidos: a chave do app pode ter perdido o acesso a ele. O pedido não foi enviado: confira a chave nas configurações do app.'
+  : e.status === 409 || e.status === 422 ? 'O GitHub recusou o pedido por conflito de nome. Nada foi enviado: toque em Pedir de novo, o app já usa um número novo.' : DP_FER_GRAVA[dpCausa(e)] || DP_FER_GRAVA.rede;
+function dpFCopia() { try { return JSON.parse(store.get(DP_FILA_COPIA) || '{}') || {}; } catch (e) { return {}; } }
+async function dpFLer(pc) {   // nunca lança: a causa fica em d.aviso
+  const d = dpFDados[pc] = dpFDados[pc] || { itens: [], quando: 0 }; d.lendo = true;
+  const cp = dpFCopia(); if (!d.quando && cp[pc]) { d.itens = cp[pc].itens || []; d.quando = cp[pc].quando; d.deCopia = true; }
+  const ler = async n => { try { return JSON.parse(await (await apiOk(apiDe(DP_FILA + pc + '/' + n), RAW)).text()); } catch (e) { if (e instanceof SyntaxError) return { ruim: true }; if (e.status === 404) return null; throw e; } };
+  try {
+    let nomes = []; try { nomes = (await (await apiOk(apiDe(DP_FILA + pc))).json()).map(x => x.name); } catch (e) { if (e.status !== 404) throw e; }   // 404 = ninguém pediu nada ainda
+    const re = /^(\d{8}-\d{6}-[a-z]+-[0-9a-f]{4})(\.resultado)?\.json$/, ids = [...new Set(nomes.map(n => (n.match(re) || [])[1]).filter(Boolean))].sort().reverse().slice(0, DP_FILA_MAX);
+    const novos = await Promise.all(ids.map(async id => { const [pd, rs] = await Promise.all([ler(id + '.json'), nomes.includes(id + '.resultado.json') ? ler(id + '.resultado.json') : null]); return { id, pedido: pd && !pd.ruim ? pd : null, res: rs && !rs.ruim ? rs : null, ruim: !!(pd && pd.ruim) || !!(rs && rs.ruim) }; }));
+    const locais = d.itens.filter(i => i.local && !novos.some(n => n.id === i.id) && Date.now() - (i.pedido.criado_ms || 0) < 60000);   // pedido que acabou de ir e ainda não apareceu na listagem
+    d.itens = locais.concat(novos).sort((a, b) => a.id < b.id ? 1 : -1); d.quando = Date.now(); d.aviso = ''; d.deCopia = false;
+    const c2 = dpFCopia(); c2[pc] = { quando: d.quando, itens: d.itens.slice(0, 5).map(i => ({ id: i.id, pedido: i.pedido, res: i.res, ruim: i.ruim })) }; try { store.set(DP_FILA_COPIA, JSON.stringify(c2)); } catch (e) {}
+  } catch (e) {
+    const [t, o] = DP_CAUSA_TXT[dpCausa(e)] || DP_CAUSA_TXT.rede;
+    d.aviso = t + ': não foi possível ler os pedidos deste computador agora' + (d.quando ? '; mostrando a cópia guardada de ' + dpDataHora(d.quando) : ', e este aparelho ainda não guardou nenhuma leitura deles') + '. ' + o; d.deCopia = !!d.quando;
+  } finally { d.lendo = false; }
+}
+async function dpFPedir(p, f, opc) {
+  const ag = new Date(), id = ag.getFullYear() + pad(ag.getMonth() + 1) + pad(ag.getDate()) + '-' + pad(ag.getHours()) + pad(ag.getMinutes()) + pad(ag.getSeconds()) + '-' + f.id + '-' + Math.floor(Math.random() * 65536).toString(16).padStart(4, '0');
+  const ped = { versao: 1, id, pc: p.id, acao: f.id, opcoes: opc || {}, confirmado: !!f.altera, criado: dpDataHora(ag.getTime()), criado_ms: ag.getTime() };
+  await apiOk(apiDe(DP_FILA + p.id + '/' + id + '.json'), { method: 'PUT', body: JSON.stringify({ message: 'Diagnóstico Pro: pedido ' + f.id + ' para ' + p.id, content: b64encode(JSON.stringify(ped, null, 1) + '\n') }) });
+  const d = dpFDados[p.id] = dpFDados[p.id] || { itens: [], quando: 0 }; d.itens = [{ id, pedido: ped, res: null, local: true }].concat(d.itens);
+  return ped;
+}
+function dpFTabela(b) {
+  const c = elD('section', 'dp-fer-bl'), cab = (b.linhas || []).length < (b.total || 0) ? ' (mostrando ' + b.linhas.length + ' de ' + b.total + ')' : (b.linhas || []).length ? ' (' + b.linhas.length + ')' : '';
+  c.append(elD('h4', '', String(b.titulo || '') + cab)); if (b.nota) c.append(elD('p', 'dp-nota', String(b.nota)));
+  if (!(b.linhas || []).length) { c.append(elD('p', 'dp-nota', 'Nada a listar aqui.')); return c; }
+  const cx = elD('div', 'dp-fer-tcx'), t = document.createElement('table'), cols = b.colunas || []; cx.tabIndex = 0; cx.setAttribute('role', 'region'); cx.setAttribute('aria-label', String(b.titulo || 'Tabela')); t.className = 'dp-fer-tab'; t.style.setProperty('--n', cols.length || 1);
+  const th = document.createElement('thead'), tr = document.createElement('tr'); cols.forEach(x => tr.append(elD('th', '', String(x)))); th.append(tr); t.append(th);
+  const tb = document.createElement('tbody'); b.linhas.forEach(l => { const r = document.createElement('tr'); (Array.isArray(l) ? l : [l]).forEach(v => r.append(elD('td', '', String(v == null ? '' : v)))); tb.append(r); }); t.append(tb); cx.append(t); c.append(cx); return c;
+}
+function dpFItem(it, primeiro) {
+  const est = dpFEstado(it), r = it.res || {}, pd = it.pedido || {}, acao = dpFAcaoDe(it), f = DP_FERR.find(x => x.id === acao), criado = pd.criado_ms || dpFMsId(it.id), c = elD('article', 'dp-fer-it');
+  c.dataset.estado = est; c.dataset.acao = acao; const cab = elD('div', 'dp-fer-it-cab'); cab.append(elD('b', '', f ? f.t : acao), elD('span', 'dp-fer-st dp-fer-st-' + est, DP_FER_ST[est] || est));
+  c.append(cab, elD('small', 'dp-nota', 'Pedido em ' + dpDataHora(criado) + (pd.opcoes && pd.opcoes.velocidade ? ', com medição de velocidade' : '')));
+  const tx = elD('p', 'dp-fer-txt'), erro = r.erro || {}, admin = f && f.admin;
+  if (it.ruim && !it.pedido) tx.textContent = 'O arquivo deste pedido está com defeito e não pôde ser lido. Peça de novo.';
+  else if (est === 'fila') {
+    const prev = criado + DP_VOLTA_MIN * 6e4;
+    tx.textContent = Date.now() > prev + 2 * 6e4 ? 'Passou da hora prevista (' + dpFHm(prev) + '): o coletor deste computador ainda não buscou o pedido. Ele só busca com o computador ligado e com internet; o pedido continua valendo até ' + dpDataHora(criado + DP_EXPIRA_H * 36e5) + '.'
+      : 'Esperando o computador: o coletor busca pedidos a cada ' + DP_VOLTA_MIN + ' minutos, então deve começar até as ' + dpFHm(prev) + ' (hora estimada).';
+  } else if (est === 'executando') {
+    const ini = r.inicio_ms || criado;
+    tx.textContent = r.etapa === 'permissao' ? 'Esperando alguém aceitar o aviso de permissão (administrador) que abriu na tela do computador, desde as ' + dpFHm(ini) + '. Se ninguém aceitar em ' + DP_UAC_MIN + ' minutos, o pedido é encerrado.'
+      : 'Executando no computador desde as ' + dpFHm(ini) + (admin ? '. Verificações de administrador podem levar de 10 a 60 minutos.' : '.') + (Date.now() - ini > 2 * 36e5 + (admin ? 36e5 : 0) ? ' Está sem resposta há mais de ' + (admin ? 3 : 2) + ' horas: o coletor pode ter sido fechado no meio. O resultado aparece aqui quando ele voltar.' : '');
+  } else if (est === 'concluido') {
+    const seg = r.inicio_ms && r.fim_ms ? Math.max(1, Math.round((r.fim_ms - r.inicio_ms) / 1000)) : 0;
+    tx.textContent = 'Executado em ' + (r.inicio || '–') + ', concluído às ' + (r.fim ? r.fim.slice(11) : '–') + (seg ? ' (' + (seg >= 60 ? Math.floor(seg / 60) + ' min ' + (seg % 60) + ' s' : seg + ' s') + ')' : '') + '.';
+  } else if (est === 'falhou') tx.textContent = (erro.motivo || 'O coletor registrou a falha sem dizer o motivo.') + ' ' + (erro.o_que_fazer || '');
+  else if (est === 'nao_autorizado') tx.textContent = (erro.motivo || 'Ninguém aceitou o aviso de permissão no computador.') + ' ' + (erro.o_que_fazer || 'Peça de novo e aceite o aviso de permissão (Sim) que abre na tela do computador.');
+  else tx.textContent = 'Passaram ' + DP_EXPIRA_H + ' horas sem o computador executar este pedido. ' + ((r.erro && r.erro.o_que_fazer) || 'Peça de novo quando ele estiver ligado.') + (r.estado ? '' : ' (O coletor registra isso na próxima vez que ligar.)');
+  c.append(tx);
+  if (est === 'concluido' && r.dados) {
+    const det = elD('details', 'dp-fer-res'), sm = elD('summary', '', 'Resultado'); det.open = !!primeiro; det.append(sm);
+    if ((r.dados.resumo || []).length) { const ul = elD('ul', 'dp-fer-resumo'); r.dados.resumo.forEach(l => ul.append(elD('li', '', String(l)))); det.append(ul); }
+    (r.dados.blocos || []).forEach(b => det.append(dpFTabela(b))); c.append(det);
+  } else if (est === 'concluido') c.append(elD('p', 'dp-aviso', 'O coletor marcou como concluído mas não devolveu o resultado: o arquivo veio vazio.'));
+  return c;
+}
+function dpFerramentas(pcs, dados) {
+  const w = elD('div', 'dp-fer'), cps = elD('div', 'dp-chips'), corpo = elD('div', 'dp-fer-corpo'); cps.setAttribute('role', 'group'); cps.setAttribute('aria-label', 'Escolher o computador');
+  if (!pcs.some(x => x.id === dpFPc)) dpFPc = ((pcs.find(x => !dpFMotivo(x)) || pcs[0] || {}).id) || '';
+  const carrega = pc => { const p = pcs.find(x => x.id === pc); if (!p || dpFMotivo(p)) return; dpFLer(pc).then(() => { if (w.isConnected && dpArea === 'ferr' && dpFPc === pc) desenha(); }); };
+  const agenda = () => { clearTimeout(dpFTimer); const d = dpFDados[dpFPc]; if (w.isConnected && d && d.itens.some(dpFAtivo)) dpFTimer = setTimeout(() => { if (w.isConnected && dpArea === 'ferr') carrega(dpFPc); }, DP_FILA_SEG * 1000); };
+  const pede = async (p, f, opc, bt) => {
+    bt.disabled = true; bt.textContent = 'Enviando o pedido...'; dpFConf = '';
+    try { const ped = await dpFPedir(p, f, opc); dpFMsg = { ok: true, t: 'Pedido enviado às ' + dpFHm(ped.criado_ms) + ': ele aparece na lista abaixo, na fila, e o coletor deste computador começa até as ' + dpFHm(ped.criado_ms + DP_VOLTA_MIN * 6e4) + '.' }; }
+    catch (e) { dpFMsg = { ok: false, t: dpFTxtGrava(e) }; }
+    desenha(); const m = w.closest('.dp-main'); if (m) m.scrollTop = 0; if (dpFMsg.ok) carrega(p.id);
+  };
+  const cartao = (p, f, itens) => {
+    const c = elD('div', 'dp-fer-ac'), ativo = itens.some(i => dpFAtivo(i) && dpFAcaoDe(i) === f.id); c.dataset.acao = f.id;
+    c.append(elD('b', '', f.t), elD('small', '', f.d));
+    if (f.admin) c.append(elD('small', 'dp-fer-tag', f.altera ? 'Precisa de administrador e altera o computador' : 'Precisa de administrador: alguém aceita um aviso na tela do computador'));
+    let vel = null;
+    if (f.vel) { const l = elD('label', 'dp-fer-op'), i = document.createElement('input'); i.type = 'checkbox'; i.checked = dpFVel; i.onchange = () => { dpFVel = i.checked; }; vel = i; l.append(i, elD('span', '', 'Medir também a velocidade (baixa um arquivo de teste de 10 MB)')); c.append(l); }
+    if (dpFConf === f.id) {
+      const cf = elD('div', 'dp-fer-conf'); cf.setAttribute('role', 'alertdialog'); cf.setAttribute('aria-label', 'Confirmar ' + f.t); cf.append(elD('b', '', 'Confirmar: ' + f.t), elD('p', '', f.conf + ' O aviso de permissão abre no computador ' + p.id + ' e alguém precisa aceitar lá.'));
+      const ok = elD('button', 'dp-btn dp-btn-p', 'Confirmar e pedir'), nao = elD('button', 'dp-btn dp-btn-sec', 'Cancelar'); ok.type = nao.type = 'button'; ok.onclick = () => pede(p, f, {}, ok); nao.onclick = () => { dpFConf = ''; desenha(); }; cf.append(ok, nao); c.append(cf);
+    } else {
+      const bt = elD('button', 'dp-btn dp-btn-p dp-fer-pedir', ativo ? 'Já pedido: acompanhe na lista' : 'Pedir ao computador'); bt.type = 'button'; bt.disabled = ativo; bt.setAttribute('aria-label', (ativo ? 'Já pedido: ' : 'Pedir: ') + f.t);
+      bt.onclick = () => { dpFMsg = null; if (f.altera) { dpFConf = f.id; desenha(); } else pede(p, f, vel && vel.checked ? { velocidade: true } : {}, bt); }; c.append(bt);
+    }
+    return c;
+  };
+  const desenha = () => {
+    cps.replaceChildren(...pcs.map(x => { const on = x.id === dpFPc, b = elD('button', 'dp-chip' + (on ? ' on' : '') + (dpFMotivo(x) ? ' sem' : ''), x.id); b.type = 'button'; b.style.setProperty('--pc', x.cor); b.dataset.pc = x.id; b.setAttribute('aria-pressed', on ? 'true' : 'false'); b.onclick = () => { dpFPc = x.id; dpFMsg = null; dpFConf = ''; carrega(x.id); desenha(); }; return b; }));
+    corpo.replaceChildren(); const p = pcs.find(x => x.id === dpFPc); if (!p) { corpo.append(elD('p', 'dp-nota', 'Nenhum computador cadastrado.')); return; }
+    const mot = dpFMotivo(p);
+    if (mot) { const v = elD('div', 'dp-indisp'); v.append(elD('h3', '', 'Indisponível neste computador'), elD('p', '', mot)); corpo.append(v); return; }
+    const d = dpFDados[p.id] || { itens: [], quando: 0 }, itens = d.itens || [];
+    corpo.append(elD('p', 'dp-nota dp-fer-info', p.id + (p.nome ? ' (' + p.nome + ')' : '') + ': coletor ligado, última coleta enviada em ' + p.uso.atualizado + '. Os pedidos entram na fila e o coletor os busca a cada ' + DP_VOLTA_MIN + ' minutos, com o computador ligado.'));
+    if (dpFMsg) { const m = elD('p', dpFMsg.ok ? 'dp-fer-ok' : 'dp-aviso', dpFMsg.t); m.setAttribute('role', dpFMsg.ok ? 'status' : 'alert'); corpo.append(m); }
+    if (d.aviso) corpo.append(elD('p', 'dp-aviso', d.aviso));
+    corpo.append(dpSecao('Pedidos deste computador', itens.length ? 'Os ' + itens.length + ' mais recentes' + (d.lendo ? ' · atualizando...' : '') : ''));
+    if (!itens.length) corpo.append(elD('p', 'dp-nota', d.lendo || !d.quando && !d.aviso ? 'Lendo os pedidos deste computador...' : 'Nenhum pedido ainda. Escolha uma ferramenta abaixo.'));
+    else { const lst = elD('div', 'dp-fer-lista'); let prim = true; itens.forEach(i => { lst.append(dpFItem(i, prim && dpFEstado(i) === 'concluido')); if (dpFEstado(i) === 'concluido') prim = false; }); corpo.append(lst); }
+    corpo.append(dpSecao('Ferramentas', 'Tocar grava um pedido; nada roda no computador sem passar pela fila'));
+    const g = elD('div', 'dp-fer-grade'); DP_FERR.forEach(f => g.append(cartao(p, f, itens))); corpo.append(g);
+    DP_FERR_INDISP.forEach(([t, m]) => { const v = elD('div', 'dp-fer-ac dp-fer-indisp'); v.append(elD('b', '', t), elD('small', 'dp-fer-tag', m)); g.append(v); });
+    agenda();
+  };
+  w.append(cps, corpo); carrega(dpFPc); desenha(); return w;
+}
 function dpIndisp(a, dados) {
   const [id, nome, o_que] = a, w = elD('div', 'dp-indisp'); w.append(elD('h3', '', nome), elD('p', 'dp-indisp-t', 'Indisponível: ainda não construído.'), elD('p', '', o_que + '.'));
   const ab = (t, fn) => { const b = elD('button', 'dp-btn dp-btn-sec', t); b.type = 'button'; b.onclick = fn; w.append(b); };
@@ -4347,7 +4495,7 @@ function dpDesenha() {
   const pcs = d.pcs, emDia = pcs.filter(p => p.selo === 'dia').length, prob = pcs.filter(p => p.saude && p.saude.problemas).length, ult = Math.max(0, ...pcs.map(p => p.ts));
   r.cont.replaceChildren(...[['Cadastrados', d.cadastrados, ''], ['Medição em dia', emDia, emDia ? 'ok' : 'nada'], ['Com problemas', prob, prob ? 'ruim' : 'ok']].map(([t, n, k]) => { const x = elD('div', 'dp-cont'); x.dataset.tom = k; x.append(elD('b', '', String(n)), elD('span', '', t)); return x; }));
   r.cont.dataset.area = dpArea; r.sub.textContent = ult ? 'Última medição: ' + dpDataHora(ult) + ' (' + txtHoras(dpH(ult)) + ')' : 'Nenhuma medição recebida ainda';
-  r.main.replaceChildren(a[2] ? dpIndisp(a, d) : dpArea === 'diag' ? dpDiag(pcs, d) : dpArea === 'comp' ? dpComparativo(pcs, d) : dpArea === 'hist' ? dpHistorico(pcs, d) : dpArea === 'pcs' ? dpPcs(pcs, d) : dpArea === 'conx' ? dpConexao(pcs) : dpVisao(pcs)); r.main.scrollTop = 0; r.main.dataset.area = dpArea;
+  r.main.replaceChildren(a[2] ? dpIndisp(a, d) : dpArea === 'diag' ? dpDiag(pcs, d) : dpArea === 'comp' ? dpComparativo(pcs, d) : dpArea === 'hist' ? dpHistorico(pcs, d) : dpArea === 'ferr' ? dpFerramentas(pcs, d) : dpArea === 'pcs' ? dpPcs(pcs, d) : dpArea === 'conx' ? dpConexao(pcs) : dpVisao(pcs)); r.main.scrollTop = 0; r.main.dataset.area = dpArea;
 }
 async function dpAtualiza() {
   const r = dpRaiz; if (!r) return; r.msg = '';
