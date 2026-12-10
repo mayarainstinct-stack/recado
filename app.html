@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-10.797">
+<meta name="app-versao" content="2026-12-10.798">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <title>Recados</title>
@@ -21,7 +21,7 @@
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap" media="print" onload="this.media='all'">
 <script>if (location.hash === '#diagnostico') document.documentElement.classList.add('abre-diag');</script><!-- #469: veio da Máquinas: pinta escuro desde o 1º quadro, sem o fundo claro do app enquanto o script carrega -->
-<link rel="stylesheet" href="base.css?v=2026-12-10.797"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-10.798"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -6800,10 +6800,14 @@ function abrePlanta(m) {   // planta com cara de AutoCAD (May 15:50); metade de 
       const P = 0; cs.forEach(ci => { if (!ci.fixo || !ci.desenhar || k.pts) return; const enc = (a, t, ini, tam) => { const i0 = Math.abs(a - ini) < .02, i1 = Math.abs(a + t - ini - tam) < .02; return i0 && i1 ? [ini + P, t - 2 * P] : i0 ? [ini + P, t] : i1 ? [ini + tam - P - t, t] : [a, t]; }; [ci.x, ci.ww] = enc(ci.x, ci.ww, k.x, k.w); [ci.y, ci.hh] = enc(ci.y, ci.hh, k.y, k.h); });   // a parede de 0,15 cobre 7,5 cm pra dentro: o móvel encostado começa na face dela, sem sumir embaixo (Sigma 11:08, o sofá parecia solto)
       return cs;
     };
+    // v798 (Planta, 10/12/2026: "espaços vazios entre uma coisa e outra, tudo tem q se encaixar"): cômodo em L (pts) tinha a parede CENTRADA no contorno (metade pra dentro), enquanto o retângulo tem a parede toda por fora; entre os dois sobrava uma fresta de 2 cm e o piso do L ficava 7,5 cm menor. Agora o L também tem a parede só por fora (faixa de 0,15 = traço de 0,30 cortado pelo contorno), e o muro do fundo (d.muros) é desenhado
+    let nClip = 0; const paredePts = k => { const id = 'cad-cp' + (nClip++), cp = ns('clipPath', { id }), pt = ns('path', { d: 'M-5 -5H11V30H-5Z M' + k.pts.map(q => q.join(' ')).join('L') + 'Z', 'clip-rule': 'evenodd' }); cp.append(pt); svg.append(cp); const pg = ns('polygon', { points: k.pts.map(q => q.join(',')).join(' '), class: 'cad-parede', pathLength: 1, 'clip-path': 'url(#' + id + ')' }); pg.style.strokeWidth = '.3'; return pg; };
+    { const cpT = ns('clipPath', { id: 'cad-terr' }); cpT.append(ns('rect', { x: 0, y: 0, width: d.largura, height: d.altura })); svg.append(cpT); camadas[0].setAttribute('clip-path', 'url(#cad-terr)'); }   // v798: parede que passa da divisa (faixa direita termina em 5,90 e o muro da direita tem 0,10) é cortada em 6,00: nada fica fora do terreno
+    (d.muros || []).forEach(m => camadas[0].append(ns('rect', { x: m.x, y: m.y, width: m.w, height: m.h, class: 'cad-paredinha' })));
     d.comodos.forEach(k => {
       const g = ns('g', { class: 'cad-c', 'data-nome': k.nome }); k.g = g;
       const forma = cls => k.pts ? ns('polygon', { points: k.pts.map(q => q.join(',')).join(' '), class: cls, pathLength: 1 }) : ns('rect', { x: k.x, y: k.y, width: k.w, height: k.h, class: cls, pathLength: 1 });   // cômodo em L (pts), como o quintal com o lado direito (May 17:58)
-      g.append(forma('cad-piso'), forma('cad-sel'), k.pts ? forma('cad-parede') : ns('rect', { x: k.x - .075, y: k.y - .075, width: k.w + .15, height: k.h + .15, class: 'cad-parede', pathLength: 1 }));   // a parede fica do lado de fora do cômodo: entre dois cômodos é UMA parede de 0,15, não duas (May 11:29)
+      g.append(forma('cad-piso'), forma('cad-sel'), k.pts ? paredePts(k) : ns('rect', { x: k.x - .075, y: k.y - .075, width: k.w + .15, height: k.h + .15, class: 'cad-parede', pathLength: 1 }));   // a parede fica do lado de fora do cômodo: entre dois cômodos é UMA parede de 0,15, não duas (May 11:29)
       camadas[0].append(g); g.addEventListener('click', () => toca(k));
       const kn = k.nome_xy ? { x: k.nome_xy[0] - (k.nome_w || k.w) / 2, y: k.nome_xy[1] - k.h / 2, w: k.nome_w || k.w, h: k.h } : k;   // cômodo de formato irregular: o dado diz onde cabe o nome (nome_xy e nome_w)
       const t = ns('text', { class: 'cad-nome' }), a = ns('text', { class: 'cad-area' }); a.textContent = num(areaDe(k)) + ' m²'; camadas[0].append(t, a); k.rot = [t, a]; k.rbox = { cx: kn.x + kn.w / 2, cy: kn.y + kn.h / 2, cx0: kn.x + kn.w / 2, cy0: kn.y + kn.h / 2, w: kn.w, h: kn.h };   // nome e área em tamanho fixo de tela: o texto (linhas, número, área) é refeito no ajusta() conforme o zoom (v767)
@@ -6866,7 +6870,7 @@ function abrePlanta(m) {   // planta com cara de AutoCAD (May 15:50); metade de 
       const rot = (cx, cy, val, vert) => { const tx = ns('text', vert ? { x: cx, y: cy, class: 'cad-cota-t cad-cota-c', transform: 'rotate(-90 ' + cx + ' ' + cy + ')' } : { x: cx, y: cy, class: 'cad-cota-t cad-cota-c' }); const s = f2(val); tx.textContent = s; g.append(tx); rotulos.push({ el: tx, val, n: s.length, cx, cy, vert }); };
       const lados = { e: [], d: [] };
       d.comodos.forEach(k => { const v = k.pts ? k.pts.map((q, i) => [q, k.pts[(i + 1) % k.pts.length]]).filter(([a, b]) => a[0] === b[0]).map(([a, b]) => ({ x: a[0], a: Math.min(a[1], b[1]), b: Math.max(a[1], b[1]) })) : [{ x: null, a: k.y, b: k.y + k.h, ex: k.x, dx: k.x + k.w }];
-        v.forEach(e => { if (k.pts) { if (e.x <= .3) lados.e.push({ a: e.a, b: e.b, x: e.x, o: .105 }); else if (e.x >= d.largura - .3) lados.d.push({ a: e.a, b: e.b, x: e.x, o: .105 }); } else { if (e.ex <= .3) lados.e.push({ a: e.a, b: e.b, x: e.ex, o: .18 }); if (e.dx >= d.largura - .3) lados.d.push({ a: e.a, b: e.b, x: e.dx, o: .18 }); } }); });
+        v.forEach(e => { if (k.pts) { if (e.x <= .3) lados.e.push({ a: e.a, b: e.b, x: e.x, o: .18 }); else if (e.x >= d.largura - .3) lados.d.push({ a: e.a, b: e.b, x: e.x, o: .18 }); } else { if (e.ex <= .3) lados.e.push({ a: e.a, b: e.b, x: e.ex, o: .18 }); if (e.dx >= d.largura - .3) lados.d.push({ a: e.a, b: e.b, x: e.dx, o: .18 }); } }); });
       [['e', -.25, -1], ['d', d.largura + .25, 1]].forEach(([l, xl, sg]) => lados[l].forEach(e => { const val = e.b - e.a; if (!(val > 0)) return;
         linha(g, xl, e.a, xl, e.b, 'cad-cota'); [e.a, e.b].forEach(y => { linha(g, e.x + sg * e.o, y, xl + sg * .05, y, 'cad-cota cad-ext'); tique(xl, y); }); rot(xl, (e.a + e.b) / 2, val, true); }));
       linha(g, -.5, 0, -.5, d.altura, 'cad-cota'); [0, d.altura].forEach(y => { linha(g, -.12, y, -.55, y, 'cad-cota cad-ext'); tique(-.5, y); }); rot(-.5, d.altura / 2, d.altura, true);
