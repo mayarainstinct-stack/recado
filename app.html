@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-10.789">
+<meta name="app-versao" content="2026-12-10.790">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <title>Recados</title>
@@ -20,7 +20,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="base.css?v=2026-12-10.789"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-10.790"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -3679,6 +3679,14 @@ function dpSaude(p) {   // começa em 100 e perde por critério medido; a lista 
 }
 const DP_SELO = { dia: ['Medição em dia', 'ok'], velha: ['Desatualizado', 'atencao'], sem: ['Sem medição', 'nada'], falha: ['Falha na coleta', 'ruim'], leitura: ['Sem leitura', 'nada'] };
 const dpSelo = p => { const [t, k] = DP_SELO[p.selo]; return elD('span', 'dp-selo dp-selo-' + k, !p.med && p.uso && p.ts && (p.selo === 'dia' || p.selo === 'velha') ? t.replace('Medição', 'Coleta') : t); };   // sem medição, o selo vem só da coleta contínua e diz isso
+const dpTsMed = p => p.med && !p.medBad ? dpMs(p.med.medido) : 0, dpTsUso = p => p.uso && !p.usoBad ? dpMs(p.uso.atualizado) : 0;
+const dpQ = ms => dpDataHora(ms) + ' (' + txtHoras(dpH(ms)) + ')';
+function dpQuando(p) {   // a hora vem de uma fonte só e o rótulo diz qual: medição (feita pelo computador) ou coleta contínua (gravada de 5 em 5 minutos); nunca uma com o nome da outra
+  const m = dpTsMed(p), u = dpTsUso(p);
+  if (m) return 'Última medição: ' + dpQ(m) + (u > m ? ' · Última coleta contínua: ' + dpQ(u) : '');
+  if (u) return 'Sem medição do computador; última coleta contínua: ' + dpQ(u);
+  return '';
+}
 function dpUltimaCpu(p) {
   const dias = (p.uso && p.uso.dias || []).filter(x => x.cpu_media != null && dpMs(x.dia) && dpMs(x.dia) <= Date.now()).sort((a, b) => dpMs(a.dia) - dpMs(b.dia)), u = dias[dias.length - 1];
   return u ? { v: u.cpu_media, dia: u.dia } : null;
@@ -3716,7 +3724,7 @@ function dpCartaoPc(p) {
   sa.onclick = e => { e.stopPropagation(); if (!s) return; conta.hidden = !conta.hidden; sa.setAttribute('aria-expanded', String(!conta.hidden)); if (!conta.hidden) dpContaSaude(p, conta); };
   c.append(dpMetricasPc(p));
   if (s && s.problemas) { const a = elD('div', 'dp-atencao', 'Atenção: ' + dpVez(s.problemas, 'problema medido', 'problemas medidos')); a.dataset.tom = s.tom === 'ruim' ? 'ruim' : 'atencao'; c.append(a); }
-  c.append(elD('small', 'dp-quando', (p.ts ? 'Última ' + (p.med ? 'medição' : 'coleta contínua') + ': ' + dpDataHora(p.ts) + ' (' + txtHoras(dpH(p.ts)) + ')' : p.semLeitura ? 'Não foi possível ler as medições agora' : 'Nenhuma medição recebida deste PC') + (p.medBad ? '. A medição recebida foi ignorada: ' + p.medBad : '')));
+  c.append(elD('small', 'dp-quando', (p.ts ? dpQuando(p) : p.semLeitura ? 'Não foi possível ler as medições agora' : 'Nenhuma medição recebida deste PC') + (p.medBad ? '. A medição recebida foi ignorada: ' + p.medBad : '')));
   const abre = () => { dpSel = p.id; dpArea = 'diag'; dpDesenha(); };
   c.onclick = abre; c.onkeydown = e => { if (e.key === 'Enter' && e.target === c) abre(); };
   return c;
@@ -3773,7 +3781,7 @@ function dpFichaPc(p) {   // linha do computador: tocar abre o diagnóstico dele
   const d = elD('div', 'dp-ficha dp-ficha-sm'); d.style.setProperty('--pc', p.cor); d.dataset.pc = p.id; d.tabIndex = 0; d.setAttribute('role', 'button');
   d.setAttribute('aria-label', p.id + (p.nome ? ', ' + p.nome : '') + ': ' + DP_SELO[p.selo][0] + '. Toque para ver o diagnóstico deste computador.');
   const nm = elD('span', 'dp-ficha-nm'); nm.append(elD('i', 'dp-pc-dot'), elD('b', '', p.rot || p.id), elD('small', '', p.nome || 'Sem nome cadastrado'));
-  d.append(nm, dpSelo(p), elD('span', 'dp-nota-peq', p.saude ? p.saude.nota + '/100' : '–'), elD('small', 'dp-quando dp-ficha-q', p.ts ? 'Última medição: ' + dpDataHora(p.ts) + ' (' + txtHoras(dpH(p.ts)) + ')' : p.semLeitura ? 'Não foi possível ler as medições agora' : 'Nenhuma medição recebida deste PC'));
+  d.append(nm, dpSelo(p), elD('span', 'dp-nota-peq', p.saude ? p.saude.nota + '/100' : '–'), elD('small', 'dp-quando dp-ficha-q', p.ts ? dpQuando(p) : p.semLeitura ? 'Não foi possível ler as medições agora' : 'Nenhuma medição recebida deste PC'));
   const abre = () => { dpSel = p.id; dpArea = 'diag'; dpDesenha(); };
   d.onclick = abre; d.onkeydown = e => { if (e.key === 'Enter') abre(); };
   return d;
@@ -3938,7 +3946,7 @@ function dpDiag(pcs, dados) {
   w.append(ch);
   const cab = elD('div', 'dp-diag-cab'); cab.style.setProperty('--pc', p.cor); cab.dataset.pc = p.id;
   const nm = elD('div', 'dp-pc-nm'); nm.append(elD('b', '', p.rot || p.id), elD('small', '', p.nome || 'Sem nome cadastrado')); cab.append(elD('i', 'dp-pc-dot'), nm, dpSelo(p));
-  w.append(cab, elD('small', 'dp-quando', p.ts ? 'Última medição: ' + dpDataHora(p.ts) + ' (' + txtHoras(dpH(p.ts)) + '). Cada bloco mostra a data do que traz.' : p.semLeitura ? 'Não foi possível ler as medições agora.' : 'Nenhuma medição recebida deste computador.'));
+  w.append(cab, elD('small', 'dp-quando', p.ts ? dpQuando(p) + '. Cada bloco mostra a data do que traz.' : p.semLeitura ? 'Não foi possível ler as medições agora.' : 'Nenhuma medição recebida deste computador.'));
   if (p.velho && dados.causa) w.append(elD('p', 'dp-aviso', dados.causaTxt + ': mostrando a última cópia guardada neste aparelho (' + dpDataHora(dados.copiaEm) + ').'));
   if (p.semLeitura) w.append(elD('p', 'dp-aviso', p.causaTxt + ': não foi possível ler as medições deste computador agora. Isso não é problema do PC.'));
   if (p.conflito) w.append(elD('p', 'dp-aviso', 'A medição guardada com o nome de ' + p.id + ' (de ' + p.conflito.medido + ') é de outro computador, o "' + p.conflito.maquina + '", e por isso não é mostrada aqui. ' + p.id + ' precisa enviar uma medição própria.'));
@@ -4032,14 +4040,14 @@ const DP_COMP_LINHAS = [['cpu', 'Uso médio da CPU', 'menos é melhor'], ['uso_r
   ['gpu', 'Placa de vídeo', ''], ['ram', 'Memória RAM', 'total'], ['arm', 'Armazenamento', 'total e unidades'], ['proc', 'Processador', ''], ['temp', 'Temperaturas', '']];
 const DP_COMP_ROT = { cpu: 'uso da CPU', uso_ram: 'uso da RAM', livre: 'espaço livre', erros: 'erros', estab: 'estabilidade', disp: 'disponibilidade' };
 const DP_COMP_MOTIVO_GERAL = { proc: 'o modelo ainda não é lido por nenhum computador', temp: 'ainda não é medida (no PC1 a medição já está decidida, mas ainda não foi ligada)' };
-function dpCompMelhores(sel, calc) {   // só vale para valor verde, e só entre bases parecidas (quantidade de dias ou medições)
+function dpCompMelhores(sel, calc, fora) {   // fora = quem tem algo vermelho/amarelo ou alerta: nunca é o melhor   // só vale para valor verde, e só entre bases parecidas (quantidade de dias ou medições)
   const res = {}, semBase = [];
   Object.keys(DP_COMP_ROT).forEach(k => {
     const com = sel.filter(p => calc[p.id][k] && calc[p.id][k].num != null); if (com.length < 2) return;
     const ds = com.map(p => calc[p.id][k]), vs = ds.map(d => d.num), dir = ds[0].melhor, b = dir === 'min' ? Math.min(...vs) : Math.max(...vs), pr = dir === 'min' ? Math.max(...vs) : Math.min(...vs);
     if (b === pr) return;
     if (ds.some(d => d.n != null)) { const ns = ds.map(d => d.n); if (Math.min(...ns) < 3 || Math.min(...ns) < Math.max(...ns) / 2) { semBase.push(DP_COMP_ROT[k]); return; } }
-    res[k] = new Set(com.filter(p => calc[p.id][k].num === b && calc[p.id][k].tom === 'ok').map(p => p.id));
+    res[k] = new Set(com.filter(p => calc[p.id][k].num === b && calc[p.id][k].tom === 'ok' && !(fora && fora.has(p.id))).map(p => p.id));
   });
   return { res, semBase };
 }
@@ -4072,8 +4080,8 @@ function dpCompResumo(sel, calc, mel) {   // 1 linha curta por padrão; os detal
   const lin = (tom, rot, txt) => { const l = elD('p', 'dp-res'); l.dataset.tom = tom; l.append(elD('b', '', rot), document.createTextNode(' ' + txt)); w.append(l); };
   if (rs.length) lin('ruim', 'Precisa de atenção:', rs.map(p => p.id + ' (' + ruim[p.id].join(', ') + ')').join('; ') + '.');
   if (ps.length) lin('atencao', 'De olho:', ps.map(p => p.id + ' (' + pouco[p.id].join(', ') + ')').join('; ') + '.');
-  if (gs.length) lin('melhor', 'Melhor resultado (só quando o valor é verde):', gs.map(p => p.id + ' em ' + dpVez(ganha[p.id].length, 'medida', 'medidas') + ' (' + ganha[p.id].join(', ') + ')').join('; ') + '.');
-  else lin('nada', 'Melhor resultado:', 'nenhum computador tem valor verde que supere os outros nas medidas abaixo.');
+  if (gs.length) lin('melhor', 'Melhor resultado (só valor verde, e só de quem não tem valor amarelo, vermelho nem alerta):', gs.map(p => p.id + ' em ' + dpVez(ganha[p.id].length, 'medida', 'medidas') + ' (' + ganha[p.id].join(', ') + ')').join('; ') + '.');
+  else lin('nada', 'Melhor resultado:', 'nenhum computador se destaca: ' + (mel.fora && mel.fora.size ? 'quem tem valor amarelo, vermelho ou alerta (' + sel.filter(p => mel.fora.has(p.id)).map(p => p.id).join(', ') + ') não conta como melhor, e entre os demais ninguém tem valor verde que supere os outros' : 'nenhum tem valor verde que supere os outros') + ' nas medidas abaixo.');
   return w;
 }
 function dpComparativo(pcs, dados) {
@@ -4094,7 +4102,9 @@ function dpComparativo(pcs, dados) {
     if (pcs.length < 2) { corpo.append(elD('p', 'dp-vazio', 'Só há ' + (pcs.length ? '1 computador cadastrado' : 'nenhum computador cadastrado') + '. A comparação precisa de pelo menos 2.')); return; }
     if (sel.length < 2) { const v = elD('div', 'dp-indisp'); v.append(elD('h3', '', 'Escolha pelo menos 2 computadores'), elD('p', '', sel.length ? 'Falta marcar mais um nome acima para a comparação aparecer.' : 'Toque nos nomes acima para marcar os computadores que você quer comparar.')); corpo.append(v); return; }
     const calc = {}; sel.forEach(p => { calc[p.id] = dpCompCalc(p, dados); });
-    const mel = dpCompMelhores(sel, calc);
+    const fora = new Set(dados.al.alertas.filter(a => a.nivel !== 'normal' && sel.some(p => p.id === a.p.id)).map(a => a.p.id));
+    sel.forEach(p => { if (Object.keys(DP_COMP_ROT).some(k => { const d = calc[p.id][k]; return d && d.num != null && (d.tom === 'ruim' || d.tom === 'atencao'); })) fora.add(p.id); });
+    const mel = dpCompMelhores(sel, calc, fora); mel.fora = fora;
     corpo.append(dpCompResumo(sel, calc, mel));
     const aviso2 = t => corpo.append(elD('p', 'dp-aviso', t));
     sel.forEach(p => {   // avisos de leitura por computador: nunca culpam o PC
@@ -4132,7 +4142,7 @@ function dpComparativo(pcs, dados) {
     obs.append(os);
     juntas.forEach(x => obs.append(elD('p', 'dp-nota', x[0] + ': ' + x[1] + '.')));
     if (mel.semBase.length) obs.append(elD('p', 'dp-nota', 'Sem destaque de melhor em ' + mel.semBase.join(' e ') + ': cada computador tem uma quantidade muito diferente de medições, e comparar assim não seria justo. A quantidade aparece em cada valor.'));
-    obs.append(elD('p', 'dp-nota', 'Toque no número de uma medida colorida para ver a conta. Cada valor traz a data da sua fonte quando ela tem mais de ' + DP_HORAS_EM_DIA + ' horas. Uso de CPU e de RAM menor é melhor. "Melhor" só aparece em valor verde.'));
+    obs.append(elD('p', 'dp-nota', 'Toque no número de uma medida colorida para ver a conta. Cada valor traz a data da sua fonte quando ela tem mais de ' + DP_HORAS_EM_DIA + ' horas. Uso de CPU e de RAM menor é melhor. "Melhor" só aparece em valor verde e nunca em computador com valor amarelo, vermelho ou alerta ativo.'));
     corpo.append(obs);
   };
   topo.append(ch, info, aviso); w.append(topo, corpo); desenha(); return w;
@@ -4884,7 +4894,7 @@ function dpRelCapa(pcs, dados, agora) {   // relatório geral: primeira página
   const lido = dados.causa ? 'dados da cópia guardada no aparelho em ' + dpDataHora(dados.copiaEm) + ' (' + dados.causaTxt + ')' : 'arquivos lidos em ' + dpDataHora(dados.lido || agora);
   sec.append(elD('p', 'rel-nota', 'Computadores incluídos (' + pcs.length + '): ' + pcs.map(p => p.id).join(', ') + '. ' + (dados.cfg.existe ? 'Escolhidos em Configurações.' : 'Ainda não há config.json: entram todos os cadastrados.') + ' Fonte: ' + lido + '.'));
   const fora = (dados.todos || []).filter(t => !pcs.some(p => p.id === t.id)); if (fora.length) sec.append(elD('p', 'rel-nota', 'Fora deste relatório (desligados em Configurações): ' + fora.map(t => t.id).join(', ') + '.'));
-  const linhas = pcs.map(p => { const [selo] = dpRelSituacao(p), n = a => A.alertas.filter(x => x.p.id === p.id && x.nivel === a).length; return [p.id + (p.nome ? ' · ' + p.nome : ''), selo, p.saude ? p.saude.nota + '/100' : { nada: 'sem medição válida' }, p.ts ? dpDataHora(p.ts) + ' (' + txtHoras(dpH(p.ts)) + ')' : { nada: 'nenhuma medição com data válida' }, n('critico'), n('atencao'), A.indisp.filter(i => i.p.id === p.id).length]; });
+  const linhas = pcs.map(p => { const [selo] = dpRelSituacao(p), n = a => A.alertas.filter(x => x.p.id === p.id && x.nivel === a).length; return [p.id + (p.nome ? ' · ' + p.nome : ''), selo, p.saude ? p.saude.nota + '/100' : { nada: 'sem medição válida' }, dpTsMed(p) ? dpQ(dpTsMed(p)) + (dpTsUso(p) > dpTsMed(p) ? ' · coleta contínua: ' + dpQ(dpTsUso(p)) : '') : dpTsUso(p) ? { nada: 'sem medição do computador; só a coleta contínua, de ' + dpQ(dpTsUso(p)) } : { nada: 'nenhuma medição com data válida' }, n('critico'), n('atencao'), A.indisp.filter(i => i.p.id === p.id).length]; });
   const b = dpRelBloco('Resumo dos computadores', 'saúde calculada só com o que foi medido'); b.append(dpRelTab(['Computador', 'Situação', 'Saúde', 'Última medição', 'Críticos', 'Atenção', 'Itens indisponíveis'], linhas, 'rel-tab-sm')); sec.append(b);
   const al = dpRelBloco('Alertas de todos os computadores', 'do mais grave para o mais leve');
   if (A.alertas.length) al.append(dpRelTab(['Nível', 'Computador', 'Problema', 'Quando'], A.alertas.map(a => [DP_NIVEL[a.nivel][0], a.p.id, a.titulo, a.quando]), 'rel-tab-sm')); else al.append(elD('p', A.cont.normal ? 'rel-ok' : 'rel-nada', A.cont.normal ? 'Nenhum alerta ativo: tudo o que foi medido está dentro dos limites.' : 'Indisponível: não há medição com data válida para avaliar.'));
@@ -4932,10 +4942,10 @@ function dpDesenha() {
     const v = elD('div', 'dp-indisp'); v.append(elD('h3', '', 'Não foi possível ler as medições'), elD('p', '', d.aviso || 'Toque em Atualizar para tentar de novo.'));
     r.main.replaceChildren(dpArea === 'conx' ? dpConexao([]) : v); r.main.dataset.area = dpArea; return;
   }
-  const pcs = d.pcs, emDia = pcs.filter(p => p.selo === 'dia').length, prob = pcs.filter(p => p.saude && p.saude.problemas).length, ult = Math.max(0, ...pcs.map(p => p.ts));
-  const cn = d.al.cont, cont = dpArea === 'alert' ? [['Críticos', cn.critico, cn.critico ? 'ruim' : 'ok'], ['Atenção', cn.atencao, cn.atencao ? 'nada' : 'ok'], ['Normais', cn.normal, 'ok']] : [['Cadastrados', d.cadastrados, ''], ['Medição em dia', emDia, emDia ? 'ok' : 'nada'], ['Com problemas', prob, prob ? 'ruim' : 'ok']];
+  const pcs = d.pcs, emDia = pcs.filter(p => p.selo === 'dia').length, prob = new Set(d.al.alertas.filter(a => a.nivel !== 'normal').map(a => a.p.id)).size, ult = Math.max(0, ...pcs.map(dpTsMed)), ultU = Math.max(0, ...pcs.map(dpTsUso));
+  const cn = d.al.cont, cont = dpArea === 'alert' ? [['Críticos', cn.critico, cn.critico ? 'ruim' : 'ok'], ['Atenção', cn.atencao, cn.atencao ? 'nada' : 'ok'], ['Normais', cn.normal, 'ok']] : [['Cadastrados', d.cadastrados, ''], ['Medição em dia', emDia, emDia ? 'ok' : 'nada'], ['Com alertas', prob, prob ? 'ruim' : 'ok']];
   r.cont.replaceChildren(...cont.map(([t, n, k]) => { const x = elD('div', 'dp-cont'); x.dataset.tom = k; x.append(elD('b', '', String(n)), elD('span', '', t)); return x; }));
-  r.cont.dataset.area = dpArea; r.sub.textContent = ult ? 'Última medição: ' + dpDataHora(ult) + ' (' + txtHoras(dpH(ult)) + ')' : 'Nenhuma medição recebida ainda';
+  r.cont.dataset.area = dpArea; r.sub.textContent = ult ? 'Última medição: ' + dpQ(ult) + (ultU > ult ? ' · Última coleta contínua: ' + dpQ(ultU) : '') : ultU ? 'Nenhuma medição recebida; última coleta contínua: ' + dpQ(ultU) : 'Nenhuma medição recebida ainda';
   const ed = document.activeElement; if (dpArea === 'conf' && r.main.dataset.area === 'conf' && ed && r.main.contains(ed) && /^(INPUT|SELECT)$/.test(ed.tagName)) return;   // não refaz o formulário debaixo de quem está digitando
   r.main.replaceChildren(a[2] ? dpIndisp(a, d) : dpArea === 'alert' ? dpAreaAlertas(pcs, d) : dpArea === 'conf' ? dpAreaConf(pcs, d) : dpArea === 'diag' ? dpDiag(pcs, d) : dpArea === 'comp' ? dpComparativo(pcs, d) : dpArea === 'hist' ? dpHistorico(pcs, d) : dpArea === 'ferr' ? dpFerramentas(pcs, d) : dpArea === 'pcs' ? dpPcs(pcs, d) : dpArea === 'conx' ? dpConexao(pcs) : dpVisao(pcs, d)); r.main.scrollTop = 0; r.main.dataset.area = dpArea;
 }
