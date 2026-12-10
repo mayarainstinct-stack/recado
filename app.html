@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-09.784">
+<meta name="app-versao" content="2026-12-09.785">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <title>Recados</title>
@@ -20,7 +20,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="base.css?v=2026-12-09.784"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-09.785"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -3565,7 +3565,7 @@ const listaNx = (itens, vazio) => { const cd = elD('section', 'nx-cartao'); if (
 // ===== Diagnóstico Pro (#470 fase 2, 09/12/2026): Visão geral + Computadores + Conexão com o dado real; as outras áreas dizem que ainda não foram construídas.
 // Só leitura: casa/diagnostico-pcs.json (papel e estado), casa/maquinas.json (apelido), casa/diagnostico/{medido,historico}/<PC>.json e coleta/<PC>/uso.json. Nada é inventado: sem dado = "Indisponível" com o motivo.
 const DP_COR = { PC0: '#06B6D4', PC1: '#EF4444', PC2: '#22C55E', PC3: '#3B82F6', PC4: '#8B5CF6', PC5: '#F97316' };   // cor fixa de cada PC em todas as telas (May 25/11/2026: PC0 ciano); PC novo sem cor combinada fica neutro
-const DP_AREAS = [['visao', 'Visão geral'], ['pcs', 'Computadores'], ['diag', 'Diagnóstico'], ['comp', 'Comparativo'], ['hist', 'Histórico', 'Gráficos de 24 horas, 7 e 30 dias, com data e valor em cada ponto'], ['ferr', 'Ferramentas', 'Diagnóstico completo, conectividade, processos, serviços e eventos, pedidos ao computador'], ['conx', 'Conexão'], ['conf', 'Configurações', 'Nome, cor e limites de alerta de cada computador']];
+const DP_AREAS = [['visao', 'Visão geral'], ['pcs', 'Computadores'], ['diag', 'Diagnóstico'], ['comp', 'Comparativo'], ['hist', 'Histórico'], ['ferr', 'Ferramentas', 'Diagnóstico completo, conectividade, processos, serviços e eventos, pedidos ao computador'], ['conx', 'Conexão'], ['conf', 'Configurações', 'Nome, cor e limites de alerta de cada computador']];
 const DP_HORAS_EM_DIA = 6, DP_HORAS_VELHA = 72, DP_BASE = 'casa/diagnostico/', DP_COPIA = 'dp-copia-v1';
 let dpToqueAt = 0, dpArea = 'visao', dpSel = null, dpDados = null, dpCarga = null, dpRaiz = null;
 const dpMs = s => { const m = String(s || '').match(/^(\d\d)\/(\d\d)\/(\d{4})(?:\s+(\d\d):(\d\d))?/); return m ? new Date(+m[3], m[2] - 1, +m[1], +(m[4] || 0), +(m[5] || 0)).getTime() : 0; };
@@ -4053,8 +4053,9 @@ function dpCompResumo(sel, calc, mel) {   // 1 linha curta por padrão; os detal
   });
   const ids = o => sel.filter(p => o[p.id]), rs = ids(ruim), ps = ids(pouco).filter(p => !ruim[p.id]), gs = ids(ganha).sort((a, b) => ganha[b.id].length - ganha[a.id].length);
   const cab = elD('summary', 'dp-res-cab'), frag = (tom, rot, txt) => { const s = elD('span', 'dp-res-f'); s.dataset.tom = tom; s.append(elD('b', '', rot), document.createTextNode(' ' + txt)); cab.append(s); };
-  if (rs.length) frag('ruim', 'Precisa de atenção:', rs.map(p => p.id).join(', ') + '.'); else if (ps.length) frag('atencao', 'De olho:', ps.map(p => p.id).join(', ') + '.'); else frag('ok', 'Tudo certo', 'nas medidas abaixo.');
-  if (gs.length) frag('melhor', 'Melhor:', gs.map(p => p.id).join(', ') + '.');
+  const nome = l => l.length === sel.length && sel.length > 2 ? 'todos os ' + sel.length + ' computadores.' : l.map(p => p.id).join(', ') + '.';
+  if (rs.length) frag('ruim', 'Precisa de atenção:', nome(rs)); else if (ps.length) frag('atencao', 'De olho:', nome(ps)); else frag('ok', 'Tudo certo', 'nas medidas abaixo.');
+  if (gs.length && gs.length < sel.length) frag('melhor', 'Melhor:', nome(gs));   // se todos ganham em alguma medida, o destaque não diferencia ninguém
   cab.append(elD('span', 'dp-res-mais', 'Ver detalhes')); w.append(cab);
   const lin = (tom, rot, txt) => { const l = elD('p', 'dp-res'); l.dataset.tom = tom; l.append(elD('b', '', rot), document.createTextNode(' ' + txt)); w.append(l); };
   if (rs.length) lin('ruim', 'Precisa de atenção:', rs.map(p => p.id + ' (' + ruim[p.id].join(', ') + ')').join('; ') + '.');
@@ -4124,10 +4125,212 @@ function dpComparativo(pcs, dados) {
   };
   topo.append(ch, info, aviso); w.append(topo, corpo); desenha(); return w;
 }
+// ===== Histórico (#470 fase 5, 09/12/2026): gráficos de evolução por computador, só com dado real. 24 h vem da coleta de 5 minutos; 7 dias, 30 dias e personalizado vêm do resumo por dia.
+// Período sem dado vira lacuna (faixa sombreada e linha quebrada), nunca zero inventado nem linha ligando por cima do buraco. Gráfico em SVG próprio, sem biblioteca.
+const DP_CSV = 'dp-csv-v1';
+let dpHPer = '7d', dpHPc = 'todos', dpHDe = '', dpHAte = '', dpCsv = null, dpCsvCarga = null;
+const dpDiaMs = ms => { const x = new Date(ms); x.setHours(0, 0, 0, 0); return x.getTime(); };
+const dpIsoDia = ms => { const x = new Date(ms); return x.getFullYear() + '-' + pad(x.getMonth() + 1) + '-' + pad(x.getDate()); };
+const dpDeIso = s => { const m = String(s || '').match(/^(\d{4})-(\d\d)-(\d\d)$/); return m ? new Date(+m[1], m[2] - 1, +m[3]).getTime() : 0; };
+const dpCsvNome = ms => { const x = new Date(ms); return pad(x.getDate()) + '-' + pad(x.getMonth() + 1) + '-' + x.getFullYear() + '.csv'; };
+function dpCsvCopia() { try { return JSON.parse(store.get(DP_CSV) || '{}') || {}; } catch (e) { return {}; } }
+function dpCsvLinhas(txt, nomeArq) {   // hora;cpu;ram_livre_gb;c_livre_gb;... (a data vem do nome do arquivo)
+  const m = nomeArq.match(/(\d\d)-(\d\d)-(\d{4})\.csv$/); if (!m) return [];
+  const out = [];
+  String(txt || '').split(/\r?\n/).slice(1).forEach(l => {
+    const c = l.split(';'), h = (c[0] || '').match(/^(\d\d):(\d\d)$/); if (!h) return;
+    const n = v => v === '' || v == null || isNaN(Number(String(v).replace(',', '.'))) ? null : Number(String(v).replace(',', '.'));
+    out.push({ x: new Date(+m[3], m[2] - 1, +m[1], +h[1], +h[2]).getTime(), cpu: n(c[1]), ramL: n(c[2]), cL: n(c[3]) });
+  });
+  return out;
+}
+const dpCsvArqs = pcs => { const hoje = dpDiaMs(Date.now()), ar = []; pcs.forEach(p => { if (p.conflito || !(p.uso || p.tUso || p.ruimUso)) return; [hoje - 864e5, hoje].forEach(d => ar.push({ pc: p.id, arq: DP_BASE + 'coleta/' + p.id + '/' + dpCsvNome(d) })); }); return ar; };
+function dpCsvDeCopia(pcs) {   // abre na hora com o que este aparelho guardou
+  const cp = dpCsvCopia(), itens = {}; let tem = false;
+  dpCsvArqs(pcs).forEach(a => { if (cp[a.arq]) { itens[a.arq] = { t: cp[a.arq].t, velho: cp[a.arq].q }; tem = true; } });
+  return tem ? { itens, carregando: true } : null;
+}
+async function dpCsvBusca(pcs) {
+  const cp = dpCsvCopia(), itens = {}, novo = {};
+  await Promise.all(dpCsvArqs(pcs).map(async a => {
+    try { const t = await (await apiOk(apiDe(a.arq), RAW)).text(); itens[a.arq] = { t }; novo[a.arq] = { t, q: Date.now() }; }
+    catch (e) { if (e.status === 404) { itens[a.arq] = { vazio: true }; return; } const c = dpCausa(e); itens[a.arq] = cp[a.arq] ? { t: cp[a.arq].t, velho: cp[a.arq].q, causa: c } : { falha: c }; }
+  }));
+  const todos = Object.assign({}, cp, novo), chaves = Object.keys(todos).sort((a, b) => todos[b].q - todos[a].q).slice(0, 12), fim = {}; chaves.forEach(k => { fim[k] = todos[k]; });
+  try { store.set(DP_CSV, JSON.stringify(fim)); } catch (e) {}
+  return { itens, carregando: false };
+}
+function dpHJanela() {   // { modo: 'hora'|'dia', ini, fim, dias[], rot, erro }
+  const agora = Date.now(), hoje = dpDiaMs(agora);
+  if (dpHPer === '24h') return { modo: 'hora', ini: agora - 864e5, fim: agora, rot: 'Últimas 24 horas (até ' + dpDataHora(agora) + ')' };
+  let de, ate;
+  if (dpHPer === 'per') {
+    de = dpDeIso(dpHDe); ate = dpDeIso(dpHAte);
+    if (!de || !ate) return { modo: 'dia', erro: 'Escolha a data inicial e a final para ver o período.' };
+    if (de > ate) return { modo: 'dia', erro: 'A data inicial precisa ser igual ou anterior à final.' };
+    if (ate > hoje) return { modo: 'dia', erro: 'A data final não pode ser depois de hoje.' };
+    if ((ate - de) / 864e5 > 89) return { modo: 'dia', erro: 'Escolha no máximo 90 dias de cada vez.' };
+  } else { ate = hoje; de = hoje - ((dpHPer === '30d' ? 30 : 7) - 1) * 864e5; }
+  const dias = []; for (let t = de; t <= ate; t += 864e5) dias.push(t);
+  return { modo: 'dia', ini: de, fim: ate, dias, rot: dpDia(de) + ' a ' + dpDia(ate) + ' (' + dpVez(dias.length, 'dia', 'dias') + ')' };
+}
+const DP_H_GRAF = [
+  { k: 'cpu', t: 'Uso da CPU', u: '%', max: 100, leg: 'quanto do processador estava em uso' },
+  { k: 'ram', t: 'Uso da memória RAM', u: '%', max: 100, leg: 'quanto da memória estava em uso' },
+  { k: 'livre', t: 'Espaço livre no C:', u: ' GB', leg: 'quanto sobrou no disco C:' },
+  { k: 'hw', t: 'Falhas de hardware', u: '', int: true, leg: 'erros de peça registrados pelo Windows, somados nos 30 dias até cada medição' },
+  { k: 'marra', t: 'Desligamentos inesperados', u: '', int: true, leg: 'vezes que desligou de repente, somadas nos 30 dias até cada medição' },
+  { k: 'temp', t: 'Temperatura', u: '', leg: 'calor das peças' },
+  { k: 'trav', t: 'Travamentos', u: '', int: true, leg: 'quantas vezes o computador travou' }];
+function dpHMotivo(p, fontes) {   // por que a fonte não foi lida: nunca culpa o PC
+  if (p.conflito && fontes.some(f => f === 'his' || f === 'med')) return 'a medição guardada é de outro computador';
+  const t = fontes.includes('uso') && p.tUso ? [p.tUso, 'a coleta contínua'] : fontes.includes('his') && p.tHis ? [p.tHis, 'o histórico de medições'] : fontes.includes('med') && p.tMed ? [p.tMed, 'a medição'] : null;
+  if (t) return dpMin1(t[0]) + ' (não foi possível ler ' + t[1] + ' agora; isso não é problema do PC)';
+  if ((fontes.includes('uso') && p.ruimUso) || (fontes.includes('his') && p.ruimHis) || (fontes.includes('med') && p.ruimMed)) return 'arquivo ilegível agora; volta ao normal quando o computador enviar de novo';
+  return '';
+}
+function dpHSerie(p, g, jan) {   // { pts: [{ x, y, rot, src }], nada, ultima }
+  const k = g.k;
+  if (k === 'temp') return { pts: [], nada: dpTemp[p.id] || dpTemp._ };
+  if (k === 'trav') return { pts: [], nada: 'os computadores ainda não enviam travamentos' };
+  const fontes = k === 'cpu' ? ['uso'] : k === 'hw' || k === 'marra' ? ['his', 'med'] : ['uso', 'his', 'med'], mot = dpHMotivo(p, fontes);
+  if (mot) return { pts: [], nada: mot };
+  const hist = p.conflito ? [] : ((p.hist && p.hist.dias) || []).slice(), m = p.conflito ? null : p.med;
+  if (m && !hist.some(x => x.dia === m.medido.slice(0, 10))) hist.push({ dia: m.medido.slice(0, 10), medido: m.medido, ram_gb: m.ram_gb, ram_livre_gb: m.ram_livre_gb, disco_c_livre_gb: m.disco_c_livre_gb, desligou_na_marra_30d: m.desligou_na_marra_30d, erro_hardware_30d: m.erro_hardware_30d });
+  const usoD = (p.uso && p.uso.dias) || [], total = (m && m.ram_gb) || (hist.find(x => x.ram_gb) || {}).ram_gb || null, pts = [];
+  if (jan.modo === 'hora') {
+    if (k === 'hw' || k === 'marra') return { pts: [], nada: 'estas contagens vêm do resumo por dia; escolha 7 dias ou 30 dias para ver' };
+    if (!(p.uso || p.tUso || p.ruimUso) || p.conflito) return { pts: [], nada: p.conflito ? 'a medição guardada é de outro computador' : 'este computador não tem coleta contínua de 5 em 5 minutos ligada' };
+    const falhas = [], vel = [];
+    dpCsvArqs([p]).forEach(a => { const it = dpCsv && dpCsv.itens[a.arq]; if (!it) return; if (it.falha) falhas.push(it.falha); if (it.velho) vel.push(it); if (it.t) dpCsvLinhas(it.t, a.arq).forEach(l => pts.push(l)); });
+    if (!pts.length && falhas.length) return { pts: [], nada: dpMin1((DP_CAUSA_TXT[falhas[0]] || DP_CAUSA_TXT.rede)[0]) + ' (não foi possível ler a coleta de 5 minutos agora; isso não é problema do PC)', falhaCsv: true };
+    if (!pts.length && dpCsv && dpCsv.carregando) return { pts: [], nada: 'lendo a coleta de 5 minutos...' };
+    const out = [];
+    pts.sort((a, b) => a.x - b.x).forEach(l => {
+      if (l.x < jan.ini || l.x > jan.fim) return;
+      let y = null; if (k === 'cpu') y = l.cpu; else if (k === 'livre') y = l.cL; else if (k === 'ram') { if (l.ramL != null && total) y = (1 - l.ramL / total) * 100; }
+      if (y != null) out.push({ x: l.x, y, rot: dpDataHora(l.x), src: 'coleta de 5 minutos' });
+    });
+    if (k === 'ram' && !total && pts.length) return { pts: [], nada: 'a medição não trouxe o total de memória, e sem ele não dá para calcular o uso' };
+    return { pts: out, ultima: pts.length ? Math.max(...pts.map(q => q.x)) : null, velho: vel.length ? Math.min(...vel.map(v => v.velho)) : 0 };
+  }
+  const ultimaAntes = []; let fonteTxt = '';
+  const quando = d => dpMs(d);
+  const mapa = {}; jan.dias.forEach(t => { mapa[dpDia(t)] = t; });
+  const add = (dia, y, src) => { if (y == null || isNaN(y)) return; const t = mapa[dia]; if (t == null) { const q = quando(dia); if (q && q < jan.ini) ultimaAntes.push(q); return; } const i = pts.findIndex(z => z.x === t); const novo = { x: t, y, rot: dia, src }; if (i >= 0) pts[i] = novo; else pts.push(novo); };
+  if (k === 'cpu') usoD.forEach(x => add(x.dia, x.cpu_media, 'média do dia'));
+  else if (k === 'ram' || k === 'livre') {   // 2 fontes para o mesmo gráfico: usa uma só por computador (a de mais pontos), e diz qual
+    const coleta = [], medicao = [], f = k === 'ram';
+    const guarda = pts.splice(0, pts.length);   // vazio; add() grava em pts
+    const dasFontes = (lista, fn) => { const bak = pts.splice(0, pts.length); lista(); const r = pts.splice(0, pts.length); pts.push(...bak); return r; };
+    const porMedicao = dasFontes(() => hist.forEach(x => { if (f) { if (x.ram_gb && x.ram_livre_gb != null) add(x.dia, (1 - x.ram_livre_gb / x.ram_gb) * 100, 'medição' + (x.medido && x.medido.length > 10 ? ' das ' + x.medido.slice(11) : '')); } else add(x.dia, x.disco_c_livre_gb, 'medição' + (x.medido && x.medido.length > 10 ? ' das ' + x.medido.slice(11) : '')); }));
+    const porColeta = dasFontes(() => usoD.forEach(x => { if (f) { if (total && x.ram_livre_min_gb != null) add(x.dia, (1 - x.ram_livre_min_gb / total) * 100, 'pico de uso do dia'); } else add(x.dia, x.c_livre_gb, 'coleta do dia'); }));
+    const usa = porColeta.length >= porMedicao.length ? porColeta : porMedicao; pts.push(...usa);
+    fonteTxt = usa === porColeta && usa.length ? (f ? 'pico de uso do dia (coleta contínua)' : 'valor do dia (coleta contínua)') : usa.length ? 'medição do momento' : '';
+  }
+  else hist.forEach(x => add(x.dia, x[k === 'hw' ? 'erro_hardware_30d' : 'desligou_na_marra_30d'], 'contagem dos 30 dias até a medição'));
+  const tem = k === 'cpu' ? !!p.uso : k === 'hw' || k === 'marra' ? hist.length > 0 : (hist.length > 0 || !!p.uso);
+  if (!tem && !pts.length) return { pts: [], nada: k === 'cpu' ? 'este computador não tem coleta contínua ligada' : 'este computador ainda não enviou medição' };
+  return { pts: pts.sort((a, b) => a.x - b.x), ultima: ultimaAntes.length ? Math.max(...ultimaAntes) : null, fonte: fonteTxt };
+}
+function dpHBonito(v) { if (v <= 0) return 10; const e = Math.pow(10, Math.floor(Math.log10(v))), f = v / e; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * e; }
+function dpGrafico(g, series, jan, larg) {   // desenha o SVG; devolve { el, pontos }
+  const NS = 'http://www.w3.org/2000/svg', mk = (t, at, tx) => { const e = document.createElementNS(NS, t); Object.entries(at || {}).forEach(([a, v]) => e.setAttribute(a, v)); if (tx != null) e.textContent = tx; return e; };
+  const W = Math.max(240, Math.round(larg)), H = innerHeight < 640 ? 112 : 176, L = 42, R = 10, T = 10, B = 26, iw = W - L - R, ih = H - T - B;
+  const pad12 = jan.modo === 'dia' ? 432e5 : 0, x0 = jan.ini - pad12, x1 = jan.fim + pad12, xs = x => L + (x1 > x0 ? (x - x0) / (x1 - x0) : .5) * iw;
+  const todos = series.flatMap(s => s.pts), vmax = Math.max(0, ...todos.map(q => q.y));
+  const ymax = g.max || (g.int ? (n => n + (n % 2))(Math.max(2, Math.ceil(vmax))) : dpHBonito(vmax || 100)), ys = y => T + ih - Math.max(0, Math.min(ymax, y)) / ymax * ih;
+  const sv = mk('svg', { width: W, height: H, viewBox: '0 0 ' + W + ' ' + H, class: 'dp-graf-sv', role: 'img', 'aria-label': g.t + ': ' + (todos.length ? todos.length + ' pontos medidos' : 'sem dados neste período') });
+  const fmtY = v => (g.int ? String(Math.round(v)) : dpN(v, ymax < 10 ? 1 : 0));
+  [0, .5, 1].forEach(f => { const v = ymax * f; if (g.int && f === .5 && ymax % 2) return; const y = ys(v); sv.append(mk('line', { x1: L, x2: W - R, y1: y, y2: y, class: 'dp-g-grade' }), mk('text', { x: L - 6, y: y + 4, 'text-anchor': 'end', class: 'dp-g-tx' }, fmtY(v) + (g.u.trim() === '%' ? '%' : ''))); });
+  // lacunas: o que nenhum computador cobre (cada dia cobre ±12 h, cada medição de 5 minutos cobre ±7,5 min)
+  const meia = jan.modo === 'dia' ? 432e5 : 45e4, cob = todos.map(q => [q.x - meia, q.x + meia]).sort((a, b) => a[0] - b[0]), lac = []; let cur = x0;
+  cob.forEach(c => { if (c[0] > cur + (jan.modo === 'dia' ? 1 : 6e5)) lac.push([cur, c[0]]); cur = Math.max(cur, c[1]); }); if (x1 > cur + (jan.modo === 'dia' ? 1 : 6e5)) lac.push([cur, x1]);
+  lac.forEach(([a, b]) => { const xa = xs(Math.max(a, x0)), xb = xs(Math.min(b, x1)); if (xb - xa < 2) return; sv.append(mk('rect', { x: xa, y: T, width: xb - xa, height: ih, class: 'dp-g-lac' })); if (xb - xa > 74) sv.append(mk('text', { x: (xa + xb) / 2, y: T + ih / 2 + 4, 'text-anchor': 'middle', class: 'dp-g-tx dp-g-lt' }, 'sem dados')); });
+  // eixo x
+  const nt = W < 330 ? 3 : 4, ticks = [];
+  if (jan.modo === 'dia') { const n = jan.dias.length; for (let i = 0; i < Math.min(nt + 1, n); i++) { const t = jan.dias[Math.round(i * (n - 1) / Math.max(1, Math.min(nt + 1, n) - 1))]; ticks.push([t, pad(new Date(t).getDate()) + '/' + pad(new Date(t).getMonth() + 1)]); } }
+  else for (let i = 0; i <= nt; i++) { const t = jan.ini + i * (jan.fim - jan.ini) / nt, d = new Date(t); ticks.push([t, pad(d.getDate()) + '/' + pad(d.getMonth() + 1) + ' ' + pad(d.getHours()) + 'h']); }
+  const vistos = new Set(); ticks.forEach(([t, r], i) => { if (vistos.has(r)) return; vistos.add(r); const x = xs(t); sv.append(mk('line', { x1: x, x2: x, y1: T + ih, y2: T + ih + 4, class: 'dp-g-grade' }), mk('text', { x: Math.min(W - 18, Math.max(18, x)), y: H - 6, 'text-anchor': 'middle', class: 'dp-g-tx' }, r)); });
+  // linhas: quebram onde falta dado
+  const lim = jan.modo === 'dia' ? 864e5 + 1 : 9e5, flat = [];
+  series.forEach(s => {
+    let seg = [], segs = [s.pts.length ? seg : []]; s.pts.forEach((q, i) => { if (i && q.x - s.pts[i - 1].x > lim) { seg = []; segs.push(seg); } seg.push(q); });
+    segs.forEach(sg => { if (sg.length > 1) sv.append(mk('path', { d: 'M' + sg.map(q => xs(q.x).toFixed(1) + ' ' + ys(q.y).toFixed(1)).join('L'), class: 'dp-g-lin', stroke: s.p.cor, fill: 'none' })); });
+    const mostra = s.pts.length <= 45; s.pts.forEach((q, i) => { const iso = segs.some(sg => sg.length === 1 && sg[0] === q); if (mostra || iso) sv.append(mk('circle', { cx: xs(q.x).toFixed(1), cy: ys(q.y).toFixed(1), r: 3, fill: s.p.cor, class: 'dp-g-pt' })); flat.push({ p: s.p, q, cx: xs(q.x), cy: ys(q.y) }); });
+  });
+  const marca = mk('circle', { r: 6, class: 'dp-g-marca', cx: -20, cy: -20 }); sv.append(marca);
+  return { el: sv, flat, marca, W, H };
+}
+function dpHCartao(g, series, nadas, jan) {
+  const c = elD('section', 'dp-bloco dp-graf'), h = elD('div', 'dp-bloco-h'); h.append(elD('h3', '', g.t), elD('small', '', g.leg)); c.append(h);
+  const com = series.filter(s => s.pts.length);
+  if (g.k === 'temp' || g.k === 'trav') { const v = elD('div', 'dp-met nada'); v.append(elD('b', '', 'Indisponível'), elD('small', '', (g.k === 'temp' ? 'a temperatura ainda não é medida pelos computadores' + (series.some(s => s.p.id === 'PC1') ? ' (no PC1 a medição já está decidida, mas ainda não foi ligada)' : '') : 'os computadores ainda não enviam travamentos') + '. Quando existir medida real, o gráfico aparece aqui.')); c.append(v); return c; }
+  const cx = elD('div', 'dp-graf-cx'), tip = elD('p', 'dp-tip'), dica = 'Toque em um ponto para ver a data e o valor.'; tip.textContent = dica; tip.setAttribute('role', 'status'); c.append(tip);
+  let ult = null;
+  const desenha = () => {
+    const r = dpGrafico(g, series, jan, cx.clientWidth || 300); if (ult) ult.remove(); ult = r.el; cx.prepend(r.el);
+    const solta = () => { tip.textContent = dica; tip.classList.remove('on'); r.marca.setAttribute('cx', -20); };
+    const acha = (e, fixa) => { const b = r.el.getBoundingClientRect(), mx = e.clientX - b.left, my = e.clientY - b.top; let melhor = null, d = 1e9; r.flat.forEach(f => { const dd = Math.abs(f.cx - mx) + Math.abs(f.cy - my) * .35; if (dd < d) { d = dd; melhor = f; } }); if (!melhor || d > (e.pointerType === 'mouse' ? 28 : 40)) { if (!fixa) solta(); return; }
+      r.marca.setAttribute('cx', melhor.cx); r.marca.setAttribute('cy', melhor.cy); r.marca.setAttribute('stroke', melhor.p.cor);
+      tip.textContent = melhor.p.id + ' · ' + melhor.q.rot + ' · ' + (g.int ? String(Math.round(melhor.q.y)) : melhor.q.y.toFixed(1).replace('.', ',')) + (g.u || '') + ' (' + melhor.q.src + ')'; tip.classList.add('on'); };
+    r.el.addEventListener('pointermove', e => { if (e.pointerType === 'mouse') acha(e, false); });
+    r.el.addEventListener('pointerdown', e => acha(e, true));
+    r.el.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') solta(); });
+  };
+  cx.dataset.g = g.k; c.append(cx);
+  let ult0 = 0; const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => { const w = cx.clientWidth; if (w && Math.abs(w - ult0) > 1) { ult0 = w; desenha(); } }) : null; if (ro) ro.observe(cx); else desenha();
+  if (com.length) { const lg = elD('div', 'dp-leg'); com.forEach(s => lg.append(dpTag(s.p))); c.append(lg); }
+  const fts = com.filter(s => s.fonte); if (fts.length) c.append(elD('p', 'dp-nota', 'O que cada linha mostra: ' + fts.map(s => s.p.id + ' ' + s.fonte).join('; ') + '.'));
+  const sem = series.filter(s => !s.pts.length);
+  if (sem.length) { const n = elD('div', 'dp-sem'); sem.forEach(s => { const l = elD('p', 'dp-nota'); l.append(dpTag(s.p), document.createTextNode(' Indisponível: ' + (s.nada || ('não chegou nenhuma medição neste período' + (s.ultima ? ' (a última é de ' + dpDia(s.ultima) + ')' : ''))) + '.')); n.append(l); }); c.append(n); }
+  const faltam = com.filter(s => jan.modo === 'dia' && s.pts.length < jan.dias.length && jan.dias.length > 1);
+  if (faltam.length) c.append(elD('p', 'dp-nota', 'Dias sem medição ficam como lacuna: ' + faltam.map(s => s.p.id + ' tem ' + s.pts.length + ' de ' + dpVez(jan.dias.length, 'dia', 'dias')).join('; ') + '.'));
+  return c;
+}
+function dpHistorico(pcs, dados) {
+  const w = elD('div', 'dp-hist'), topo = elD('div', 'dp-hist-topo'), cor = elD('div', 'dp-hist-corpo');
+  const per = elD('div', 'dp-seg'), cps = elD('div', 'dp-chips'), info = elD('p', 'dp-nota dp-comp-info'), pers = elD('div', 'dp-hist-per'), msg = elD('p', 'dp-aviso'); msg.hidden = true;
+  per.setAttribute('role', 'group'); per.setAttribute('aria-label', 'Período'); cps.setAttribute('role', 'group'); cps.setAttribute('aria-label', 'Escolher o computador');
+  if (!dpHDe) { const h = dpDiaMs(Date.now()); dpHDe = dpIsoDia(h - 6 * 864e5); dpHAte = dpIsoDia(h); }
+  const hojeIso = dpIsoDia(Date.now());
+  const desenha = () => {
+    per.replaceChildren(...[['24h', '24 horas', '24 h'], ['7d', '7 dias', '7 dias'], ['30d', '30 dias', '30 dias'], ['per', 'Personalizado', 'Outro']].map(([k, t, curto]) => { const b = elD('button', 'dp-segb' + (dpHPer === k ? ' on' : '')); b.append(elD('span', 'dp-sl', t), elD('span', 'dp-sc', curto)); b.setAttribute('aria-label', k === 'per' ? 'Período personalizado' : t); b.type = 'button'; b.setAttribute('aria-pressed', String(dpHPer === k)); b.onclick = () => { dpHPer = k; desenha(); }; return b; }));
+    cps.replaceChildren(...[['todos', 'Todos']].concat(pcs.map(x => [x.id, x.id])).map(([id, t]) => { const x = pcs.find(q => q.id === id), on = dpHPc === id, b = elD('button', 'dp-chip' + (on ? ' on' : '') + (x && !(x.med || x.uso) ? ' sem' : ''), t); b.type = 'button'; if (x) { b.style.setProperty('--pc', x.cor); b.dataset.pc = id; b.title = x.nome || id; } else b.style.setProperty('--pc', '#8B5CF6'); b.setAttribute('aria-pressed', String(on)); b.onclick = () => { dpHPc = id; desenha(); }; return b; }));
+    pers.replaceChildren(); pers.hidden = dpHPer !== 'per';
+    if (dpHPer === 'per') {
+      const campo = (rot, v, fn) => { const l = elD('label', 'dp-data'); const i = document.createElement('input'); i.type = 'date'; i.value = v; i.max = hojeIso; i.onchange = () => { fn(i.value); desenha(); }; l.append(elD('span', '', rot), i); return l; };
+      pers.append(campo('De', dpHDe, v => { dpHDe = v; }), campo('Até', dpHAte, v => { dpHAte = v; }));
+    }
+    const jan = dpHJanela(), sel = dpHPc === 'todos' ? pcs : pcs.filter(x => x.id === dpHPc);
+    info.textContent = jan.erro ? '' : jan.rot + (jan.modo === 'hora' ? '. Cada ponto é uma coleta de 5 em 5 minutos.' : '. Cada ponto é um dia do resumo diário.');
+    cor.replaceChildren();
+    if (jan.erro) { const v = elD('div', 'dp-indisp'); v.append(elD('h3', '', 'Período inválido'), elD('p', '', jan.erro)); cor.append(v); return; }
+    if (jan.modo === 'hora' && !dpCsv && !dpCsvCarga) {
+      dpCsv = dpCsvDeCopia(sel) || { itens: {}, carregando: true };
+      dpCsvCarga = dpCsvBusca(pcs).then(r => { dpCsv = r; }).catch(() => { dpCsv = { itens: {}, carregando: false, erro: true }; }).finally(() => { dpCsvCarga = null; if (dpArea === 'hist' && w.isConnected) desenha(); });
+    }
+    if (jan.modo === 'hora' && dpCsv && dpCsv.carregando) info.textContent += ' Atualizando a coleta de 5 minutos...';
+    const avs = elD('details', 'dp-avisos'), aviso2 = t => avs.append(elD('p', 'dp-aviso', t));
+    sel.forEach(p => {
+      if (p.velho && dados.causa) aviso2(p.id + ': ' + dados.causaTxt + '; mostrando a última cópia guardada neste aparelho (' + dpDataHora(dados.copiaEm) + ').');
+      const fa = []; if (p.tMed) fa.push('a medição'); if (p.tUso) fa.push('a coleta contínua'); if (p.tHis) fa.push('o histórico de medições');
+      if (fa.length) aviso2(p.id + ': ' + (p.tMed || p.tUso || p.tHis) + '. Não foi possível ler ' + fa.join(', ').replace(/, ([^,]*)$/, ' e $1') + ' deste computador agora, e isso não é problema do PC. Toque em Atualizar para tentar de novo.');
+      if (p.conflito) aviso2(p.id + ': a medição guardada com este nome (de ' + p.conflito.medido + ') é de outro computador, o "' + p.conflito.maquina + '", e por isso não entra nos gráficos. ' + p.id + ' precisa enviar uma medição própria.');
+      if (p.corrompido) aviso2(p.id + ': um arquivo de medição deste computador está com defeito e não pôde ser lido. Ele volta ao normal quando o computador enviar de novo.');
+    });
+    if (jan.modo === 'hora' && dpCsv && !dpCsv.carregando) {
+      const fl = {}; Object.keys(dpCsv.itens).forEach(a => { const it = dpCsv.itens[a], id = (a.match(/coleta\/([^/]+)\//) || [])[1]; if (it.causa && it.velho) fl[id] = ['cópia', it]; else if (it.falha && !fl[id]) fl[id] = ['falha', it]; });
+      Object.keys(fl).filter(id => sel.some(p => p.id === id)).forEach(id => { const [tp, it] = fl[id], tx = (DP_CAUSA_TXT[it.causa || it.falha] || DP_CAUSA_TXT.rede); aviso2(id + ': ' + tx[0] + '. ' + (tp === 'cópia' ? 'Mostrando a cópia da coleta de 5 minutos guardada neste aparelho (' + dpDataHora(it.velho) + ').' : 'Não foi possível ler a coleta de 5 minutos deste computador agora, e isso não é problema do PC.') + ' ' + tx[1]); });
+    }
+    if (avs.children.length) { const n = avs.children.length, s = elD('summary', '', dpVez(n, 'aviso', 'avisos') + ' sobre a leitura (toque para ler)'); avs.prepend(s); avs.open = innerHeight >= 700; cor.append(avs); }
+    DP_H_GRAF.forEach(g => { const series = sel.map(p => Object.assign({ p }, dpHSerie(p, g, jan))); cor.append(dpHCartao(g, series, null, jan)); });
+  };
+  topo.append(per, pers, cps, info, msg); w.append(topo, cor); desenha(); return w;
+}
 function dpIndisp(a, dados) {
   const [id, nome, o_que] = a, w = elD('div', 'dp-indisp'); w.append(elD('h3', '', nome), elD('p', 'dp-indisp-t', 'Indisponível: ainda não construído.'), elD('p', '', o_que + '.'));
   const ab = (t, fn) => { const b = elD('button', 'dp-btn dp-btn-sec', t); b.type = 'button'; b.onclick = fn; w.append(b); };
-  if (dados.dia && id === 'hist') ab('Ver os últimos 30 dias de agora', () => abreDetalheDiag('Dias', 'Como foram os últimos 30 dias.', c2 => { dpTemaAntigo(); c2.append(painelDias(dados.dia.pcs || [])); }));
   return w;
 }
 function dpDesenha() {
@@ -4144,12 +4347,12 @@ function dpDesenha() {
   const pcs = d.pcs, emDia = pcs.filter(p => p.selo === 'dia').length, prob = pcs.filter(p => p.saude && p.saude.problemas).length, ult = Math.max(0, ...pcs.map(p => p.ts));
   r.cont.replaceChildren(...[['Cadastrados', d.cadastrados, ''], ['Medição em dia', emDia, emDia ? 'ok' : 'nada'], ['Com problemas', prob, prob ? 'ruim' : 'ok']].map(([t, n, k]) => { const x = elD('div', 'dp-cont'); x.dataset.tom = k; x.append(elD('b', '', String(n)), elD('span', '', t)); return x; }));
   r.cont.dataset.area = dpArea; r.sub.textContent = ult ? 'Última medição: ' + dpDataHora(ult) + ' (' + txtHoras(dpH(ult)) + ')' : 'Nenhuma medição recebida ainda';
-  r.main.replaceChildren(a[2] ? dpIndisp(a, d) : dpArea === 'diag' ? dpDiag(pcs, d) : dpArea === 'comp' ? dpComparativo(pcs, d) : dpArea === 'pcs' ? dpPcs(pcs, d) : dpArea === 'conx' ? dpConexao(pcs) : dpVisao(pcs)); r.main.scrollTop = 0; r.main.dataset.area = dpArea;
+  r.main.replaceChildren(a[2] ? dpIndisp(a, d) : dpArea === 'diag' ? dpDiag(pcs, d) : dpArea === 'comp' ? dpComparativo(pcs, d) : dpArea === 'hist' ? dpHistorico(pcs, d) : dpArea === 'pcs' ? dpPcs(pcs, d) : dpArea === 'conx' ? dpConexao(pcs) : dpVisao(pcs)); r.main.scrollTop = 0; r.main.dataset.area = dpArea;
 }
 async function dpAtualiza() {
   const r = dpRaiz; if (!r) return; r.msg = '';
   if (dpDados && !dpDados.causa && Date.now() - dpToqueAt < 6000) { dpToqueAt = Date.now(); r.msg = 'Já está atualizado: a leitura de ' + dpDataHora(dpDados.lido) + ' é de agora há pouco.'; dpDesenha(); return; }   // toques repetidos seguidos não releem tudo
-  dpToqueAt = Date.now();
+  dpToqueAt = Date.now(); dpCsv = null;
   r.btn.disabled = true; r.btn.textContent = 'Atualizando...';
   const antes = dpDados && dpDados.pcs ? Math.max(0, ...dpDados.pcs.map(p => p.ts)) : 0;
   try { await dpCarrega(); } catch (e) { dpDados = dpDados || null; r.msg = 'Não foi possível ler as medições agora. Toque em Atualizar para tentar de novo.'; }
