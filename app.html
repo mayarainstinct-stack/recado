@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-10.798">
+<meta name="app-versao" content="2026-12-10.799">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <title>Recados</title>
@@ -21,7 +21,7 @@
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap" media="print" onload="this.media='all'">
 <script>if (location.hash === '#diagnostico') document.documentElement.classList.add('abre-diag');</script><!-- #469: veio da Máquinas: pinta escuro desde o 1º quadro, sem o fundo claro do app enquanto o script carrega -->
-<link rel="stylesheet" href="base.css?v=2026-12-10.798"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-10.799"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -10264,6 +10264,24 @@ function abreVisual(m) {
       }
       bl.itens = novos;
       if (falhou && !ab.refAviso) { ab.refAviso = true; ab.blocos.splice(ab.blocos.indexOf(bl), 0, { t: 'aviso', tom: 'atencao', titulo: 'Faltam alguns itens', texto: 'Os exames que vêm da tela "O plano" não puderam ser carregados agora. O resto desta tela está completo. Confere a internet e abre de novo para eles aparecerem.' }); }
+    }
+    // Fonte única (#162, frases): texto com {{<tela>:<id>}} vira a frase <id> do campo "frases" de <tela>.json (mesma pasta); a tela dona também usa o marcador e lê a si mesma. Frase que não abrir: o trecho sai e a 1ª aba mostra um aviso, o resto da tela segue
+    {
+      const eu = m.arq.split('/').pop().replace(/\.json$/, ''), tk = /\{\{([a-z0-9-]+):([a-z0-9-]+)\}\}/g;
+      const tls = new Set([...JSON.stringify(d).matchAll(tk)].map(r => r[1]));
+      if (tls.size) {
+        const fr = {};
+        for (const tl of tls) { if (tl === eu) fr[tl] = d.frases || {}; else { if (!(tl in refTelas)) { try { refTelas[tl] = JSON.parse(await lerArquivo(refDir + tl + '.json')); } catch (e) { refTelas[tl] = null; } } fr[tl] = (refTelas[tl] || {}).frases || {}; } }
+        let faltou = false;
+        const troca = o => {
+          if (typeof o === 'string') return o.replace(tk, (_, tl, id) => { if (typeof fr[tl][id] === 'string') return fr[tl][id]; faltou = true; return ''; });
+          if (Array.isArray(o)) return o.map(troca);
+          if (o && typeof o === 'object') { const r = {}; for (const k of Object.keys(o)) r[k] = k === 'frases' ? o[k] : troca(o[k]); return r; }
+          return o;
+        };
+        d = troca(d);
+        if (faltou && (d.abas || [])[0]) d.abas[0].blocos = [{ t: 'aviso', tom: 'atencao', titulo: 'Faltam alguns trechos', texto: 'Algumas frases desta tela vêm de outra tela e não puderam ser carregadas agora. O resto está completo. Confere a internet e abre de novo para elas aparecerem.' }].concat(d.abas[0].blocos || []);
+      }
     }
     p.remove();
     (d.pre || []).forEach(a => { fotoUrl(a).catch(() => {}); });   // imagens da pasta ficam guardadas no aparelho já na 1ª abertura (funciona sem internet depois)
