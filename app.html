@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-09.783">
+<meta name="app-versao" content="2026-12-09.784">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <title>Recados</title>
@@ -20,7 +20,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="base.css?v=2026-12-09.783"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-09.784"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -3565,7 +3565,7 @@ const listaNx = (itens, vazio) => { const cd = elD('section', 'nx-cartao'); if (
 // ===== Diagnóstico Pro (#470 fase 2, 09/12/2026): Visão geral + Computadores + Conexão com o dado real; as outras áreas dizem que ainda não foram construídas.
 // Só leitura: casa/diagnostico-pcs.json (papel e estado), casa/maquinas.json (apelido), casa/diagnostico/{medido,historico}/<PC>.json e coleta/<PC>/uso.json. Nada é inventado: sem dado = "Indisponível" com o motivo.
 const DP_COR = { PC0: '#06B6D4', PC1: '#EF4444', PC2: '#22C55E', PC3: '#3B82F6', PC4: '#8B5CF6', PC5: '#F97316' };   // cor fixa de cada PC em todas as telas (May 25/11/2026: PC0 ciano); PC novo sem cor combinada fica neutro
-const DP_AREAS = [['visao', 'Visão geral'], ['pcs', 'Computadores'], ['diag', 'Diagnóstico'], ['comp', 'Comparativo', 'Os computadores lado a lado, com o melhor de cada medida em destaque'], ['hist', 'Histórico', 'Gráficos de 24 horas, 7 e 30 dias, com data e valor em cada ponto'], ['ferr', 'Ferramentas', 'Diagnóstico completo, conectividade, processos, serviços e eventos, pedidos ao computador'], ['conx', 'Conexão'], ['conf', 'Configurações', 'Nome, cor e limites de alerta de cada computador']];
+const DP_AREAS = [['visao', 'Visão geral'], ['pcs', 'Computadores'], ['diag', 'Diagnóstico'], ['comp', 'Comparativo'], ['hist', 'Histórico', 'Gráficos de 24 horas, 7 e 30 dias, com data e valor em cada ponto'], ['ferr', 'Ferramentas', 'Diagnóstico completo, conectividade, processos, serviços e eventos, pedidos ao computador'], ['conx', 'Conexão'], ['conf', 'Configurações', 'Nome, cor e limites de alerta de cada computador']];
 const DP_HORAS_EM_DIA = 6, DP_HORAS_VELHA = 72, DP_BASE = 'casa/diagnostico/', DP_COPIA = 'dp-copia-v1';
 let dpToqueAt = 0, dpArea = 'visao', dpSel = null, dpDados = null, dpCarga = null, dpRaiz = null;
 const dpMs = s => { const m = String(s || '').match(/^(\d\d)\/(\d\d)\/(\d{4})(?:\s+(\d\d):(\d\d))?/); return m ? new Date(+m[3], m[2] - 1, +m[1], +(m[4] || 0), +(m[5] || 0)).getTime() : 0; };
@@ -3585,8 +3585,9 @@ function dpCausa(e) {
 }
 const DP_PRIO = ['chave', 'limite', 'permissao', 'acesso', 'github', 'lento', 'rede'];
 const DP_CAUSA_TXT = { rede: ['Sem internet agora', 'Toque em Atualizar quando a conexão voltar.'], chave: ['A chave do GitHub venceu', 'Cole a chave nova no campo que apareceu.'], limite: ['O GitHub segurou a conexão por excesso de leitura', 'Ela volta sozinha; toque em Atualizar depois.'], permissao: ['A chave do app não tem permissão para ler as medições', 'Confira a chave nas configurações do app.'], acesso: ['O repositório não devolveu nenhum arquivo do diagnóstico que já existia (a chave do app pode ter perdido o acesso a ele)', 'Confira a chave nas configurações do app e toque em Atualizar.'], github: ['O GitHub está fora do ar agora', 'Toque em Atualizar daqui a pouco.'], lento: ['O GitHub demorou demais para responder', 'Toque em Atualizar para tentar de novo.'] };
-function dpFrase(causa, copiaEm) {
+function dpFrase(causa, copiaEm, parcial) {
   const [t, o] = DP_CAUSA_TXT[causa] || DP_CAUSA_TXT.rede;
+  if (!copiaEm && parcial) return t + ': não foi possível ler todos os arquivos agora, e o que não veio aparece como Indisponível. ' + o;
   return copiaEm ? t + ': mostrando a cópia de ' + dpDataHora(copiaEm) + '. ' + o : t + ', e este aparelho ainda não guardou nenhuma leitura. ' + o;
 }
 const dpCopiaLer = () => { try { const c = JSON.parse(store.get(DP_COPIA) || 'null'); return c && c.a && c.quando ? c : null; } catch (e) { return null; } };
@@ -3622,7 +3623,7 @@ function dpMonta(raw) {
   const a = raw.a, lista = a['casa/diagnostico-pcs.json'], dia = lista ? ((lista.dias || [lista])[0] || {}) : null, apel = {}, cad = [];
   ((a['casa/maquinas.json'] && a['casa/maquinas.json'].maquinas) || []).forEach(m => { if (m.tipo === 'pc') { apel[m.nome] = m.apelido; cad.push(m.nome); } });
   const ids = cad.length ? cad : ((dia && dia.pcs) || []).map(x => x.pc);
-  const aviso = raw.causa ? dpFrase(raw.causa, raw.temCopia ? raw.quando : 0) : raw.usouCopiaCad ? 'O cadastro dos computadores não foi encontrado no repositório: mostrando a cópia de ' + dpDataHora(raw.quando) + '.' : '';
+  let aviso = raw.causa ? dpFrase(raw.causa, raw.temCopia ? raw.quando : 0) : raw.usouCopiaCad ? 'O cadastro dos computadores não foi encontrado no repositório: mostrando a cópia de ' + dpDataHora(raw.quando) + '.' : '';
   if (!ids.length) return { vazio: true, pcs: [], dia, lido: Date.now(), aviso, causa: raw.causa, cadastrados: 0 };
   const pcs = ids.map(id => {
     const cam = { med: DP_BASE + 'medido/' + id + '.json', uso: DP_BASE + 'coleta/' + id + '/uso.json', his: DP_BASE + 'historico/' + id + '.json' };
@@ -3630,13 +3631,14 @@ function dpMonta(raw) {
     p.velho = [cam.med, cam.uso, cam.his].some(c => raw.velhos.includes(c));
     p.corrompido = [cam.med, cam.uso, cam.his].some(c => raw.ruim[c]);
     const fa = raw.falhaArq || {}, tx = c => c ? (DP_CAUSA_TXT[c] || DP_CAUSA_TXT.rede)[0] : '';
-    p.tMed = tx(fa[cam.med]); p.tUso = tx(fa[cam.uso]); p.ruimMed = !!raw.ruim[cam.med]; p.ruimUso = !!raw.ruim[cam.uso];
+    p.tMed = tx(fa[cam.med]); p.tUso = tx(fa[cam.uso]); p.ruimMed = !!raw.ruim[cam.med]; p.ruimUso = !!raw.ruim[cam.uso]; p.tHis = tx(fa[cam.his]); p.ruimHis = !!raw.ruim[cam.his];
     p.semLeitura = !p.med && !p.uso && !!(p.tMed || p.tUso); p.causaTxt = p.tMed || p.tUso;
     if (p.med && Object.entries(apel).some(([k, v]) => k !== id && v && dpNorm(v) === dpNorm(p.med.maquina))) { p.conflito = p.med; p.med = null; }   // a medição descreve outro computador da coleção: não é usada
     const ts = [p.med && dpMs(p.med.medido), p.uso && dpMs(p.uso.atualizado)].filter(Boolean); p.ts = ts.length ? Math.max(...ts) : 0;
     p.selo = p.corrompido ? 'falha' : p.semLeitura ? 'leitura' : !p.ts ? 'sem' : dpH(p.ts) <= DP_HORAS_EM_DIA ? 'dia' : 'velha';
     p.saude = dpSaude(p); return p;
   });
+  if (raw.causa && !raw.temCopia && pcs.some(p => p.med || p.uso)) aviso = dpFrase(raw.causa, 0, true);   // leu uma parte: não diz que nada foi guardado
   return { pcs, dia, lido: raw.emCopia ? 0 : Date.now(), aviso, causa: raw.causa, causaTxt: raw.causa ? (DP_CAUSA_TXT[raw.causa] || DP_CAUSA_TXT.rede)[0] : '', copiaEm: raw.quando, cadastrados: ids.length };
 }
 function dpCarrega() {
@@ -3935,10 +3937,196 @@ function dpDiag(pcs, dados) {
   if (p.reg && dados.dia) { const b = elD('button', 'dp-btn dp-btn-sec', 'Ver a ficha de antes deste computador'); b.type = 'button'; b.onclick = () => dpAbreFicha(p); w.append(b); }
   return w;
 }
+// ===== Comparativo (#470 fase 4, 09/12/2026): de 2 a 6 computadores lado a lado, só com dado real; melhor resultado e quem precisa de atenção em destaque.
+// Cor pelo código fixo: verde = bom, amarelo = pouco, vermelho = muito. Uso de CPU/RAM maior NÃO é melhor (menor uso é melhor); hardware só é mostrado, nunca ganha "melhor".
+// "Melhor" só vale para valor verde e para bases parecidas (não compara 1 medição com 23). Cada valor mostra a data da SUA fonte quando ela é velha.
+const DP_JAN = 30, DP_COMP_MAX = 6;
+let dpComp = null;   // computadores escolhidos pelo usuário; null = todos os que têm dado
+const dpDia = ms => { const x = new Date(ms); return pad(x.getDate()) + '/' + pad(x.getMonth() + 1) + '/' + x.getFullYear(); };
+const dpMin1 = t => t.charAt(0).toLowerCase() + t.slice(1);
+function dpMotivoCurto(p, q) {   // motivo curto para caber na célula; o texto inteiro fica no aviso do PC
+  const med = q === 'med', t = med ? p.tMed : p.tUso, ruim = med ? p.ruimMed : p.ruimUso;
+  if (med && p.conflito) return 'a medição guardada é de outro computador';
+  if (t) return dpMin1(t) + ' (não foi possível ler agora)';
+  if (ruim) return 'arquivo ilegível agora';
+  return med ? 'ainda não enviou medição' : 'sem coleta contínua ligada';
+}
+const dpJanela = () => { const h = new Date(); h.setHours(0, 0, 0, 0); return { hoje: h.getTime(), ini: h.getTime() - (DP_JAN - 1) * 864e5 }; };
+const dpTomCpu = v => v > 90 ? 'ruim' : v > 70 ? 'atencao' : 'ok';
+const dpTomRam = v => v > 90 ? 'ruim' : v > 80 ? 'atencao' : 'ok';
+const dpTomEspaco = (livre, tot) => { const f = livre / tot; return livre < 10 || f < .05 ? 'ruim' : livre < 30 || f < .15 ? 'atencao' : 'ok'; };
+const dpTomNota = v => v >= 80 ? 'ok' : v >= 50 ? 'atencao' : 'ruim';
+function dpCompCalc(p, dados) {   // uma entrada por linha: { nada } com o motivo, ou { v, tom, pct, sub, quando, fonte, num, n, melhor, conta }
+  const m = p.med, hist = p.conflito ? null : p.hist, j = dpJanela(), r = {}, nada = (k, motivo) => { r[k] = { nada: motivo }; };
+  const histFalha = !!(p.tHis || p.ruimHis), motHis = p.tHis ? dpMin1(p.tHis) + ' (não foi possível ler o histórico de medições agora)' : 'o histórico de medições está ilegível agora';
+  const dtMed = m ? m.medido : '';
+  if (!m) ['proc', 'gpu', 'ram', 'arm', 'livre', 'erros', 'estab'].forEach(k => nada(k, dpMotivoCurto(p, 'med')));
+  else {
+    nada('proc', 'o modelo do processador ainda não é lido');
+    const gpu = (m.placas || []).map(x => x.nome).join(' · '); if (gpu) r.gpu = { v: gpu, quando: dtMed, fonte: 'Medição' }; else nada('gpu', 'a medição não trouxe a placa de vídeo');
+    if (m.ram_gb != null) r.ram = { v: dpN(m.ram_gb) + ' GB', quando: dtMed, fonte: 'Medição' }; else nada('ram', 'a medição não trouxe a memória');
+    const vols = (m.volumes || []).filter(v => v.total_gb), tot = vols.reduce((n, v) => n + v.total_gb, 0), liv = vols.reduce((n, v) => n + (v.livre_gb || 0), 0);
+    if (vols.length) r.arm = { v: dpN(tot) + ' GB', sub: dpVez(vols.length, 'unidade', 'unidades') + ' · ' + dpN(liv) + ' GB livres', quando: dtMed, fonte: 'Medição' }; else nada('arm', 'a medição não trouxe as unidades');
+    if (m.disco_c_total_gb && m.disco_c_livre_gb != null) {
+      const f = m.disco_c_livre_gb / m.disco_c_total_gb, tom = dpTomEspaco(m.disco_c_livre_gb, m.disco_c_total_gb);
+      r.livre = { v: dpN(m.disco_c_livre_gb) + ' GB', sub: dpN(f * 100, 0) + '% de ' + dpN(m.disco_c_total_gb) + ' GB', pct: f * 100, tom, num: m.disco_c_livre_gb, melhor: 'max', quando: dtMed, fonte: 'Medição',
+        conta: { t: 'Espaço livre no C:', l: [['Livre no C:', dpN(m.disco_c_livre_gb) + ' GB'], ['Tamanho do C:', dpN(m.disco_c_total_gb) + ' GB'], ['Livre ÷ tamanho', dpN(f * 100, 0) + '%']], n: 'Medido em ' + m.medido + '. Vermelho: menos de 10 GB ou menos de 5% livre. Amarelo: menos de 30 GB ou menos de 15%. Verde: o resto. Mais espaço livre é melhor.' } };
+    } else nada('livre', 'a medição não trouxe o espaço do C:');
+    const ks = [['desligou_na_marra_30d', 'Desligou de repente', 3, 20], ['erro_hardware_30d', 'Erros de hardware', 5, 15], ['driver_caiu_30d', 'Driver de vídeo caiu', 3, 15]], tem = ks.filter(k => m[k[0]] != null);
+    if (!tem.length) { nada('erros', 'a medição não trouxe as contagens de 30 dias'); nada('estab', 'a medição não trouxe as contagens de 30 dias'); }
+    else {
+      const qt = tem.reduce((n, k) => n + m[k[0]], 0), perda = tem.reduce((n, k) => n + Math.min(k[3], m[k[0]] * k[2]), 0), nota = Math.max(0, 100 - perda);
+      r.erros = { v: String(qt), sub: qt === 1 ? 'ocorrência em 30 dias' : 'ocorrências em 30 dias', tom: qt === 0 ? 'ok' : qt < 10 ? 'atencao' : 'ruim', num: qt, melhor: 'min', quando: dtMed, fonte: 'Medição',
+        conta: { t: 'Quantidade de erros', l: tem.map(k => [k[1], String(m[k[0]])]).concat([['Total em 30 dias', String(qt)]]), n: 'Soma das ocorrências dos 30 dias até a medição de ' + m.medido + ': desligamentos de repente, erros de hardware e quedas do driver de vídeo. Verde: nenhuma. Amarelo: de 1 a 9. Vermelho: 10 ou mais. Menos é melhor.' } };
+      r.estab = { v: String(nota), sub: 'nota de 100', pct: nota, tom: dpTomNota(nota), num: nota, melhor: 'max', quando: dtMed, fonte: 'Medição',
+        conta: { t: 'Estabilidade', l: [['Começa em', '100']].concat(tem.map(k => [k[1] + ' (' + m[k[0]] + ' ' + (m[k[0]] === 1 ? 'vez' : 'vezes') + ', ' + k[2] + ' pontos cada, no máximo ' + k[3] + ')', '−' + Math.min(k[3], m[k[0]] * k[2])])).concat([['Estabilidade', String(nota)]]), n: 'Mede quanto o computador cai ou desliga sozinho nos 30 dias até ' + m.medido + '. Verde: 80 ou mais. Amarelo: de 50 a 79. Vermelho: menos de 50. Mais é melhor.' } };
+    }
+  }
+  // uso médio de CPU: média dos dias da coleta contínua dentro dos últimos 30 dias
+  if (!p.uso) nada('cpu', dpMotivoCurto(p, 'uso'));
+  else {
+    const dias = (p.uso.dias || []).filter(x => x.cpu_media != null && dpMs(x.dia) >= j.ini).sort((a, b) => dpMs(a.dia) - dpMs(b.dia));
+    if (!dias.length) nada('cpu', 'a coleta não mediu a CPU nos últimos 30 dias' + (p.uso.atualizado ? ' (última coleta em ' + p.uso.atualizado.slice(0, 10) + ')' : ''));
+    else { const v = dias.reduce((n, x) => n + x.cpu_media, 0) / dias.length, qd = p.uso.atualizado || dias[dias.length - 1].dia;
+      r.cpu = { v: dpN(v, 0) + '%', sub: 'média de ' + dpVez(dias.length, 'dia', 'dias'), pct: v, tom: dpTomCpu(v), num: v, n: dias.length, melhor: 'min', quando: qd, fonte: 'Coleta',
+        conta: { t: 'Uso médio da CPU', l: dias.slice(-8).map(x => [x.dia, x.cpu_media + '%']).concat([['Média de ' + dpVez(dias.length, 'dia', 'dias'), dpN(v, 0) + '%']]), n: 'Média do uso diário medido pela coleta contínua nos últimos 30 dias (até 8 dias aparecem acima). Última coleta: ' + qd + '. Menos uso é melhor: uso alto não quer dizer computador mais rápido. Verde: até 70%. Amarelo: de 70% a 90%. Vermelho: acima de 90%.' } }; }
+  }
+  // uso médio de RAM: média das medições dos últimos 30 dias (cada medição é uma foto do momento)
+  const snaps = [], vistos = new Set(), soma = x => { if (x && x.ram_gb && x.ram_livre_gb != null && x.medido && !vistos.has(x.medido) && dpMs(x.medido) >= j.ini) { vistos.add(x.medido); snaps.push({ q: x.medido, u: (1 - x.ram_livre_gb / x.ram_gb) * 100 }); } };
+  ((hist && hist.dias) || []).forEach(soma); soma(m);
+  snaps.sort((a, b) => dpMs(a.q) - dpMs(b.q));
+  if (histFalha) nada('uso_ram', motHis);
+  else if (!snaps.length) nada('uso_ram', m ? 'sem medição de memória nos últimos 30 dias (a última é de ' + m.medido.slice(0, 10) + ')' : dpMotivoCurto(p, 'med'));
+  else { const v = snaps.reduce((n, x) => n + x.u, 0) / snaps.length;
+    r.uso_ram = { v: dpN(v, 0) + '%', sub: 'média de ' + dpVez(snaps.length, 'medição', 'medições'), pct: v, tom: dpTomRam(v), num: v, n: snaps.length, melhor: 'min', quando: snaps[snaps.length - 1].q, fonte: 'Medição',
+      conta: { t: 'Uso médio da memória RAM', l: snaps.slice(-8).map(x => [x.q, dpN(x.u, 0) + '%']).concat([['Média de ' + dpVez(snaps.length, 'medição', 'medições'), dpN(v, 0) + '%']]), n: 'Média da memória em uso em cada medição dos últimos 30 dias (cada medição é a foto de um momento, não o uso o tempo todo; até 8 aparecem acima). Menos uso é melhor. Verde: até 80%. Amarelo: de 80% a 90%. Vermelho: acima de 90%. Só se compara com outro computador quando os dois têm quantidade parecida de medições.' } }; }
+  // disponibilidade: dias do período com pelo menos uma coleta recebida
+  const dd = new Set(); let ult = 0; const reg = s => { const t = dpMs(s); if (t) { dd.add(dpDia(t)); ult = Math.max(ult, t); } };
+  ((hist && hist.dias) || []).forEach(x => reg(x.medido || x.dia)); ((p.uso && p.uso.dias) || []).forEach(x => reg(x.dia)); if (m) reg(m.medido); if (p.uso && p.uso.atualizado) reg(p.uso.atualizado);
+  const todos = [...dd].map(s => { const [d, mm, y] = s.split('/'); return new Date(+y, mm - 1, +d).getTime(); }).sort((a, b) => a - b);
+  if (p.tMed || p.tUso || p.tHis || p.ruimMed || p.ruimUso || p.ruimHis || p.conflito) nada('disp', 'não deu para ler todas as coletas agora, então a conta ficaria errada (' + (p.tMed || p.tUso || p.tHis ? dpMin1(p.tMed || p.tUso || p.tHis) : p.conflito ? 'a medição guardada é de outro computador' : 'arquivo ilegível agora') + ')');
+  else if (p.velho) nada('disp', 'usando a cópia guardada' + (dados && dados.copiaEm ? ' de ' + dpDataHora(dados.copiaEm) : '') + ', a conta ficaria desatualizada');
+  else if (!todos.length) nada('disp', 'nunca enviou medição');
+  else {
+    const ini = Math.max(j.ini, todos[0]), total = Math.round((j.hoje - ini) / 864e5) + 1, n = todos.filter(t => t >= ini).length, v = Math.min(100, Math.round(n / total * 100));
+    r.disp = { v: v + '%', sub: n + ' de ' + dpVez(total, 'dia', 'dias') + ' com coleta', pct: v, tom: v >= 90 ? 'ok' : v >= 60 ? 'atencao' : 'ruim', num: v, melhor: 'max', quando: dpDataHora(ult), fonte: 'Última coleta',
+      conta: { t: 'Disponibilidade', l: [['Período', dpDia(ini) + ' a ' + dpDia(j.hoje)], ['Dias no período', String(total)], ['Dias com pelo menos uma coleta recebida', String(n)], ['Disponibilidade (dias com coleta ÷ dias no período)', v + '%']], n: 'Mostra o quanto o computador enviou medições, não o quanto ficou ligado. O período são os últimos 30 dias, ou desde a primeira coleta se ela for mais recente. Última coleta recebida: ' + dpDataHora(ult) + '. Verde: 90% ou mais. Amarelo: de 60% a 89%. Vermelho: menos de 60%. Mais é melhor.' } };
+  }
+  nada('temp', p.id === 'PC1' ? 'a medição já está decidida para este PC, mas ainda não foi ligada' : 'ainda não é medida neste PC');
+  return r;
+}
+// ordem: primeiro como está funcionando, depois o que cada um tem; processador e temperatura saem da tabela quando ninguém tem (vão numa linha só)
+const DP_COMP_LINHAS = [['cpu', 'Uso médio da CPU', 'menos é melhor'], ['uso_ram', 'Uso médio da RAM', 'menos é melhor'], ['livre', 'Espaço livre no C:', 'mais é melhor'], ['erros', 'Erros em 30 dias', 'menos é melhor'], ['estab', 'Estabilidade', 'mais é melhor'], ['disp', 'Disponibilidade', 'mais é melhor'],
+  ['gpu', 'Placa de vídeo', ''], ['ram', 'Memória RAM', 'total'], ['arm', 'Armazenamento', 'total e unidades'], ['proc', 'Processador', ''], ['temp', 'Temperaturas', '']];
+const DP_COMP_ROT = { cpu: 'uso da CPU', uso_ram: 'uso da RAM', livre: 'espaço livre', erros: 'erros', estab: 'estabilidade', disp: 'disponibilidade' };
+const DP_COMP_MOTIVO_GERAL = { proc: 'o modelo ainda não é lido por nenhum computador', temp: 'ainda não é medida (no PC1 a medição já está decidida, mas ainda não foi ligada)' };
+function dpCompMelhores(sel, calc) {   // só vale para valor verde, e só entre bases parecidas (quantidade de dias ou medições)
+  const res = {}, semBase = [];
+  Object.keys(DP_COMP_ROT).forEach(k => {
+    const com = sel.filter(p => calc[p.id][k] && calc[p.id][k].num != null); if (com.length < 2) return;
+    const ds = com.map(p => calc[p.id][k]), vs = ds.map(d => d.num), dir = ds[0].melhor, b = dir === 'min' ? Math.min(...vs) : Math.max(...vs), pr = dir === 'min' ? Math.max(...vs) : Math.min(...vs);
+    if (b === pr) return;
+    if (ds.some(d => d.n != null)) { const ns = ds.map(d => d.n); if (Math.min(...ns) < 3 || Math.min(...ns) < Math.max(...ns) / 2) { semBase.push(DP_COMP_ROT[k]); return; } }
+    res[k] = new Set(com.filter(p => calc[p.id][k].num === b && calc[p.id][k].tom === 'ok').map(p => p.id));
+  });
+  return { res, semBase };
+}
+function dpCompCelula(p, d, melhor, mostra) {
+  const td = elD('td', 'dp-cc-td'); td.style.setProperty('--pc', p.cor); td.dataset.pc = p.id;
+  if (d.nada) { td.classList.add('nada'); td.append(elD('b', 'dp-cc-v nada', 'Indisponível'), elD('small', '', d.nada)); return td; }
+  const data = d.quando && dpH(dpMs(d.quando)) > DP_HORAS_EM_DIA ? elD('small', 'dp-cc-q', d.fonte + ' de ' + d.quando.slice(0, 10)) : null;
+  const c = d.conta ? elD('button', 'dp-cc dp-cc-bt') : elD('div', 'dp-cc'); if (d.conta) { c.type = 'button'; c.setAttribute('aria-expanded', 'false'); c.title = 'Toque para ver a conta'; c.setAttribute('aria-label', p.id + ', ' + d.conta.t + ': ' + d.v + (d.sub ? ', ' + d.sub : '') + '. Toque para ver a conta.'); }
+  if (d.tom) c.dataset.tom = d.tom;
+  c.append(elD('b', 'dp-cc-v', d.v));
+  if (melhor) { c.classList.add('melhor'); c.append(elD('span', 'dp-melhor', 'Melhor')); }
+  if (d.sub) c.append(elD('small', '', d.sub));
+  if (d.pct != null) c.append(dpBarra(d.pct, d.tom));
+  if (data) c.append(data);
+  if (d.conta) c.onclick = () => mostra(p, d, c);
+  td.append(c); return td;
+}
+function dpCompResumo(sel, calc, mel) {   // 1 linha curta por padrão; os detalhes abrem ao toque
+  const w = elD('details', 'dp-resumo'), ruim = {}, pouco = {}, ganha = {};
+  Object.keys(DP_COMP_ROT).forEach(k => {
+    sel.forEach(p => { const d = calc[p.id][k]; if (!d || d.num == null) return; const alvo = d.tom === 'ruim' ? ruim : d.tom === 'atencao' ? pouco : null; if (alvo) alvo[p.id] = (alvo[p.id] || []).concat(DP_COMP_ROT[k]); });
+    if (mel.res[k]) mel.res[k].forEach(id => { (ganha[id] = ganha[id] || []).push(DP_COMP_ROT[k]); });
+  });
+  const ids = o => sel.filter(p => o[p.id]), rs = ids(ruim), ps = ids(pouco).filter(p => !ruim[p.id]), gs = ids(ganha).sort((a, b) => ganha[b.id].length - ganha[a.id].length);
+  const cab = elD('summary', 'dp-res-cab'), frag = (tom, rot, txt) => { const s = elD('span', 'dp-res-f'); s.dataset.tom = tom; s.append(elD('b', '', rot), document.createTextNode(' ' + txt)); cab.append(s); };
+  if (rs.length) frag('ruim', 'Precisa de atenção:', rs.map(p => p.id).join(', ') + '.'); else if (ps.length) frag('atencao', 'De olho:', ps.map(p => p.id).join(', ') + '.'); else frag('ok', 'Tudo certo', 'nas medidas abaixo.');
+  if (gs.length) frag('melhor', 'Melhor:', gs.map(p => p.id).join(', ') + '.');
+  cab.append(elD('span', 'dp-res-mais', 'Ver detalhes')); w.append(cab);
+  const lin = (tom, rot, txt) => { const l = elD('p', 'dp-res'); l.dataset.tom = tom; l.append(elD('b', '', rot), document.createTextNode(' ' + txt)); w.append(l); };
+  if (rs.length) lin('ruim', 'Precisa de atenção:', rs.map(p => p.id + ' (' + ruim[p.id].join(', ') + ')').join('; ') + '.');
+  if (ps.length) lin('atencao', 'De olho:', ps.map(p => p.id + ' (' + pouco[p.id].join(', ') + ')').join('; ') + '.');
+  if (gs.length) lin('melhor', 'Melhor resultado (só quando o valor é verde):', gs.map(p => p.id + ' em ' + dpVez(ganha[p.id].length, 'medida', 'medidas') + ' (' + ganha[p.id].join(', ') + ')').join('; ') + '.');
+  else lin('nada', 'Melhor resultado:', 'nenhum computador tem valor verde que supere os outros nas medidas abaixo.');
+  return w;
+}
+function dpComparativo(pcs, dados) {
+  const w = elD('div', 'dp-comp'), tem = x => !!(x.med || x.uso);
+  const ini = () => dpComp ? dpComp.filter(id => pcs.some(x => x.id === id)) : pcs.filter(tem).slice(0, DP_COMP_MAX).map(x => x.id);
+  const topo = elD('div', 'dp-comp-topo'), ch = elD('div', 'dp-chips'), info = elD('p', 'dp-nota dp-comp-info'), corpo = elD('div', 'dp-comp-corpo'), aviso = elD('p', 'dp-aviso'); aviso.hidden = true;
+  ch.setAttribute('role', 'group'); ch.setAttribute('aria-label', 'Escolher de 2 a 6 computadores para comparar');
+  const desenha = () => {
+    const ids = ini(), sel = pcs.filter(x => ids.includes(x.id));
+    ch.replaceChildren(...pcs.map(x => {
+      const on = ids.includes(x.id), b = elD('button', 'dp-chip' + (on ? ' on' : '') + (tem(x) ? '' : ' sem'), x.id); b.type = 'button'; b.style.setProperty('--pc', x.cor); b.dataset.pc = x.id; b.setAttribute('aria-pressed', String(on));
+      b.title = (x.nome || x.id) + (tem(x) ? '' : ' (sem medição)'); b.setAttribute('aria-label', x.id + (x.nome ? ', ' + x.nome : '') + (tem(x) ? '' : ', sem medição') + (on ? ', na comparação' : ', fora da comparação'));
+      b.onclick = () => { const cur = ini(); if (cur.includes(x.id)) dpComp = cur.filter(i => i !== x.id); else if (cur.length >= DP_COMP_MAX) { aviso.hidden = false; aviso.textContent = 'Dá para comparar no máximo ' + DP_COMP_MAX + ' computadores de uma vez. Tire um para marcar este.'; return; } else dpComp = cur.concat(x.id); aviso.hidden = true; desenha(); };
+      return b;
+    }));
+    info.textContent = sel.length + ' de ' + pcs.length + ' escolhidos (de 2 a 6).' + (pcs.some(x => !tem(x)) ? ' Os apagados não têm medição.' : '');
+    corpo.replaceChildren();
+    if (pcs.length < 2) { corpo.append(elD('p', 'dp-vazio', 'Só há ' + (pcs.length ? '1 computador cadastrado' : 'nenhum computador cadastrado') + '. A comparação precisa de pelo menos 2.')); return; }
+    if (sel.length < 2) { const v = elD('div', 'dp-indisp'); v.append(elD('h3', '', 'Escolha pelo menos 2 computadores'), elD('p', '', sel.length ? 'Falta marcar mais um nome acima para a comparação aparecer.' : 'Toque nos nomes acima para marcar os computadores que você quer comparar.')); corpo.append(v); return; }
+    const calc = {}; sel.forEach(p => { calc[p.id] = dpCompCalc(p, dados); });
+    const mel = dpCompMelhores(sel, calc);
+    corpo.append(dpCompResumo(sel, calc, mel));
+    const aviso2 = t => corpo.append(elD('p', 'dp-aviso', t));
+    sel.forEach(p => {   // avisos de leitura por computador: nunca culpam o PC
+      if (p.velho && dados.causa) aviso2(p.id + ': ' + dados.causaTxt + '; mostrando a última cópia guardada neste aparelho (' + dpDataHora(dados.copiaEm) + ').');
+      const falhas = []; if (p.tMed) falhas.push('a medição'); if (p.tUso) falhas.push('a coleta contínua'); if (p.tHis) falhas.push('o histórico de medições');
+      if (falhas.length) aviso2(p.id + ': ' + (p.tMed || p.tUso || p.tHis) + '. Não foi possível ler ' + falhas.join(', ').replace(/, ([^,]*)$/, ' e $1') + ' deste computador agora, e isso não é problema do PC. Toque em Atualizar para tentar de novo.');
+      if (p.conflito) aviso2(p.id + ': a medição guardada com este nome (de ' + p.conflito.medido + ') é de outro computador, o "' + p.conflito.maquina + '", e por isso não entra na comparação. ' + p.id + ' precisa enviar uma medição própria.');
+      if (p.corrompido) aviso2(p.id + ': um arquivo de medição deste computador está com defeito e não pôde ser lido. Ele volta ao normal quando o computador enviar de novo.');
+      if (!tem(p) && !p.tHis && !p.conflito && !p.corrompido) aviso2(p.id + ': este computador ainda não enviou nenhuma medição.');
+    });
+    const caixa = elD('div', 'dp-conta-cx dp-comp-conta'); caixa.hidden = true; let aberta = null;
+    const mostra = (p, d, bt) => {
+      if (aberta === bt) { caixa.hidden = true; bt.setAttribute('aria-expanded', 'false'); aberta = null; return; }
+      if (aberta) aberta.setAttribute('aria-expanded', 'false'); aberta = bt; bt.setAttribute('aria-expanded', 'true');
+      caixa.replaceChildren(elD('p', 'dp-conta-t', 'Como chegamos neste número: ' + d.conta.t + ' de ' + p.id + (p.nome ? ' (' + p.nome + ')' : '') + '.'));
+      const ul = elD('ul', 'dp-conta'); d.conta.l.forEach((x, i, a) => { const li = elD('li', i === a.length - 1 && a.length > 1 ? 'fim' : '', x[0]); li.append(elD('b', '', x[1])); ul.append(li); });
+      caixa.append(ul, elD('p', 'dp-conta-t', d.conta.n)); caixa.hidden = false; caixa.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    };
+    corpo.append(caixa);
+    const tb = elD('table', 'dp-tab'), th = elD('thead'), hr = elD('tr'); tb.style.setProperty('--n', String(sel.length)); hr.append(elD('th', 'dp-tab-c', 'Medida'));
+    sel.forEach(p => { const h = elD('th', 'dp-tab-h'); h.scope = 'col'; h.style.setProperty('--pc', p.cor); h.title = p.nome || p.id; const nm = elD('div', 'dp-tab-nm'); nm.append(elD('i', 'dp-pc-dot'), elD('b', '', p.id)); h.append(nm, elD('small', '', p.nome || 'Sem nome'), dpSelo(p)); hr.append(h); });
+    th.append(hr); tb.append(th);
+    const tbd = elD('tbody'), juntas = [];
+    DP_COMP_LINHAS.forEach(([k, rot, dica]) => {
+      if (sel.every(p => calc[p.id][k].nada) && DP_COMP_MOTIVO_GERAL[k]) { juntas.push([rot, DP_COMP_MOTIVO_GERAL[k]]); return; }
+      const tr = elD('tr'), t = elD('th', 'dp-tab-c'); t.scope = 'row'; t.append(elD('span', '', rot)); if (dica) t.append(elD('small', '', dica)); tr.append(t);
+      sel.forEach(p => { const d = calc[p.id][k]; tr.append(dpCompCelula(p, d, !d.nada && !!(mel.res[k] && mel.res[k].has(p.id)), mostra)); });
+      tbd.append(tr);
+    });
+    tb.append(tbd);
+    const cart = elD('div', 'dp-tab-cx'); cart.tabIndex = 0; cart.setAttribute('role', 'region'); cart.setAttribute('aria-label', 'Tabela de comparação; role para o lado para ver todos os computadores'); cart.append(tb);
+    corpo.append(cart);
+    if (juntas.length) corpo.append(elD('p', 'dp-nota dp-juntas', 'Não medido nestes computadores: ' + juntas.map(x => x[0].toLowerCase()).join(' e ') + '.'));
+    const obs = elD('details', 'dp-obs'), os = elD('summary', '', 'Como ler esta tabela');
+    obs.append(os);
+    juntas.forEach(x => obs.append(elD('p', 'dp-nota', x[0] + ': ' + x[1] + '.')));
+    if (mel.semBase.length) obs.append(elD('p', 'dp-nota', 'Sem destaque de melhor em ' + mel.semBase.join(' e ') + ': cada computador tem uma quantidade muito diferente de medições, e comparar assim não seria justo. A quantidade aparece em cada valor.'));
+    obs.append(elD('p', 'dp-nota', 'Toque no número de uma medida colorida para ver a conta. Cada valor traz a data da sua fonte quando ela tem mais de ' + DP_HORAS_EM_DIA + ' horas. Uso de CPU e de RAM menor é melhor. "Melhor" só aparece em valor verde.'));
+    corpo.append(obs);
+  };
+  topo.append(ch, info, aviso); w.append(topo, corpo); desenha(); return w;
+}
 function dpIndisp(a, dados) {
   const [id, nome, o_que] = a, w = elD('div', 'dp-indisp'); w.append(elD('h3', '', nome), elD('p', 'dp-indisp-t', 'Indisponível: ainda não construído.'), elD('p', '', o_que + '.'));
   const ab = (t, fn) => { const b = elD('button', 'dp-btn dp-btn-sec', t); b.type = 'button'; b.onclick = fn; w.append(b); };
-  if (dados.dia && id === 'comp') ab('Ver o quadro Comparar de agora', () => abreDetalheDiag('Comparar', 'Os computadores lado a lado.', c2 => { dpTemaAntigo(); const bi = painelPcs(dados.dia); if (bi) c2.append(bi); c2.append(comparaPcs(dados.dia)); }));
   if (dados.dia && id === 'hist') ab('Ver os últimos 30 dias de agora', () => abreDetalheDiag('Dias', 'Como foram os últimos 30 dias.', c2 => { dpTemaAntigo(); c2.append(painelDias(dados.dia.pcs || [])); }));
   return w;
 }
@@ -3956,7 +4144,7 @@ function dpDesenha() {
   const pcs = d.pcs, emDia = pcs.filter(p => p.selo === 'dia').length, prob = pcs.filter(p => p.saude && p.saude.problemas).length, ult = Math.max(0, ...pcs.map(p => p.ts));
   r.cont.replaceChildren(...[['Cadastrados', d.cadastrados, ''], ['Medição em dia', emDia, emDia ? 'ok' : 'nada'], ['Com problemas', prob, prob ? 'ruim' : 'ok']].map(([t, n, k]) => { const x = elD('div', 'dp-cont'); x.dataset.tom = k; x.append(elD('b', '', String(n)), elD('span', '', t)); return x; }));
   r.cont.dataset.area = dpArea; r.sub.textContent = ult ? 'Última medição: ' + dpDataHora(ult) + ' (' + txtHoras(dpH(ult)) + ')' : 'Nenhuma medição recebida ainda';
-  r.main.replaceChildren(a[2] ? dpIndisp(a, d) : dpArea === 'diag' ? dpDiag(pcs, d) : dpArea === 'pcs' ? dpPcs(pcs, d) : dpArea === 'conx' ? dpConexao(pcs) : dpVisao(pcs)); r.main.scrollTop = 0; r.main.dataset.area = dpArea;
+  r.main.replaceChildren(a[2] ? dpIndisp(a, d) : dpArea === 'diag' ? dpDiag(pcs, d) : dpArea === 'comp' ? dpComparativo(pcs, d) : dpArea === 'pcs' ? dpPcs(pcs, d) : dpArea === 'conx' ? dpConexao(pcs) : dpVisao(pcs)); r.main.scrollTop = 0; r.main.dataset.area = dpArea;
 }
 async function dpAtualiza() {
   const r = dpRaiz; if (!r) return; r.msg = '';
