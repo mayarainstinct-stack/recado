@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-10.806">
+<meta name="app-versao" content="2026-12-11.807">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <title>Recados</title>
@@ -21,7 +21,7 @@
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap" media="print" onload="this.media='all'">
 <script>if (location.hash === '#diagnostico') document.documentElement.classList.add('abre-diag');</script><!-- #469: veio da Máquinas: pinta escuro desde o 1º quadro, sem o fundo claro do app enquanto o script carrega -->
-<link rel="stylesheet" href="base.css?v=2026-12-10.806"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-11.807"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -6507,6 +6507,7 @@ function abreObra(m) {
           };
           card.append(x, elD('div', 'pp-perg', dia ? 'Anotar sobre ' + (rot.length > 60 ? rot.slice(0, 58) + '…' : rot) : 'Lançar um dia da obra'), ...(dia ? [] : [dtIn, sem]), ta, b); ov.append(card); document.body.append(ov); fechaPuxando(ov, fecha, () => card, () => card); ta.focus();
         };
+        const obVisto = new Set(), obAbertos = new Set();   // v807: quais dias já viram cartão e quais estão abertos (sobrevive ao refazer a tela depois de anotar)
         const monta = dd => {
           g.replaceChildren();
           const veio = (dd.dias || []).filter(dia => dia.maicon || (dia.feito || []).length), ds = (dd.dias || []).map(x => x.data).sort((a, b) => a.split('/').reverse().join('') < b.split('/').reverse().join('') ? -1 : 1);
@@ -6522,10 +6523,22 @@ function abreObra(m) {
               apagarForte: 'Apagar anotação', aoApagar: async () => { const q = edAgora(); if (await mudaNota(n, nn => { nn.apagado = q; }, 'Diário da obra: anotação apagada pela May (fica guardada)')) edFaixaDesfazer('Anotação apagada', () => mudaNota(Object.assign({}, n), nn => { delete nn.apagado; }, 'Apagado desfeito pela May')); } });
             const notasDe = sobre => (dia.notas || []).filter(n => n.sobre === sobre && !n.apagado).map(n => { const e = elD('p', 'ob-anot', n.texto); e.title = n.quando || ''; e.append(elD('small', 'ob-anot-esp', 'O Orfeu passa a limpo'), edMini('note', 'Editar anotação', () => editaNota(n))); return e; });   // a anotação dela fica até um robô passar pro texto do dia (May 18:35)
             const lapis = (sobre, rot) => { const b = elD('button', 'ob-lapis'); b.type = 'button'; b.innerHTML = icone('pen'); b.setAttribute('aria-label', 'Anotar sobre ' + rot); b.onclick = ev => { ev.stopPropagation(); anota(dd, dia, sobre, rot); }; return b; };   // um botão em cada coisa pra ela anotar (May 17:56)
-            const lista = (rot, itens, cls) => { if (!(itens || []).length) return; f.append(elD('small', 'ob-folha-rot', rot)); const ul = elD('ul', cls); itens.forEach(t => { const li = elD('li', ''), tx = elD('span', '', t); li.append(tx, lapis(t, t), ...notasDe(t)); ul.append(li); }); f.append(ul); };
+            // v807: item que começa com a hora ("11:39: ..." ou "11:47 a 11:49: ...") mostra a hora numa pílula e o resto ao lado (mesmo texto, nada perdido); o lápis e as anotações seguem presos ao texto inteiro
+            const horaDe = t => { const m = String(t).match(/^(\d{1,2}:\d{2})(?:\s*(?:a|às|e|-)\s*(\d{1,2}:\d{2}))?\s*:\s+([\s\S]+)$/); return m ? { h: m[1] + (m[2] ? '–' + m[2] : ''), t: m[3] } : null; };
+            const lista = (rot, itens, cls) => { if (!(itens || []).length) return; f.append(elD('small', 'ob-folha-rot', rot + (itens.length > 1 ? ' · ' + itens.length : ''))); const ul = elD('ul', cls + ((itens || []).some(t => horaDe(t)) ? ' ob-linha' : '')); itens.forEach(t => { const li = elD('li', ''), h = horaDe(t); if (h) { li.className = 'ob-hr'; li.append(elD('b', 'ob-hora', h.h), elD('span', '', h.t)); } else li.append(elD('span', '', t)); li.append(lapis(t, t), ...notasDe(t)); ul.append(li); }); f.append(ul); };
             lista('Feito', dia.feito, 'ob-feito'); lista('Depois', dia.depois, 'ob-depois'); lista('Decidido', dia.decidido, 'ob-decidido');
             if ((dia.fotos || []).length) { const tira = elD('div', 'ob-tira'), fs = dia.fotos.map(x => typeof x === 'string' ? { arq: x } : x); fs.forEach((fo, n) => { const pol = elD('div', 'ob-pol'), im = elD('img'); im.alt = fo.legenda || 'Obra ' + dia.data; im.loading = 'lazy'; pol.append(im); tira.append(pol); fotoUrl(fo.arq).then(u => { im.src = u; pol.onclick = () => abrePolaroid(fs, n, dia); }).catch(() => pol.remove()); }); f.append(tira); }
             const dn = notasDe(''), fim = elD('div', 'ob-dia-fim'), bd = elD('button', 'ob-anotar'); bd.type = 'button'; bd.innerHTML = icone('pen'); bd.append(' Anotar no dia'); bd.onclick = () => anota(dd, dia, '', 'o dia ' + dia.data.slice(0, 5)); fim.append(...dn, bd); f.append(fim);
+            // v807: dia vira cartão recolhível; o mais novo (e o que tem anotação dela esperando) abre sozinho, os outros mostram só data, título, chip e um resumo do que tem dentro
+            const corpo = elD('div', 'ob-corpo'); [...f.children].slice(1).forEach(n => corpo.append(n)); f.append(corpo);
+            const cnt = (c, um, varios) => { const n = (dia[c] || []).length; return n ? n + ' ' + (n === 1 ? um : varios) : ''; }, nNotas = (dia.notas || []).filter(n => !n.apagado).length;
+            const resumo = [cnt('feito', 'feito', 'feitos'), cnt('decidido', 'decidido', 'decididos'), cnt('depois', 'pra depois', 'pra depois'), cnt('fotos', 'foto', 'fotos'), nNotas ? nNotas + (nNotas === 1 ? ' anotação' : ' anotações') : ''].filter(Boolean).join(' · ');
+            const chev = elD('span', 'ob-chev'); chev.innerHTML = icone('chev'); chev.setAttribute('aria-hidden', 'true'); cab.append(chev);
+            if (resumo) cab.append(elD('small', 'ob-resumo', resumo));
+            if (!obVisto.has(dia.data)) { obVisto.add(dia.data); if (k === 0 || nNotas) obAbertos.add(dia.data); }
+            const poe = ab => { corpo.hidden = !ab; f.classList.toggle('aberta', ab); cab.setAttribute('aria-expanded', String(ab)); ab ? obAbertos.add(dia.data) : obAbertos.delete(dia.data); };
+            cab.setAttribute('role', 'button'); cab.tabIndex = 0; cab.classList.add('ob-cab-bt'); poe(obAbertos.has(dia.data));
+            cab.onclick = () => poe(corpo.hidden); cab.onkeydown = ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); poe(corpo.hidden); } };
             g.append(f);
             if (dir !== 0 && !matchMedia('(prefers-reduced-motion: reduce)').matches && f.animate) f.animate([{ transform: 'translateY(-26px) rotate(' + (gr * 4) + 'deg)', opacity: 0 }, { transform: 'translateY(3px) rotate(' + gr + 'deg)', opacity: 1, offset: .7 }, { transform: 'rotate(' + gr + 'deg)', opacity: 1 }], { duration: 380, delay: k * 60, easing: 'cubic-bezier(.3,.7,.3,1)', fill: 'backwards' });
           });
