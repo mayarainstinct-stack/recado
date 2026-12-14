@@ -40,7 +40,11 @@
         const r = await fetch(url, { headers: h, cache: 'no-store' });
         if (r.status === 403 || r.status === 429) { motivo = 'o GitHub segurou a conexão'; return false; }
         if (!r.ok) { motivo = 'o GitHub não respondeu'; return false; }
-        const j = await r.json(), atual = b64d(j.content || '');
+        const j = await r.json();
+        // Mesma guarda do conteudoSeguro do app (v816): arquivo > 1 MB vem sem conteúdo (encoding "none"); tratar como vazio apagava a caixa toda. Não leu inteiro = não grava.
+        if (!(j && j.encoding === 'base64' && j.content && j.size > 0 && j.size <= 950000)) { motivo = 'a caixa veio vazia ou grande demais (precisa arquivar), não gravei nada pra não apagar as mensagens'; return false; }
+        const atual = b64d(j.content);
+        if (!atual.trim()) { motivo = 'a caixa veio vazia ou grande demais (precisa arquivar), não gravei nada pra não apagar as mensagens'; return false; }
         const w = await fetch(url, { method: 'PUT', headers: h, body: JSON.stringify({ message: msg || 'Pedido de ajuda (chacoalhou o celular)', content: b64e(atual.replace(/\s*$/, '\n') + linha + '\n'), sha: j.sha }) });
         if (w.ok) return true;
         if (w.status !== 409 && w.status !== 422) { motivo = 'o GitHub não aceitou'; return false; }
