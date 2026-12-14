@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-14.821">
+<meta name="app-versao" content="2026-12-14.822">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <title>Recados</title>
@@ -21,7 +21,7 @@
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap" media="print" onload="this.media='all'">
 <script>if (location.hash === '#diagnostico') document.documentElement.classList.add('abre-diag');</script><!-- #469: veio da Máquinas: pinta escuro desde o 1º quadro, sem o fundo claro do app enquanto o script carrega -->
-<link rel="stylesheet" href="base.css?v=2026-12-14.821"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-14.822"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -1496,6 +1496,10 @@ function marcaPend(el, p, falhou) {
 }
 // Falha de envio (v768): o motivo fica no pendente (aparece no balão, inclusive depois de reabrir) e numa lista no aparelho que o próximo envio bem-sucedido grava em _geral/recados/FALHAS-DE-ENVIO.md. Sem token, senha nem conteúdo da mensagem.
 const registraErro = (o, e, st) => { try { window.registraErro(o, e, st); } catch (x) {} };   // anel de erros do socorro.js (v815)
+// v822: arquivo de dados que vem sem a lista esperada (campo ausente, null, objeto no lugar de lista) não derruba a tela: a lista vira vazia, o aviso aparece na tela e o caso vai pro anel de erros
+const objetoDe = d => (d && typeof d === 'object' && !Array.isArray(d)) ? d : {};
+function faltaLista(d, arq, campos, alvo) { const falta = campos.filter(k => !Array.isArray(d[k])); if (!falta.length) return false; falta.forEach(k => { d[k] = []; }); registraErro(arq, 'o arquivo veio sem a lista ' + falta.join(', ') + '; a tela abriu com a lista vazia', 'formato'); if (alvo) alvo.prepend(elD('p', 'pl2-vazio', 'Este arquivo veio incompleto. Mostrando a tela sem esses dados; assim que o arquivo for corrigido, ela volta ao normal.')); return true; }
+const soObjetos = l => l.filter(x => x && typeof x === 'object');
 const FALHAS_KEY = 'falhas-envio', FALHAS_ARQ = '_geral/recados/FALHAS-DE-ENVIO.md';
 function motivoCurto(e) {
   e = e || {};
@@ -3015,7 +3019,8 @@ const PASTA_TRAB = 'Trabalho';
 // v821: o menu do trabalho (menu/menu-trabalho.json, que a Lyra continua mantendo) vira a pasta "Trabalho" do Menu, montada na hora; menu.json que já tenha uma pasta com esse nome vence.
 function pastaTrabalho(itens) { return { tipo: 'grupo', icone: 'work', nome: PASTA_TRAB, sub: 'Agenda, checklist, projetos e horas', donos: ['lyra'], itens: itens || [], __trab: true }; }
 async function menuComTrabalho() {
-  const itens = JSON.parse(await lerArquivo('menu/menu.json')).itens;
+  const itens = objetoDe(JSON.parse(await lerArquivo('menu/menu.json'))).itens;
+  if (!Array.isArray(itens)) { registraErro('menu.json', 'o menu veio sem a lista itens', 'formato'); return []; }   // v822
   if (itens.some(i => i.nome === PASTA_TRAB)) return itens;
   try { const t = JSON.parse(await lerArquivo('menu/menu-trabalho.json')).itens; if (Array.isArray(t) && t.length) return [pastaTrabalho(t), ...itens]; registraErro('menu-trabalho.json', 'sem itens'); }
   catch (e) { registraErro('menu-trabalho.json', e); }
@@ -5133,7 +5138,7 @@ function abreMaquinas(m) {
   tela(m.nome, async c => {
     painel.style.setProperty('--c', '#EC4899');
     const p = skCarga(); c.append(p);
-    let d; try { d = JSON.parse(await lerArquivo(m.arq)); } catch (e) { p.textContent = msgErro(e, 'abrir esta tela'); return; }
+    let d; try { d = objetoDe(JSON.parse(await lerArquivo(m.arq))); } catch (e) { p.textContent = msgErro(e, 'abrir esta tela'); return; }
     p.remove();
     const ms = d.maquinas || [];
     const g = elD('div', 'mq-grade'); c.append(g);
@@ -5593,8 +5598,9 @@ function abreMusica(m) {
   tela(m.nome, async c => {
     painel.classList.add('tema-musica'); c.classList.add('t-musica');
     const p = skCarga(); c.append(p); let d;
-    try { d = JSON.parse(await lerArquivo(m.arq)); } catch (e) { p.textContent = msgErro(e, 'abrir esta tela'); return; }
+    try { d = objetoDe(JSON.parse(await lerArquivo(m.arq))); } catch (e) { p.textContent = msgErro(e, 'abrir esta tela'); return; }
     p.remove();
+    faltaLista(d, m.arq, ['itens'], c); d.itens = soObjetos(d.itens);   // v822
     const ET = d.etapas || ['Ideia', 'Rascunho', 'Gravar', 'Mixar', 'Finalizar'], vivos = sec => d.itens.filter(i => i.secao === sec && !i.apagado && !(sec === 'ideia' && i.virou));   // 5d (#449): ideia que virou música sai da lista, dos chips, do Vai pra e da contagem
     let aba = store.get('mus-aba') || 'pratica', cuSub = store.get('mus-cuidar') || 'vitrine';
     const NE = ET.length, ABA_ORD = ['pratica', 'setup', 'manut', 'musica', 'ideia', 'painel'], ROT_ABA = { painel: 'Resumo', musica: 'Músicas', pratica: 'Tocar', manut: 'Cuidar', setup: 'Setup', ideia: 'Ideias' }, ICO_ABA = { painel: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 15a8 8 0 0 1 16 0"/><path d="M12 15l4-5"/><path d="M4 19h16"/></svg>', musica: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>', pratica: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l4 18H5z"/><path d="M12 16l5-9"/><path d="M8 16h8"/></svg>', manut: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.8-3.8a6 6 0 0 1-7.9 7.9l-6.9 6.9a2.1 2.1 0 0 1-3-3l6.9-6.9a6 6 0 0 1 7.9-7.9z"/></svg>', setup: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="12" r="3"/><path d="M15 9h3M15 12h3M15 15h3"/></svg>', ideia: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg>' }, rolagem = {};   // 2a do JWA (25/11): ícone por aba, deslizar troca de seção e cada aba guarda a rolagem
@@ -6474,7 +6480,7 @@ function abreObra(m) {
   tela(m.nome, async c => {
     painel.style.setProperty('--c', '#F97316'); c.classList.add('ob-tela');
     const nota = elD('p', 'p-nota', 'Carregando o mural…'); c.append(nota);
-    let d; try { d = JSON.parse(await lerArquivo(m.arq || 'casa/obra-mural.json')); } catch (e) { nota.textContent = msgErro(e, 'abrir o mural'); return; }
+    let d; try { d = objetoDe(JSON.parse(await lerArquivo(m.arq || 'casa/obra-mural.json'))); } catch (e) { nota.textContent = msgErro(e, 'abrir o mural'); return; }
     nota.remove();
     // Edição pelo app (May, 09/11/2026): cartão editado/apagado/novo mora em casa/edicoes/obra.json (chave = id ou arq), somado por cima do mural
     let O = null; try { O = await ovAbre('casa/edicoes/obra.json'); } catch (e) {}
@@ -6631,8 +6637,8 @@ function abreIdeias(m) {
   tela(m.nome, async c => {
     painel.style.setProperty('--c', '#FACC15'); c.classList.add('ie-tela');
     const nota = elD('p', 'p-nota', 'Carregando o quadro…'); c.append(nota);
-    let d; try { d = JSON.parse(await lerArquivo(arq)); } catch (e) { nota.textContent = msgErro(e, 'abrir o quadro'); return; }
-    nota.remove();
+    let d; try { d = objetoDe(JSON.parse(await lerArquivo(arq))); } catch (e) { nota.textContent = msgErro(e, 'abrir o quadro'); return; }
+    nota.remove(); faltaLista(d, arq, ['postits'], c); d.postits = soObjetos(d.postits);   // v822
     const TELAS = { quadro: [['esperando', 'Esperando'], ['fazendo', 'Fazendo']], revisao: [['aguardando', 'Aguardando'], ['revisando', 'Revisando']] }, NOME_EST = { concluido: 'concluído', aguardando: 'aguardando revisão', revisando: 'Sigma revisando' };
     const abas = [['quadro', 'Planejado'], ['revisao', 'Revisão'], ['feitos', 'Concluído']], nav = elD('nav', 'ie-abas'), tr = elD('div', 'ie-trilho'), busca = elD('input', 'ie-busca'); busca.type = 'search'; busca.placeholder = 'Procurar em todas as tarefas (até nas concluídas)'; busca.enterKeyHint = 'search';
     const caixa = elD('div', 'id-nova ie-nova'), ta = elD('textarea'); ta.rows = 1; ta.placeholder = 'Novo pedido (@Orfeu manda direto)'; ta.enterKeyHint = 'send';
@@ -6818,8 +6824,8 @@ function abrePlanta(m) {   // planta com cara de AutoCAD (May 15:50); metade de 
     const cor = (COR_ASSUNTO.find(([re]) => re.test('Casa')) || [])[1] || 'var(--accent)'; painel.style.setProperty('--c', cor); c.classList.add('pl-tela');
     cabecalho({ icone: 'home', sub: 'Toca num cômodo' });
     const nota = elD('p', 'p-nota', 'Carregando a planta…'); c.append(nota);
-    let d; try { d = JSON.parse(await lerArquivo(m.arq)); } catch (e) { nota.textContent = msgErro(e, 'abrir a planta'); return; }
-    nota.remove();
+    let d; try { d = objetoDe(JSON.parse(await lerArquivo(m.arq))); } catch (e) { nota.textContent = msgErro(e, 'abrir a planta'); return; }
+    nota.remove(); faltaLista(d, m.arq, ['comodos'], c); d.comodos = soObjetos(d.comodos);   // v822
     // Edição pelo app (May, 09/11/2026): coisa de cômodo editada/apagada/nova mora em casa/edicoes/planta.json (chave = cômodo|nome original), somada por cima da planta
     let OP = null; try { OP = await ovAbre('casa/edicoes/planta.json'); } catch (e) {}
     if (OP) { const por = {}; OP.itens.forEach(x => { por[x.id] = x; });
@@ -8420,8 +8426,10 @@ function abreAlbumViagem(v, comTx) {   // álbum da viagem que já foi (May 13/1
 function abreViagens(m) {
   tela(m.nome, async c => {
     const p = skCarga(); c.append(p);
-    let d; try { d = JSON.parse(await lerArquivo(m.arq)); } catch (e) { p.textContent = msgErro(e, 'abrir esta tela'); return; }
+    let d; try { d = objetoDe(JSON.parse(await lerArquivo(m.arq))); } catch (e) { p.textContent = msgErro(e, 'abrir esta tela'); return; }
     p.remove();
+    if (faltaLista(d, m.arq, ['viagens'], c)) return;   // v822: sem a lista de treinos/viagens a tela mostra o aviso em vez de ficar branca
+    d.viagens = soObjetos(d.viagens); d.viagens.forEach(v => { if (!Array.isArray(v.listas)) v.listas = []; });
     if (m.arq === 'menu/treino.json') {   // feito do treino no JSON (Sigma #151, 12/11/2026): passa as marcas desta semana guardadas no aparelho uma vez
       d.feitos = d.feitos || {}; const novos = {};
       d.viagens.forEach(v => { v._arq = m.arq; v._json = true; v._semana = true; v._feitos = d.feitos; v.listas.forEach(l => { const ant = store.get('viagem:' + v.id + ':' + l.id); if (!ant) return; try { JSON.parse(ant).forEach(id => { const k = v.id + ':' + l.id + ':' + id; if (dataFeito(d.feitos[k]) < segundaDe()) { d.feitos[k] = edAgora(); novos[k] = d.feitos[k]; } }); } catch (e) {} }); });
@@ -8762,7 +8770,7 @@ async function midiaAplica(grupos) {   // junta as edições: título/nota mudad
 function abreImagens(m) {
   tela(m.nome, async c => {
     const p = skCarga(); c.append(p);
-    let d, O; try { d = JSON.parse(await lerArquivo(m.arq)); O = await midiaAplica(d.grupos); } catch (e) { p.textContent = msgErro(e, 'abrir esta tela'); return; }
+    let d, O; try { d = objetoDe(JSON.parse(await lerArquivo(m.arq))); faltaLista(d, m.arq, ['grupos'], c); d.grupos = soObjetos(d.grupos); d.grupos.forEach(g => { if (!Array.isArray(g.imagens)) g.imagens = []; }); O = await midiaAplica(d.grupos); } catch (e) { p.textContent = msgErro(e, 'abrir esta tela'); return; }
     p.textContent = 'Toca num álbum pra abrir.';
     cabecalho({ sub: d.grupos.length + ' álbuns', acao: { icone: 'plus', rotulo: 'Imagem nova', fn: () => edFormulario({ titulo: 'Imagem nova', campos: [{ nome: 'grupo', rotulo: 'Álbum', tipo: 'escolha', opcoes: d.grupos.map(g => g.nome), obrigatorio: true }, { nome: 'arq', rotulo: 'Foto', tipo: 'foto', obrigatorio: true }, { nome: 'titulo', rotulo: 'Título', tipo: 'texto' }, { nome: 'nota', rotulo: 'Nota', tipo: 'texto_longo' }], aoSalvar: async v => { await O.op({ tipo: 'lanca', item: { id: v.arq, novo: true, ...v, criado: edAgora() } }, 'Imagem nova pelo app'); desenhaTela(); } }) } });
     if (m.estilo === 'estudio') return estudio(c, d.grupos.filter(g => g.imagens.length), m, p);
@@ -8782,8 +8790,9 @@ function abreMarca(m) {
   tela(m.nome, async c => {
     c.classList.add('mc-tela');
     const p = skCarga(); c.append(p);
-    let d; try { d = JSON.parse(await lerArquivo(m.arq)); } catch (e) { p.textContent = msgErro(e, 'abrir esta tela'); return; }
-    p.remove(); cabecalho({ sub: d.marcas.length + ' marcas' });
+    let d; try { d = objetoDe(JSON.parse(await lerArquivo(m.arq))); } catch (e) { p.textContent = msgErro(e, 'abrir esta tela'); return; }
+    p.remove(); faltaLista(d, m.arq, ['marcas'], c); d.marcas = soObjetos(d.marcas);   // v822
+    cabecalho({ sub: d.marcas.length + ' marcas' });
     d.marcas.forEach(x => {
       const sec = elD('section', 'mc-marca'); sec.style.setProperty('--mc', x.cor || '#B3261E');
       const topo = elD('div', 'mc-topo'); topo.append(elD('h3', '', x.nome), elD('small', '', x.sub || '')); sec.append(topo);
@@ -8838,7 +8847,7 @@ function estudio(c, gs, m, p) {
 function abreVideos(m) {
   tela(m.nome, async c => {
     const p = skCarga(); c.append(p);
-    let d, O; try { d = JSON.parse(await lerArquivo(m.arq)); O = await ovAbre(MIDIA_OV); } catch (e) { p.textContent = msgErro(e, 'abrir esta tela'); return; }
+    let d, O; try { d = objetoDe(JSON.parse(await lerArquivo(m.arq))); O = await ovAbre(MIDIA_OV); } catch (e) { p.textContent = msgErro(e, 'abrir esta tela'); return; }
     const por = {}; O.itens.forEach(x => { por[x.id] = x; });
     const vs = (d.videos || []).filter(v => !(por[v.arq] && por[v.arq].apagado)).map(v => { const o = por[v.arq]; return o ? { ...v, ...(o.titulo != null ? { titulo: o.titulo } : {}), ...(o.nota != null ? { nota: o.nota } : {}) } : v; });
     const camposV = [{ nome: 'titulo', rotulo: 'Título', tipo: 'texto', obrigatorio: true }, { nome: 'nota', rotulo: 'Nota', tipo: 'texto_longo' }];
@@ -9307,7 +9316,7 @@ function agFiltra(c, q) {   // pesquisa da Agenda da Geral: acha em tudo (també
 function abreAgenda(m) {
   tela(m.nome, async c => {
     const p = skCarga(); c.append(p);
-    let md, FONTE = null; try { const bruto = await lerArquivo(m.arq); if (/\.json$/i.test(m.arq || '')) FONTE = JSON.parse(bruto); else md = bruto; } catch (e) { p.textContent = msgErro(e, 'abrir esta tela'); return; }
+    let md, FONTE = null; try { const bruto = await lerArquivo(m.arq); if (/\.json$/i.test(m.arq || '')) FONTE = objetoDe(JSON.parse(bruto)); else md = bruto; } catch (e) { p.textContent = msgErro(e, 'abrir esta tela'); return; }
     p.remove();
     if (FONTE && Array.isArray(FONTE.itens) && /agenda-da-semana/.test(m.arq || '')) { agendaSemanaTrab(c, FONTE); return; }   // agenda da semana do Trabalho: layout do PDF
     const AGASS = FONTE && FONTE.cores_por_assunto ? swAssuntoFn(FONTE) : null; agTiposAtual = AGASS ? AGASS.lista : null;   // cor por assunto (agenda pessoal)
@@ -9501,8 +9510,9 @@ function abreExames(m) {
   tela(m.nome, async c => {
     c.classList.add('sl-tela', 'ex-tela');
     const p = skCarga(); c.append(p); let d;
-    try { d = JSON.parse(await lerArquivo(m.arq)); } catch (e) { p.textContent = msgErro(e, 'abrir esta tela'); return; }
-    p.remove();
+    try { d = objetoDe(JSON.parse(await lerArquivo(m.arq))); } catch (e) { p.textContent = msgErro(e, 'abrir esta tela'); return; }
+    p.remove(); if (faltaLista(d, m.arq, ['exames', 'abas'], c)) return;   // v822: sem exames ou sem abas a tela mostra o aviso (antes: d.abas[0].id derrubava)
+    d.exames = soObjetos(d.exames); d.abas = soObjetos(d.abas); d.exames.forEach(x => { if (!Array.isArray(x.pontos)) x.pontos = []; });
     // Exames editáveis (Sigma #151, 12/11/2026): lança, edita e apaga resultado direto no saude/exames.json; apagar só marca "apagado" (nada se apaga)
     const vivosEx = () => d.exames.forEach(x => { x._todos = x._todos || x.pontos; x.pontos = x._todos.filter(q => !q.apagado); });
     vivosEx(); d.exames = d.exames.filter(x => x.pontos.length || x._todos.length);
@@ -10474,7 +10484,7 @@ function abreConsultas(m) {
   tela(m.nome, async c => {
     c.classList.add('sl-tela', 'vs-tela', 'cs-tela'); painel.classList.add('tema-saude');
     const p = skCarga(); c.append(p); let d;
-    try { d = JSON.parse(await lerArquivo(m.arq || 'menu/agenda.json')); } catch (e) { p.textContent = msgErro(e, 'abrir esta tela'); return; }
+    try { d = objetoDe(JSON.parse(await lerArquivo(m.arq || 'menu/agenda.json'))); } catch (e) { p.textContent = msgErro(e, 'abrir esta tela'); return; }
     p.remove();
     const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
     const todas = (d.secoes || []).flatMap(s => s.itens || []).filter(x => !x.apagado && x.tipo === 'consulta').map(x => ({ x, dt: consultaData(x) })).filter(o => o.dt);
@@ -10514,7 +10524,7 @@ function abreVisual(m) {
   tela(m.nome, async c => {
     c.classList.add('sl-tela', 'vs-tela');
     const p = skCarga(); c.append(p); let d;
-    try { d = JSON.parse(await lerArquivo(m.arq)); } catch (e) { p.textContent = msgErro(e, 'abrir esta tela'); return; }
+    try { d = objetoDe(JSON.parse(await lerArquivo(m.arq))); } catch (e) { p.textContent = msgErro(e, 'abrir esta tela'); return; }
     const edArq = m.arq.replace(/[^/]+$/, 'edicoes/') + m.arq.split('/').pop();   // listas e passos marcáveis e editáveis sem Claude (Sigma #223): a edição mora à parte (saude/visual/edicoes/<tela>.json), o JSON da tela continua só o que veio da fonte
     let VE = { itens: [] }; try { VE = JSON.parse(await lerArquivo(edArq)); VE.itens = VE.itens || []; } catch (e) { VE = { itens: [] }; }
     // Fonte única (#162): item { ref: "<tela>:<id>" } é lido do item de mesmo id na tela <tela>.json da mesma pasta (ex.: plano:exame-sangue-13-11); campos escritos junto da ref valem por cima. Se a outra tela não abrir ou o id não existir, o item sai e a aba mostra um aviso
@@ -10921,7 +10931,7 @@ function abreProjetosMay(m) {
   });
   tela(m.nome, async c => {
     c.classList.add('pjm-tela'); pjmCarregaFontes(); const sk = skCarga(3); c.append(sk);
-    try { D = JSON.parse(await lerArquivo(m.arq)); } catch (e) { sk.textContent = msgErro(e, 'abrir esta tela'); return; }
+    try { D = objetoDe(JSON.parse(await lerArquivo(m.arq))); } catch (e) { sk.textContent = msgErro(e, 'abrir esta tela'); return; }
     sk.remove(); cabecalho({ sub: (D.projetos || []).length + ' projetos' });
     const lista = elD('div', 'pjm-lista');
     (D.projetos || []).forEach(p => {
@@ -10939,7 +10949,7 @@ function abreProjetosMay(m) {
 function abreBanco(m) {
   tela(m.nome, async c => {
     c.classList.add('bh-tela'); const sk = skCarga(); c.append(sk);
-    let D; try { D = JSON.parse(await lerArquivo(m.arq)); } catch (e) { sk.textContent = msgErro(e, 'abrir esta tela'); return; }
+    let D; try { D = objetoDe(JSON.parse(await lerArquivo(m.arq))); } catch (e) { sk.textContent = msgErro(e, 'abrir esta tela'); return; }
     sk.remove();
     const cartao = k => { const d = elD('div', 'nx-num nx-' + (k.tom || 'neutro')); d.append(elD('small', 'nx-rot', k.rotulo), elD('b', 'nx-val', k.valor)); return d; };
     const grade = lista => { const g = elD('section', 'nx-cartao bh-ext'); lista.forEach(k => { const l = elD('div', 'bh-lanc bh-' + (k.tom || 'neutro')); l.append(elD('span', 'bh-rot', k.rotulo), elD('i', 'bh-pt'), elD('b', 'nx-mono bh-val', k.valor)); g.append(l); }); return g; };   // #318 3/5: extrato (rótulo ..... valor), os mesmos números de antes
@@ -11019,6 +11029,7 @@ async function abreCatalogo() {
     const p = skCarga(); c.append(p);
     try { catalogo = JSON.parse(await lerArquivo('catalogo/catalogo.json')); }
     catch (e) { p.textContent = msgErro(e, 'abrir o catálogo'); return; }
+    catalogo = objetoDe(catalogo); faltaLista(catalogo, 'catalogo/catalogo.json', ['categorias'], c);   // v822
     p.textContent = 'Atualizado em ' + catalogo.atualizado + ' · sempre do mais barato pro mais caro.';
     try { CAT_OV = await ovAbre('catalogo/edicoes.json'); } catch (e) { CAT_OV = null; }   // v811 (#565): itens novos feitos pelo app moram em catalogo/edicoes.json, somados por cima
     if (CAT_OV) CAT_OV.itens.filter(x => x.novo && !x.apagado).forEach(x => { const cat = catalogo.categorias.find(z => z.nome === x.categoria); if (!cat || cat.itens.some(i => i._id === x.id)) return; const it = { _id: x.id, nome: x.nome, preco: +x.preco || 0, unidade: x.unidade || '', medidas: x.medidas || '', detalhe: x.detalhe || '', links: x.link ? [['Ver na loja', x.link]] : [] }; const k = cat.itens.findIndex(i => it.preco > 0 && i.preco > it.preco); if (k < 0) cat.itens.push(it); else cat.itens.splice(k, 0, it); });
