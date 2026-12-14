@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-14.812">
+<meta name="app-versao" content="2026-12-14.813">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <title>Recados</title>
@@ -21,7 +21,7 @@
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap" media="print" onload="this.media='all'">
 <script>if (location.hash === '#diagnostico') document.documentElement.classList.add('abre-diag');</script><!-- #469: veio da Máquinas: pinta escuro desde o 1º quadro, sem o fundo claro do app enquanto o script carrega -->
-<link rel="stylesheet" href="base.css?v=2026-12-14.812"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-14.813"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -6448,7 +6448,7 @@ function abreObra(m) {
     const novoCartao = async () => { const a = abas.find(z => z.id === aba); if (!a || a.fonte) { showNote('Esta aba é o diário: usa Lançar um dia.'); return; } const t = await edEscolhe('Cartão novo', [['nota', 'Nota (papel colorido)'], ['valor', 'Valor (orçamento)'], ['peca', 'Peça (com foto)']]); if (!t) return; edFormulario({ titulo: 'Cartão novo', campos: CAMPOS_OB[t], v: { cor: 'amarelo' }, aoSalvar: async v => { v = deForm(v); const item = { id: edNovoId(v.titulo), tipo: t, ...v, aba: a.id, novo: true, criado: edAgora() }; a.cartoes.push({ ...item }); if (O) await O.op({ tipo: 'lanca', item }, 'Cartão novo da obra pelo app'); pinta(0); } }); };
     cabecalho({ icone: 'ruler', sub: 'Piscina e fundo · mural' });
     const nav = elD('nav', 'ob-abas'), parede = elD('div', 'ob-parede'), cacheFonte = {}; c.append(nav, parede, botaoNovo('Novo cartão', novoCartao));
-    const abas = d.abas || []; let aba = (abas[0] || {}).id;
+    const abas = d.abas || []; let aba = (abas[0] || {}).id; const gruposAbertos = new Set();
     const rs = v => 'R$ ' + Math.round(v).toLocaleString('pt-BR');
     const fonte = f => elD('small', 'ob-fonte', f ? 'fonte: ' + f : '');
     const cartao = (x, k, fotos) => {
@@ -6551,9 +6551,26 @@ function abreObra(m) {
         return;
       }
       parede.classList.remove('ob-pc');
-      const fotos = (a.cartoes || []).filter(x => x.tipo === 'foto').map(x => x.arq);
-      const g = elD('div', 'ob-grade' + (a.cartoes.every(x => x.tipo === 'foto') ? ' ob-fotos' : ''));
-      a.cartoes.forEach((x, k) => g.append(cartao(x, k, fotos))); parede.append(g);
+      // Grupos (May, 14/12/2026): aba com "grupos" no JSON separa os cartões por x.grupo; grupo "recolhido" fecha e só carrega as imagens ao abrir; x.sub põe um subtítulo (ex.: a data da versão) dentro do grupo
+      const fotosDe = l => l.filter(x => x.tipo === 'foto').map(x => x.arq);
+      const grade = lista => { const g = elD('div', 'ob-grade' + (lista.every(x => x.tipo === 'foto') ? ' ob-fotos' : '')), fs = fotosDe(lista); lista.forEach((x, k) => g.append(cartao(x, k, fs))); return g; };
+      const subGrade = lista => { const w = elD('div', 'ob-subs'); let ini = 0; for (let i = 1; i <= lista.length; i++) { if (i < lista.length && (lista[i].sub || '') === (lista[ini].sub || '')) continue; if (lista[ini].sub) w.append(elD('h4', 'ob-sub-tit', lista[ini].sub)); w.append(grade(lista.slice(ini, i))); ini = i; } return w; };
+      let g;
+      if ((a.grupos || []).length) {
+        g = elD('div', 'ob-grupos'); const cs = a.cartoes || [], soltos = cs.filter(x => !a.grupos.some(z => z.id === x.grupo));
+        if (soltos.length) g.append(grade(soltos));
+        a.grupos.forEach(gr => {
+          const lista = cs.filter(x => x.grupo === gr.id); if (!lista.length) return;
+          const chave = a.id + '/' + gr.id, tit = gr.nome + ' · ' + lista.length + (lista.length === 1 ? ' imagem' : ' imagens');
+          if (!gr.recolhido) { const sec = elD('section', 'ob-grupo ob-grupo-aberto' + (gr.destaque ? ' ob-grupo-atual' : '')); sec.append(elD('h3', 'ob-grupo-tit', gr.nome), subGrade(lista)); g.append(sec); return; }
+          const det = elD('details', 'ob-grupo ob-grupo-rec'), sum = elD('summary', '', tit); det.append(sum);
+          const enche = () => { if (!det.querySelector('.ob-subs')) det.append(subGrade(lista)); };
+          if (gruposAbertos.has(chave)) { det.open = true; enche(); }
+          det.addEventListener('toggle', () => { if (det.open) { gruposAbertos.add(chave); enche(); } else gruposAbertos.delete(chave); });
+          g.append(det);
+        });
+      } else g = grade(a.cartoes || []);
+      parede.append(g);
       if (dir) entraDoLado(parede, dir);
       if (dir !== 0 && !matchMedia('(prefers-reduced-motion: reduce)').matches) [...g.children].forEach((el, k) => { if (el.animate) el.animate([{ transform: 'translateY(-26px) rotate(' + (el.dataset.r * 4) + 'deg)', opacity: 0 }, { transform: 'translateY(3px) rotate(' + el.dataset.r + 'deg)', opacity: 1, offset: .7 }, { transform: 'rotate(' + el.dataset.r + 'deg)', opacity: 1 }], { duration: 380, delay: k * 45, easing: 'cubic-bezier(.3,.7,.3,1)', fill: 'backwards' }); });   // cada papel é pregado na parede, um depois do outro
     };
