@@ -157,7 +157,9 @@ button.rs-t{cursor:pointer}button.rs-t:hover,button.rs-t:focus-visible{transform
 // cor de cada console = a mesma da página Jogos; PC na cor do robô que mora nele. Números = os da página Jogos (gerados com as mesmas regras).
 const REPO="mayarainstinct-stack/Inst",TOKEN=(()=>{try{return localStorage.getItem("gh-token")||""}catch(e){return""}})()
 const apiDe=p=>"https://api.github.com/repos/"+REPO+"/contents/"+p.split("/").map(encodeURIComponent).join("/")
-const gh=(p,raw)=>fetch(apiDe(p),{cache:"no-cache",headers:{Authorization:"Bearer "+TOKEN,Accept:raw?"application/vnd.github.raw":"application/vnd.github+json"}})
+// v830: todo fetch daqui tem tempo limite (20 s pra ler JSON, 45 s pra baixar foto, 90 s pra gravar); estourou = demora, que repete pela escada do socorro.js
+const ft=(url,op,ms)=>{const c=new AbortController(),tm=setTimeout(()=>c.abort(),window.socorroTempo||ms||20000);return fetch(url,Object.assign({},op,{signal:c.signal})).finally(()=>clearTimeout(tm))}
+const gh=(p,raw)=>ft(apiDe(p),{cache:"no-cache",headers:{Authorization:"Bearer "+TOKEN,Accept:raw?"application/vnd.github.raw":"application/vnd.github+json"}},raw?45000:20000)
 const ROBO={orfeu:["Orfeu","#E31B23","avatares/orfeu-96.png"],nyx:["Nyx","#6FCF00","avatares/nyx-96.png"],vega:["Vega","#1D4ED8","avatares/vega-96.png"],hermes:["Hermes","#FFCB05","avatares/hermes-96.png"],lyra:["Lyra","#FF3EC8","avatares/lyra-96.png"],sigma:["Sigma","#9333EA","avatares/sigma-96.png"]}
 const MARCA={ps1:"PlayStation",ps2:"PlayStation",ps4:"PlayStation",ps5:"PlayStation",switch:"Nintendo","3ds":"Nintendo",snes:"Nintendo",n64:"Nintendo",x360:"Xbox"}
 const CURTO={ps1:"PS1",ps2:"PS2",ps4:"PS4",ps5:"PS5",switch:"Switch","3ds":"3DS",snes:"SNES",x360:"360"}
@@ -235,6 +237,7 @@ function logo(x){const k=x.robo?"pc":MARCA_SVG[x.console];if(!k)return Promise.r
 // v808 (May 11/12: "as fotos dos PCs sumiram"): a causa da falha, a mesma leitura da v804 nas outras telas; nunca quadrado vazio no escuro
 function falhaGh(r){const e=new Error("gh "+r.status);e.st=r.status;e.resta=r.headers.get("x-ratelimit-remaining");e.volta=+r.headers.get("x-ratelimit-reset")||0;return e}
 function causaGh(e,o){const st=e&&e.st||0,hora=e&&e.volta?new Date(e.volta*1000).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}):""
+if(!st&&e&&e.name==="AbortError")return"O GitHub demorou demais: "+o+" não carregaram. Abre a tela de novo daqui a pouco."
 if(!st&&(navigator.onLine===false||e instanceof TypeError))return"Sem internet: "+o+" não carregaram. Quando a conexão voltar, abre a tela de novo."
 if(st===401)return o[0].toUpperCase()+o.slice(1)+" não carregaram: a chave do GitHub guardada neste aparelho venceu ou foi trocada. Abre os recados e cola a chave nova."
 if((st===403||st===429)&&(e.resta==="0"||st===429))return o[0].toUpperCase()+o.slice(1)+" não carregaram: o GitHub limitou as consultas por agora"+(hora?" e libera às "+hora:"")+". Depois disso é só abrir a tela de novo."
@@ -252,11 +255,24 @@ const volta=()=>{if(history.length>1&&/app\.html/.test(document.referrer))histor
 // ===== Editar a coleção pelo app (May, 09/11/2026: tudo editável, sem Claude): grava direto em casa/maquinas.json; apagar só marca "apagado" (com data e hora) e tem desfazer
 const ARQ="casa/maquinas.json",agoraBr=()=>{const d=new Date(),p=n=>String(n).padStart(2,"0");return p(d.getDate())+"/"+p(d.getMonth()+1)+"/"+d.getFullYear()+" "+p(d.getHours())+":"+p(d.getMinutes())}
 const b64e=t=>{let b="";new TextEncoder().encode(t).forEach(c=>b+=String.fromCharCode(c));return btoa(b)},b64d=t=>new TextDecoder().decode(Uint8Array.from(atob(t.replace(/\s/g,"")),c=>c.charCodeAt(0)))
+// v830: grava com a escada única do socorro.js (ESCADA_GRAVACAO), tempo limite em toda chamada e a CAUSA de cada falha. 401/403/404 e arquivo com defeito não repetem; conflito (409), GitHub instável (5xx), demora e rede que oscila repetem relendo o arquivo.
+// Toda "muda" tem que ser idempotente: se o PUT gravou mas a resposta se perdeu, a releitura já traz a entrada e a muda não duplica; se nada mudou, não grava de novo.
+let causaGrava=""
+const causaDe=(st,aborto,defeito)=>defeito?"o arquivo da coleção veio com defeito e não dá pra gravar em cima dele.":st===401?"a chave do GitHub guardada neste aparelho venceu ou foi trocada. Abre os recados e cola a chave nova.":st===403?"a chave do GitHub deste aparelho não tem permissão pra gravar, ou o GitHub limitou as consultas por agora.":st===404?"o arquivo da coleção não está no repositório (foi apagado ou mudou de lugar).":aborto?"a internet demorou demais pra responder.":st>=500?"o GitHub está instável agora.":st===409||st===422?"outra gravação aconteceu ao mesmo tempo e não deu pra juntar.":st?"o GitHub recusou o pedido ("+st+").":"sem internet ou a conexão caiu."
 async function grava(muda,msg){
-  for(let t=0;t<4;t++){try{const r=await gh(ARQ,false);if(!r.ok)return null;const j=await r.json(),d=JSON.parse(b64d(j.content));muda(d)
-    const w=await fetch(apiDe(ARQ),{method:"PUT",headers:{Authorization:"Bearer "+TOKEN,Accept:"application/vnd.github+json"},body:JSON.stringify({message:msg,content:b64e(JSON.stringify(d,null,1)+"\n"),sha:j.sha})})
-    if(w.ok)return d;if(w.status!==409&&w.status!==422)return null}catch(e){if(t===3)return null}await new Promise(o=>setTimeout(o,600))}return null}
-const salva=async(muda,msg)=>{const ok=await grava(muda,msg);if(!ok)aviso("Não guardou: confere a internet e tenta de novo.");return !!ok}
+  const N=window.ESCADA_GRAVACAO.length+1;causaGrava=""
+  for(let t=0;t<N;t++){let st=0,ab=false,df=false
+    try{const r=await gh(ARQ,false);if(!r.ok)st=r.status;else{const j=await r.json();let d;try{d=JSON.parse(b64d(j.content))}catch(x){df=true;throw x}
+      const antes=JSON.stringify(d);muda(d);if(JSON.stringify(d)===antes)return d   // já estava lá (resposta perdida da tentativa anterior) ou nada a mudar
+      const w=await ft(apiDe(ARQ),{method:"PUT",headers:{Authorization:"Bearer "+TOKEN,Accept:"application/vnd.github+json"},body:JSON.stringify({message:msg,content:b64e(JSON.stringify(d,null,1)+"\n"),sha:j.sha})},90000)
+      if(w.ok)return d;st=w.status}}catch(e){ab=!!e&&e.name==="AbortError"}
+    causaGrava=causaDe(st,ab,df)
+    const repete=!df&&(st===409||st===422||st>=500||(st===0&&(ab||navigator.onLine!==false)))
+    if(!repete||t===N-1){try{window.registraErro("maquinas: gravar a coleção",causaGrava+" ("+msg+")",st||(ab?"tempo":"sem rede"))}catch(x){}return null}
+    await window.esperaGravacao(t)}
+  return null}
+const salva=async(muda,msg)=>{const ok=await grava(muda,msg);return !!ok}
+const semGuardar=()=>"Não guardou: "+causaGrava
 function aviso(t){document.querySelector(".ed-faixa")?.remove();const f=el("div","ed-faixa",t);document.body.append(f);setTimeout(()=>f.remove(),5000)}
 function faixaDesfazer(t,fn){document.querySelector(".ed-faixa")?.remove();const f=el("div","ed-faixa"),b=el("button","","Desfazer");b.type="button";const fim=setTimeout(()=>f.remove(),8000);b.onclick=()=>{clearTimeout(fim);f.remove();fn()};f.append(el("span","",t),b);document.body.append(f)}
 const CAMPOS=[["nome","Nome",0,1],["apelido","Apelido"],["modelo","Modelo"],["onde","Onde fica"],["dono","De quem"],["papel","Papel"],["desde","Desde"],["como_veio","Como veio",1],["controles","Controles",1],["estado","Estado",1],["historia","História",1],["acessorios","Acessórios (um por linha)",2],["conquistas","Insígnias (uma por linha)",2],["falta","A descobrir (um por linha)",2]]
@@ -266,14 +282,15 @@ function formulario(titulo,x,aoSalvar,aoApagar){
   const er=el("p","ed-erro");er.hidden=true;const ac=el("div","ed-acoes"),ok=el("button","ed-ok","Guardar");ok.type="submit";ac.append(ok)
   if(aoApagar){const ap=el("button","ed-link","Apagar");ap.type="button";ap.onclick=()=>{fecha();aoApagar()};ac.append(ap)}
   const cancela=el("button","ed-link","Cancelar");cancela.type="button";cancela.style.color="var(--texto3)";cancela.onclick=fecha;ac.append(cancela);card.append(er,ac)
-  card.onsubmit=async e=>{e.preventDefault();const v={};for(const [n,,tp] of CAMPOS){const t=els[n].value.trim();v[n]=tp===2?t.split(/\r?\n/).map(a=>a.trim()).filter(Boolean):t}
-    if(!v.nome){er.textContent="Falta preencher: Nome";er.hidden=false;return}ok.disabled=true;await aoSalvar(v);fecha()}
+  card.onsubmit=async e=>{e.preventDefault();er.hidden=true;const v={};for(const [n,,tp] of CAMPOS){const t=els[n].value.trim();v[n]=tp===2?t.split(/\r?\n/).map(a=>a.trim()).filter(Boolean):t}
+    if(!v.nome){er.textContent="Falta preencher: Nome";er.hidden=false;return}ok.disabled=true;ok.textContent="Guardando…";const r=await aoSalvar(v);if(r===false){er.textContent=semGuardar()+" O que você escreveu continua aqui.";er.hidden=false;ok.disabled=false;ok.textContent="Tentar de novo";return}fecha()}
   document.body.append(ov)}
 const idNovo=n=>(String(n).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,30)||"maquina")+"-"+Date.now().toString(36)
-const lancaMaq=()=>formulario("Máquina nova",{},async v=>{const m={id:idNovo(v.nome),tipo:"console",...v,criado:agoraBr()};Object.keys(m).forEach(k=>{if(Array.isArray(m[k])&&!m[k].length)delete m[k];else if(m[k]==="")delete m[k]});if(await salva(d=>{d.maquinas.push(m)},"Máquina nova pelo app")){ALL.push(m);filtra();grade()}})
-const editaMaq=m=>formulario("Editar "+m.nome,m,async v=>{const f=v;if(await salva(d=>{const t=d.maquinas.find(y=>y.id===m.id);if(!t)return;Object.keys(f).forEach(k=>{if(f[k]===""||(Array.isArray(f[k])&&!f[k].length))delete t[k];else t[k]=f[k]});t.atualizado=agoraBr()},"Máquina editada pelo app")){Object.keys(f).forEach(k=>{if(f[k]===""||(Array.isArray(f[k])&&!f[k].length))delete m[k];else m[k]=f[k]});monta(D.maquinas.indexOf(m))}},async()=>{const q=agoraBr();if(await salva(d=>{const t=d.maquinas.find(y=>y.id===m.id);if(t)t.apagado=q},"Máquina apagada pelo app (fica guardada)")){m.apagado=q;filtra();grade();faixaDesfazer("Máquina apagada",async()=>{if(await salva(d=>{const t=d.maquinas.find(y=>y.id===m.id);if(t)delete t.apagado},"Apagado desfeito pelo app")){delete m.apagado;filtra();grade()}})}})
-const resolveFalta=async(m,txt,on)=>{const q=agoraBr();const f=d=>{const t=d.maquinas.find(y=>y.id===m.id);if(!t)return;t.falta=t.falta||[];t.descobertas=t.descobertas||[];if(on){const i=t.falta.indexOf(txt);if(i>=0)t.falta.splice(i,1);t.descobertas.push({texto:txt,feito:q})}else{const i=t.descobertas.findIndex(z=>z.texto===txt);if(i>=0)t.descobertas.splice(i,1);t.falta.push(txt)}}
-  if(await salva(f,on?"Descoberto: marcado pelo app":"Descoberta desfeita pelo app")){f({maquinas:[m]});monta(D.maquinas.indexOf(m))}}
+const lancaMaq=()=>{let mid=null,cri=null;return formulario("Máquina nova",{},async v=>{mid=mid||idNovo(v.nome);cri=cri||agoraBr();const m={id:mid,tipo:"console",...v,criado:cri};Object.keys(m).forEach(k=>{if(Array.isArray(m[k])&&!m[k].length)delete m[k];else if(m[k]==="")delete m[k]});
+  if(await salva(d=>{const i=d.maquinas.findIndex(y=>y.id===m.id);if(i>=0)d.maquinas[i]=m;else d.maquinas.push(m)},"Máquina nova pelo app")){ALL.push(m);filtra();grade();return true}return false})}   // id e hora fixos por formulário: tentar de novo (ou resposta perdida) não cria a máquina duas vezes
+const editaMaq=m=>formulario("Editar "+m.nome,m,async v=>{const f=v,qa=agoraBr();if(await salva(d=>{const t=d.maquinas.find(y=>y.id===m.id);if(!t)return;Object.keys(f).forEach(k=>{if(f[k]===""||(Array.isArray(f[k])&&!f[k].length))delete t[k];else t[k]=f[k]});t.atualizado=qa},"Máquina editada pelo app")){Object.keys(f).forEach(k=>{if(f[k]===""||(Array.isArray(f[k])&&!f[k].length))delete m[k];else m[k]=f[k]});monta(D.maquinas.indexOf(m));return true}return false},async()=>{const q=agoraBr();if(await salva(d=>{const t=d.maquinas.find(y=>y.id===m.id);if(t)t.apagado=q},"Máquina apagada pelo app (fica guardada)")){m.apagado=q;filtra();grade();faixaDesfazer("Máquina apagada",async()=>{if(await salva(d=>{const t=d.maquinas.find(y=>y.id===m.id);if(t)delete t.apagado},"Apagado desfeito pelo app")){delete m.apagado;filtra();grade()}else aviso(semGuardar())})}else aviso(semGuardar())})
+const resolveFalta=async(m,txt,on)=>{const q=agoraBr();const f=d=>{const t=d.maquinas.find(y=>y.id===m.id);if(!t)return;t.falta=t.falta||[];t.descobertas=t.descobertas||[];if(on){const i=t.falta.indexOf(txt);if(i>=0)t.falta.splice(i,1);if(!t.descobertas.some(z=>z.texto===txt))t.descobertas.push({texto:txt,feito:q})}else{const i=t.descobertas.findIndex(z=>z.texto===txt);if(i>=0)t.descobertas.splice(i,1);if(!t.falta.includes(txt))t.falta.push(txt)}}
+  if(await salva(f,on?"Descoberto: marcado pelo app":"Descoberta desfeita pelo app")){f({maquinas:[m]});monta(D.maquinas.indexOf(m))}else aviso(semGuardar())}
 const VB=document.getElementById("voltar");VB.onclick=volta   // voltar SÓ na barra de cima, canto esquerdo (May 09/11 12:31)
 {let bx=null,by=0;addEventListener("touchstart",e=>{const t=e.touches[0];bx=t.clientX<28?t.clientX:null;by=t.clientY},{passive:true});addEventListener("touchend",e=>{if(bx===null)return;const t=e.changedTouches[0],dx=t.clientX-bx,dy=t.clientY-by;bx=null;if(dx>70&&Math.abs(dy)<dx*.7)VB.onclick()},{passive:true})}   // arrastar da borda esquerda pra direita = voltar, igual o resto do app (May 07/11 11:28)
 let D=null,atual=0,ALL=[];const filtra=()=>{D.maquinas=ALL.filter(x=>!x.apagado)}

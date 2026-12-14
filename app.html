@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-14.829">
+<meta name="app-versao" content="2026-12-14.830">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <title>Recados</title>
@@ -21,7 +21,7 @@
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap" media="print" onload="this.media='all'">
 <script>if (location.hash === '#diagnostico') document.documentElement.classList.add('abre-diag');</script><!-- #469: veio da Máquinas: pinta escuro desde o 1º quadro, sem o fundo claro do app enquanto o script carrega -->
-<link rel="stylesheet" href="base.css?v=2026-12-14.829"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-14.830"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -5370,6 +5370,7 @@ async function mandaAvisosQuadro() {   // um recado por dono, com tudo que mudou
     if (!(await gravaLinha(GERAL.arq, linha))) showNote('O aviso pro ' + nome + ' não foi; confere a internet.', true);
   }
 }
+const cidNovo = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);   // v830: id da entrada nova, gerado UMA vez antes da escada; a muda só insere se esse id ainda não está no JSON relido (resposta perdida não duplica)
 async function gravaJson(arq, muda, msg, inicial) {   // lê o JSON mais novo com o sha, aplica a mudança e grava; 409 = alguém gravou junto, refaz em cima do novo
   ultimaFalhaGrava = null;
   for (let t = 0; t < TENTATIVAS; t++) {
@@ -6676,7 +6677,7 @@ function abreObra(m) {
             const t = ta.value.trim().replace(/\s+/g, ' '); if (!t) { ta.focus(); return; }
             const dt = new Date(), quando = String(dt.getDate()).padStart(2, '0') + '/' + String(dt.getMonth() + 1).padStart(2, '0') + '/' + dt.getFullYear() + ' ' + String(dt.getHours()).padStart(2, '0') + ':' + String(dt.getMinutes()).padStart(2, '0');
             if (!dia && !dtIn.value) { dtIn.focus(); return; } const data = dia ? dia.data : dtIn.value.split('-').reverse().join('/');
-            const poe = x2 => { x2.dias = x2.dias || []; let di = x2.dias.find(z => z.data === data); if (!di) { di = { data, titulo: '', lancadoPelaMay: quando }; x2.dias.push(di); x2.dias.sort((p1, p2) => p2.data.split('/').reverse().join('').localeCompare(p1.data.split('/').reverse().join(''))); } (di.notas = di.notas || []).push({ sobre, texto: t, quando }); };
+            const cid = cidNovo(), poe = x2 => { x2.dias = x2.dias || []; if (x2.dias.some(z => (z.notas || []).some(n => n.cid === cid))) return; let di = x2.dias.find(z => z.data === data); if (!di) { di = { data, titulo: '', lancadoPelaMay: quando }; x2.dias.push(di); x2.dias.sort((p1, p2) => p2.data.split('/').reverse().join('').localeCompare(p1.data.split('/').reverse().join(''))); } (di.notas = di.notas || []).push({ sobre, texto: t, quando, cid }); };
             b.disabled = true; b.textContent = 'Anotando…';
             const ok = await gravaJson(a.fonte, poe, 'Diário da obra: anotação da May em ' + data);
             if (!ok) { b.disabled = false; b.textContent = 'Anotar'; showNote('Não anotou: confere a internet e tenta de novo.', true); return; }
@@ -6820,7 +6821,7 @@ function abreIdeias(m) {
     const editaTarefa = p => edFormulario({ titulo: 'Editar pedido #' + p.id, campos: CAMPOS_T, v: p, aoSalvar: async v => { v.prioridade = +v.prioridade || 3; v.prioridadeNome = NOMEP2[v.prioridade]; await grvT({ tipo: 'edita', id: p.id, v, quando: agoraBr() }, 'Quadro: #' + p.id + ' editado pelo app'); }, apagarForte: 'Apagar pedido', aoApagar: () => apagaTarefa(p) });
     const apagaTarefa = async p => { if (!(await grvT({ tipo: 'apaga', id: p.id, on: true, quando: agoraBr() }, 'Quadro: #' + p.id + ' apagado pelo app (fica guardado)'))) return; edFaixaDesfazer('Pedido apagado', () => grvT({ tipo: 'apaga', id: p.id, on: false }, 'Quadro: #' + p.id + ' voltou')); };
     const novaTarefa = () => edFormulario({ titulo: 'Novo pedido', campos: CAMPOS_T, aoSalvar: async v => {
-      const t = String(v.texto).replace(/\s+/g, ' '), novo = dd => { const n = Math.max(0, ...dd.postits.map(x => parseInt(x.id, 10) || 0)) + 1, ord = Math.max(0, ...dd.postits.map(x => x.ordem)) + 1, pr = +v.prioridade || 3; const q = { id: String(n), texto: t, quando: agoraBr(), estado: 'esperando', dono: v.dono || '', ordem: ord, nota: v.nota || '', categoria: '', assunto: v.assunto || '', prioridade: pr, prioridadeNome: NOMEP2[pr] }; dd.postits.push(q); return q; };
+      const t = String(v.texto).replace(/\s+/g, ' '), cid = cidNovo(), novo = dd => { const ja = dd.postits.find(x => x.cid === cid); if (ja) return ja; const n = Math.max(0, ...dd.postits.map(x => parseInt(x.id, 10) || 0)) + 1, ord = Math.max(0, ...dd.postits.map(x => x.ordem)) + 1, pr = +v.prioridade || 3; const q = { id: String(n), texto: t, quando: agoraBr(), estado: 'esperando', dono: v.dono || '', ordem: ord, nota: v.nota || '', categoria: '', assunto: v.assunto || '', prioridade: pr, prioridadeNome: NOMEP2[pr], cid }; dd.postits.push(q); return q; };
       novo(d); aba = 'quadro'; pinta(); if (!(await gravaJson(arq, dd => { novo(dd); }, 'Pedido novo da May pelo app (formulário)'))) showNote('Não guardou: confere a internet.', true); } });
     const agoraBr = () => { const dt = new Date(); return String(dt.getDate()).padStart(2, '0') + '/' + String(dt.getMonth() + 1).padStart(2, '0') + '/' + dt.getFullYear() + ' ' + String(dt.getHours()).padStart(2, '0') + ':' + String(dt.getMinutes()).padStart(2, '0'); };
     const colsDe = t => { const cols = {}; TELAS[t].forEach(([e]) => { cols[e] = daTela(t).filter(x => x.estado === e).map(x => x.id); }); return cols; };
@@ -6893,7 +6894,7 @@ function abreIdeias(m) {
       const t = ta.value.trim().replace(/\s+/g, ' '); if (!t) return;
       const mm = t.match(/@(\w+)/g) || [], dono = (mm.map(x => x.slice(1).toLowerCase()).find(x => ROBOS_IE.includes(x))) || '';
       const dt = new Date(), quando = String(dt.getDate()).padStart(2, '0') + '/' + String(dt.getMonth() + 1).padStart(2, '0') + '/' + dt.getFullYear() + ' ' + String(dt.getHours()).padStart(2, '0') + ':' + String(dt.getMinutes()).padStart(2, '0');
-      const novo = dd => { const n = Math.max(0, ...dd.postits.map(x => parseInt(x.id, 10) || 0)) + 1, ord = Math.max(0, ...dd.postits.map(x => x.ordem)) + 1; const p = { id: String(n), texto: t, quando, estado: 'esperando', dono, ordem: ord, nota: '', categoria: '', assunto: '', prioridade: 3, prioridadeNome: 'normal' }; dd.postits.push(p); return p; };
+      const cid = cidNovo(), novo = dd => { const ja = dd.postits.find(x => x.cid === cid); if (ja) return ja; const n = Math.max(0, ...dd.postits.map(x => parseInt(x.id, 10) || 0)) + 1, ord = Math.max(0, ...dd.postits.map(x => x.ordem)) + 1; const p = { id: String(n), texto: t, quando, estado: 'esperando', dono, ordem: ord, nota: '', categoria: '', assunto: '', prioridade: 3, prioridadeNome: 'normal', cid }; dd.postits.push(p); return p; };
       ta.value = ''; ta.style.height = ''; novo(d); if (aba !== 'quadro') { aba = 'quadro'; pinta(); entraDoLado(tr, -1); } else pinta();
       const ult = tr.querySelector('.ie-col[data-estado="esperando"] .ie-lista')?.lastElementChild; if (ult) { ult.scrollIntoView({ block: 'nearest' }); if (ult.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) ult.animate([{ transform: 'translateY(40px) rotate(-6deg) scale(.9)', opacity: 0 }, { transform: 'rotate(' + ult.dataset.r + 'deg)', opacity: 1 }], { duration: 320, easing: 'cubic-bezier(.2,.9,.3,1.2)' }); }
       const ok = await gravaJson(arq, dd => { novo(dd); }, 'Pedido novo da May pelo app');
@@ -10220,7 +10221,8 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
           if (!await enviar(x.p, x.el)) { showNote('A tomada ' + (i + 1) + ' não foi: ficou na Geral pra reenviar (toca nela).', true); b.disabled = false; b.textContent = 'Tentar de novo'; return; }
           tm.nome = nome; feitas.push(tm);
         }
-        const nv = await gravaJson(RM_ARQ, dd => { dd.narracoes = dd.narracoes || {}; const l = dd.narracoes[p.id] = dd.narracoes[p.id] || []; feitas.forEach((tm, i) => l.push({ arquivo: tm.nome, quando: edAgora(), video: ver, inicio: 0, duracao: Math.round(tm.dur * 10) / 10, tomada: i + 1, de: feitas.length, grupo })); }, 'Reels: narração de ' + p.id + ' pelo app', { decisoes: {} });
+        feitas.forEach(tm => { tm.cid = tm.cid || cidNovo(); });
+        const nv = await gravaJson(RM_ARQ, dd => { dd.narracoes = dd.narracoes || {}; const l = dd.narracoes[p.id] = dd.narracoes[p.id] || []; feitas.forEach((tm, i) => { if (l.some(z => z.cid === tm.cid)) return; l.push({ cid: tm.cid, arquivo: tm.nome, quando: edAgora(), video: ver, inicio: 0, duracao: Math.round(tm.dur * 10) / 10, tomada: i + 1, de: feitas.length, grupo }); }); }, 'Reels: narração de ' + p.id + ' pelo app', { decisoes: {} });
         if (nv) RM = nv;
         const ds = feitas.map((tm, i) => 'tomada ' + (i + 1) + ' = ' + tm.dur.toFixed(1).replace('.', ',') + ' s').join(', ');
         await gravaLinha(GERAL.arq, '- [' + stamp(new Date()) + '] @Hermes Narração do Estúdio de criação: ' + p.titulo + ', ' + (feitas.length === 1 ? '1 tomada' : feitas.length + ' tomadas inteiras') + ' (' + (ver ? 'vídeo versão ' + ver + ', todas começam no 0 s do vídeo' : 'ainda sem vídeo, gravada só a voz') + '; ' + ds + '). Os áudios são os 🎤 de cima, na ordem. Escolhe as melhores partes, corta as pausas e encaixa.');
@@ -10951,7 +10953,7 @@ function abreProjetosMay(m) {
       const lista = (campo, rotNovo, vazio) => {   // pedidos de alteração (era "O que falta"): campo sempre aberto, grava na hora
         const itens = p[campo] || [], fz = elD('section', 'pjm-bloco');
         const form = elD('form', 'pjm-novo'), inp = elD('textarea'), ok = elD('button', 'pjm-copia', 'Guardar'); inp.rows = 2; inp.placeholder = rotNovo; ok.type = 'submit'; ok.style.background = k.destaque; ok.style.color = k.sobreDestaque;
-        form.onsubmit = async e => { e.preventDefault(); const t = inp.value.trim(); if (!t) return; ok.disabled = true; if (await salva(d => { const q = d.projetos.find(x => x.id === id); if (q) (q[campo] = q[campo] || []).unshift({ id: id + '-' + Date.now().toString(36), texto: t, feito: false, quando: edAgora() }); }, 'Pedido novo em ' + p.nome)) pinta(); else ok.disabled = false; };
+        form.onsubmit = async e => { e.preventDefault(); const t = inp.value.trim(); if (!t) return; ok.disabled = true; const nid = id + '-' + cidNovo(); if (await salva(d => { const q = d.projetos.find(x => x.id === id); if (q && !(q[campo] || []).some(z => z.id === nid)) (q[campo] = q[campo] || []).unshift({ id: nid, texto: t, feito: false, quando: edAgora() }); }, 'Pedido novo em ' + p.nome)) pinta(); else ok.disabled = false; };
         form.append(inp, ok); fz.append(form);
         const ul = elD('ul', 'pjm-falta');
         itens.slice().sort((a, b) => (a.feito ? 1 : 0) - (b.feito ? 1 : 0)).forEach(it => {
@@ -11026,7 +11028,7 @@ function abreProjetosMay(m) {
         const ST = ['Chamar', 'Falei', 'Respondeu', 'Vai comprar', 'Comprou'], cs = p.contatos || [], fz = elD('section', 'pjm-bloco');
         const res = elD('div', 'pjm-cres'); ST.forEach(st => { const n2 = cs.filter(x => (x.status || 'Chamar') === st).length; res.append(elD('span', 'pjm-cst', st + ' ' + n2)); }); fz.append(res);
         const form = elD('form', 'pjm-novo pjm-novo-linha'), inp = elD('input'), ok = elD('button', 'pjm-copia', 'Guardar'); inp.placeholder = 'Nome de quem vou chamar'; ok.type = 'submit'; ok.style.background = k.destaque; ok.style.color = k.sobreDestaque;
-        form.onsubmit = async e => { e.preventDefault(); const t = inp.value.trim(); if (!t) return; ok.disabled = true; if (await salva(d => { const q = d.projetos.find(x => x.id === id); if (q) (q.contatos = q.contatos || []).unshift({ id: id + '-c' + Date.now().toString(36), nome: t, status: 'Chamar' }); }, 'Contato novo em ' + p.nome)) pinta(); else ok.disabled = false; };
+        form.onsubmit = async e => { e.preventDefault(); const t = inp.value.trim(); if (!t) return; ok.disabled = true; const nid = id + '-c' + cidNovo(); if (await salva(d => { const q = d.projetos.find(x => x.id === id); if (q && !(q.contatos || []).some(z => z.id === nid)) (q.contatos = q.contatos || []).unshift({ id: nid, nome: t, status: 'Chamar' }); }, 'Contato novo em ' + p.nome)) pinta(); else ok.disabled = false; };
         form.append(inp, ok); fz.append(form);
         const ul = elD('ul', 'pjm-falta');
         cs.forEach(ct => { const li = elD('li'), st = elD('button', 'pjm-cst', ct.status || 'Chamar'); st.type = 'button'; if ((ct.status || 'Chamar') === 'Comprou') { st.style.background = k.destaque; st.style.color = k.sobreDestaque; }
