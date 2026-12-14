@@ -1,3 +1,4 @@
+// v820 Trabalho: treino.json sem a lista de treinos (viagens) nao derruba mais o carregamento (forEach de undefined); o caso vai pro anel de erros; app-versao e base.css ?v= em 820
 // v819 Lembretes: o lembrete so some depois da resposta gravada (antes sumia e a gravacao falhando fazia ele voltar); falhou = continua na tela com o motivo; um toque por vez; resumo do lote tambem espera; app-versao e base.css ?v= em 819; socorro.js ?v=10 (inalterado)
 // v818 Envio: gravaLinha (app e socorro.js) e mandaPraLyra conferem se a linha ja esta no arquivo antes de acrescentar (resposta perdida no 4G fraco nao duplica); app-versao e base.css ?v= em 818; socorro.js ?v=10
 // v817 Recado: a fila do app fechando grava no mesmo formato do envio normal (funcao unica linhasDoRecado, \n escrito), Descartar e envio que deu certo apagam o recado da fila, junta_fila.py aceita os dois formatos; app-versao e base.css ?v= em 817
