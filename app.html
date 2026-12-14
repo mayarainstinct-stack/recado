@@ -1,14 +1,14 @@
 <!doctype html>
 <html lang="pt-BR">
 <head>
-<meta charset="utf-8"><script src="socorro.js?v=7"></script>
+<meta charset="utf-8"><script src="socorro.js?v=8"></script>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Recados">
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-14.814">
+<meta name="app-versao" content="2026-12-14.815">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <title>Recados</title>
@@ -21,7 +21,7 @@
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap" media="print" onload="this.media='all'">
 <script>if (location.hash === '#diagnostico') document.documentElement.classList.add('abre-diag');</script><!-- #469: veio da Máquinas: pinta escuro desde o 1º quadro, sem o fundo claro do app enquanto o script carrega -->
-<link rel="stylesheet" href="base.css?v=2026-12-14.814"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-14.815"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -1496,6 +1496,7 @@ function marcaPend(el, p, falhou) {
   infoPend(el, falhou && p.perdidas ? (p.perdidas > 1 ? p.perdidas + ' fotos não subiram' : '1 foto não subiu') : horaDe(p.em));
 }
 // Falha de envio (v768): o motivo fica no pendente (aparece no balão, inclusive depois de reabrir) e numa lista no aparelho que o próximo envio bem-sucedido grava em _geral/recados/FALHAS-DE-ENVIO.md. Sem token, senha nem conteúdo da mensagem.
+const registraErro = (o, e, st) => { try { window.registraErro(o, e, st); } catch (x) {} };   // anel de erros do socorro.js (v815)
 const FALHAS_KEY = 'falhas-envio', FALHAS_ARQ = '_geral/recados/FALHAS-DE-ENVIO.md';
 function motivoCurto(e) {
   e = e || {};
@@ -1529,11 +1530,13 @@ function registraFalha(p, erro) {
 let relatandoFalhas = false;
 async function relataFalhas() {
   if (relatandoFalhas) return;
-  let l = []; try { l = JSON.parse(store.get(FALHAS_KEY) || '[]'); } catch (e) { return; }
-  if (!Array.isArray(l) || !l.length) return;
+  let l = []; try { l = JSON.parse(store.get(FALHAS_KEY) || '[]'); } catch (e) { l = []; }
+  if (!Array.isArray(l)) l = [];
+  const jaEnviado = Number(store.get('erros-anel-enviado')) || 0, erros = (window.erroAnel ? window.erroAnel() : []).filter(x => x.em > jaEnviado);   // o anel de erros sobe junto (v815)
+  if (!l.length && !erros.length) return;
   relatandoFalhas = true;
   try {
-    const linhas = l.map(f => '- [' + stamp(new Date(f.em)) + '] ' + String(f.motivo || '').replace(/[|\r\n]/g, ' ') + ' | ' + (f.status || '-') + ' | ' + (f.fotos || 0) + ' | ' + (f.audio ? 'sim' : 'não') + ' | ' + (f.tam || 0) + ' KB | ' + String(f.ua || '').replace(/[|\r\n]/g, ' ')).join('\n');
+    const linhas = l.map(f => '- [' + stamp(new Date(f.em)) + '] ' + String(f.motivo || '').replace(/[|\r\n]/g, ' ') + ' | ' + (f.status || '-') + ' | ' + (f.fotos || 0) + ' | ' + (f.audio ? 'sim' : 'não') + ' | ' + (f.tam || 0) + ' KB | ' + String(f.ua || '').replace(/[|\r\n]/g, ' ')).concat(erros.map(x => '- [' + stamp(new Date(x.em)) + '] ERRO DE TELA | ' + String(x.tela || '').replace(/[|\r\n]/g, ' ') + ' | ' + String(x.msg || '').replace(/[|\r\n]/g, ' ') + ' | ' + (x.st || '-') + (x.n > 1 ? ' | x' + x.n : '') + ' | app ' + (x.v || '?'))).join('\n');
     const url = apiDe(FALHAS_ARQ);
     const g = await api(url);
     let md = '', sha;
@@ -1550,7 +1553,8 @@ async function relataFalhas() {
     let atual = []; try { atual = JSON.parse(store.get(FALHAS_KEY) || '[]'); } catch (e) {}
     const resto = (Array.isArray(atual) ? atual : []).filter(x => !l.some(y => y.em === x.em && y.motivo === x.motivo));
     store.set(FALHAS_KEY, resto.length ? JSON.stringify(resto) : '');
-  } catch (e) {} finally { relatandoFalhas = false; }
+    if (erros.length) store.set('erros-anel-enviado', String(Math.max(...erros.map(x => x.em))));
+  } catch (e) { registraErro('relataFalhas: subir o relato', e); } finally { relatandoFalhas = false; }   // a entrada não se perde: fica no anel e sobe na próxima
 }
 function novoPendente(text, fotos, arq, extra) {
   if (respondendo && respondendo.nome !== 'Você' && !document.body.classList.contains('modo-trab') && !(fotos && fotos.length) && !/^🎤 /.test(text || '')) {   // respondeu a mensagem de alguém: já marca o @ de quem mandou, pro vigia dele pegar (May via Lyra, 06/11/2026 08:43)
@@ -3154,9 +3158,18 @@ function desenhaTela() {
   pTit.textContent = titulo; pCorpo.scrollTop = 0; pExtra.hidden = true;   /* só na raiz do Menu, também quando a tela abre direto pela notificação */ cabecalhoGenerico(); if (pilha.length === 1) iconeTela = iconeTelaHtml = ''; else if (iconeTela || iconeTelaHtml) { const ic = elD('span', 'p-ic'); ic.innerHTML = iconeTelaHtml || icone(iconeTela); pTits.before(ic); }   // toda tela com o quadrado do ícone do Menu (#348)
   pTopo.hidden = pilha.length === 1 && titulo === 'Menu'; painel.classList.toggle('sem-topo', pTopo.hidden);   // sem a barra, o Recados ganha respiro em cima (May 18:47: "colou em cima")   // o Menu começa direto em Recados, sem a barra de cima (May 18:40); voltar fica no botão de baixo e no deslize
   const t = document.createElement('div'); t.className = 'tela'; if (mae) mae.gr.forEach(c => t.classList.add(c)); pCorpo.replaceChildren(t);   // carga atrasada de tela que já saiu cai no invólucro velho
-  const r = montar(t); const guardaTema = () => { entrada[3] = { temas: ['tema-claro', 'tema-cupom', 'tema-planilha', 'tema-folhinha', 'tema-rosa', 'tema-saude', 'tema-planos', 'tema-musica', 'tema-maq', 'tema-diag'].filter(c => painel.classList.contains(c)), gr: [...t.classList].filter(c => c.startsWith('gr-') && !c.startsWith('gr-grade')) }; };   // a filha herda daqui
-  if (pilha[pilha.length - 1] === entrada) { guardaTema(); Promise.resolve(r).then(() => { if (pilha[pilha.length - 1] === entrada && t.isConnected) guardaTema(); }).catch(() => {}); }
-  if (rolou) Promise.resolve(r).then(() => { if (t.isConnected) pCorpo.scrollTop = rolou; });   // voltando: devolve a rolagem de onde ela estava
+  const falhou = err => {   // v815: tela que não abre vira aviso com o motivo + "Abrir de novo", e o erro entra no anel do Diagnóstico
+    registraErro('tela ' + titulo, err);
+    if (!t.isConnected || pilha[pilha.length - 1] !== entrada) return;
+    const e = err || {}, tec = String(e.message || e || '').replace(/\s+/g, ' ').slice(0, 90), rede = e.status || e.rede || e.timeout || e.limite || navigator.onLine === false;
+    const motivoT = rede ? motivoCurto(e) + (e.status === 401 ? ' (menu, Trocar chave)' : '') : 'o app tropeçou ao montar esta tela' + (tec ? ' (' + tec + ')' : '') + '. O erro já ficou guardado no Diagnóstico';
+    const cx = elD('div', 'tela-erro'), bt = elD('button', 'tela-erro-bt', 'Abrir de novo'); bt.type = 'button'; bt.onclick = () => { if (pilha[pilha.length - 1] === entrada) desenhaTela(); };
+    cx.append(elD('p', 'tela-erro-txt', 'Esta tela não abriu: ' + motivoT + '.'), bt); t.replaceChildren(cx);
+  };
+  let r; try { r = montar(t); } catch (err) { falhou(err); r = null; }
+  const guardaTema = () => { entrada[3] = { temas: ['tema-claro', 'tema-cupom', 'tema-planilha', 'tema-folhinha', 'tema-rosa', 'tema-saude', 'tema-planos', 'tema-musica', 'tema-maq', 'tema-diag'].filter(c => painel.classList.contains(c)), gr: [...t.classList].filter(c => c.startsWith('gr-') && !c.startsWith('gr-grade')) }; };   // a filha herda daqui
+  if (pilha[pilha.length - 1] === entrada) { guardaTema(); const pr = Promise.resolve(r); pr.catch(falhou); pr.then(() => { if (pilha[pilha.length - 1] === entrada && t.isConnected) guardaTema(); }).catch(() => {}); }   // o erro de verdade vai pro falhou (acima); este catch só evita ruído em dobro
+  if (rolou) Promise.resolve(r).then(() => { if (t.isConnected) pCorpo.scrollTop = rolou; }).catch(() => {});   // voltando: devolve a rolagem de onde ela estava
 }
 // Nada some do nada (#110, Sigma 12/11/2026): o painel que fecha desce como um cartão (cópia por cima, 0,2 s); o painel em si some na hora, então quem confere painel.hidden não muda
 function painelDesce() { if (painel.hidden || !painel.getClientRects().length) return; const g = painel.cloneNode(true); g.removeAttribute('id'); g.classList.add('p-fantasma'); const r = painel.getBoundingClientRect(), bg = getComputedStyle(painel).backgroundColor; Object.assign(g.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px', margin: '0', background: bg && bg !== 'rgba(0, 0, 0, 0)' ? bg : 'var(--bg)' }); g.setAttribute('aria-hidden', 'true'); g.inert = true; document.body.append(g); setTimeout(() => g.remove(), 320); }
@@ -5022,6 +5035,10 @@ function infoApp() {
   linha('Chave', chaveVencida ? 'vencida' : token ? 'ok' : 'sem chave');
   linha('Notificação', perm);
   linha('Internet', navigator.onLine === false ? 'sem conexão' : 'conectado');
+  { const an = (window.erroAnel ? window.erroAnel() : []).slice().reverse(), d = elD('details', 'anel-erros'), sm = elD('summary', '', 'Erros guardados neste aparelho (' + an.length + ')'); d.append(sm); if (an.length) d.open = true;
+    if (!an.length) d.append(elD('p', 'anel-vazio', 'Nenhum erro de tela registrado até agora.'));
+    an.forEach(e => d.append(elD('p', 'anel-lin', stamp(new Date(e.em)) + ' · ' + (e.tela || '?') + ' · ' + (e.msg || '') + (e.st ? ' · status ' + e.st : '') + (e.n > 1 ? ' · ' + e.n + ' vezes' : '') + (e.v ? ' · app ' + e.v : ''))));
+    x.append(d); }
   return x;
 }
 // Projetos do Trabalho (May 09/11/2026 10:13; menu de ícones 18/11/2026): um cartão por projeto, tocar abre os detalhes. Lê menu/trabalho/diagnostico-projetos.json (só leitura, quem escreve é a Lyra).
@@ -5178,10 +5195,11 @@ async function gravaLinha(arq, linha) {   // acrescenta 1 linha no fim do arquiv
       const corpo = { message: 'Ideia nova pelo app', content: b64encode(atual.replace(/\s*$/, '\n') + linha + '\n') }; if (sha) corpo.sha = sha;
       const w = await api(apiDe(arq), { method: 'PUT', body: JSON.stringify(corpo) });
       if (w.ok) return true;
-      if (w.status !== 409 && w.status !== 422) return false;
-    } catch (e) { if (t === 3) return false; }
+      if (w.status !== 409 && w.status !== 422) { registraErro('gravaLinha ' + arq, 'o GitHub não aceitou a gravação', w.status); return false; }
+    } catch (e) { if (t === 3) { registraErro('gravaLinha ' + arq, e); return false; } }
     await new Promise(ok => setTimeout(ok, 600));
   }
+  registraErro('gravaLinha ' + arq, 'alguém gravou junto 4 vezes seguidas', 409);
   return false;
 }
 window.socorroOnde = () => !painel.hidden && pilha.length ? pilha[pilha.length - 1][0] : FILE ? convPorArq(FILE).nome : 'lista de conversas';   // o chacoalhar (socorro.js) diz em que tela ela tava
@@ -5201,10 +5219,11 @@ async function gravaJson(arq, muda, msg, inicial) {   // lê o JSON mais novo co
       const corpoW = { message: msg, content: b64encode(JSON.stringify(d, null, 1) + '\n') }; if (j.sha) corpoW.sha = j.sha;
       const w = await api(apiDe(arq), { method: 'PUT', body: JSON.stringify(corpoW) });
       if (w.ok) return d;
-      if (w.status !== 409 && w.status !== 422) return null;
-    } catch (e) { if (t === 3) return null; }
+      if (w.status !== 409 && w.status !== 422) { registraErro('gravaJson ' + arq, 'o GitHub não aceitou a gravação', w.status); return null; }
+    } catch (e) { if (t === 3) { registraErro('gravaJson ' + arq, e); return null; } }
     await new Promise(ok => setTimeout(ok, 600));
   }
+  registraErro('gravaJson ' + arq, 'alguém gravou junto 4 vezes seguidas', 409);
   return null;
 }
 // ===== Editor único (May, 09/11/2026): o app funciona sem Claude. Guiado pelos "campos" do JSON de cada tela.
@@ -9401,6 +9420,7 @@ async function mandaPraLyra(txt, btn) {   // manda direto pra caixa da Geral, se
       btn.classList.remove('enviando'); btn.innerHTML = icone('check') + ' Mandado'; return true;
     } catch (err) {
       if (err.status === 409 && tentativa < 3) { await new Promise(r => setTimeout(r, 600)); continue; }
+      registraErro('mandaPraLyra', err);
       btn.innerHTML = icone('warn') + (err.inseguro ? ' Caixa vazia ou cheia demais, não gravei' : err.status === 401 ? ' Chave vencida (menu → Trocar chave)' : err.limite ? ' Limite do GitHub, tenta às ' + horaDe(limiteAte) : (err.rede || navigator.onLine === false) ? ' Sem internet, toca de novo' : ' Não foi, toca de novo');
       btn.classList.remove('enviando'); btn.disabled = false; setTimeout(() => { if (!btn.disabled) btn.innerHTML = antes; }, 4000); return false;
     }

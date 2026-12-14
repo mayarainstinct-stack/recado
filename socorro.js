@@ -10,8 +10,28 @@
   const pagina = () => /jogos/.test(location.pathname) ? 'Jogos' : /maquinas/.test(location.pathname) ? 'Máquinas' : 'app';
   const onde = () => { try { if (window.socorroOnde) return window.socorroOnde(); } catch (e) {} return pagina(); };
   const b64e = t => btoa(unescape(encodeURIComponent(t))), b64d = t => decodeURIComponent(escape(atob(String(t).replace(/\s/g, ''))));
+  // Anel de erros (v815): TODO erro de script ou promessa sem tratamento (antes e depois do app ficar pronto) entra num anel de 50 no aparelho: hora, tela, mensagem e status. Nunca guarda chave nem senha.
+  const ANEL = 'erros-anel';
+  const limpa = t => String(t == null ? '' : t).replace(/(ghp|gho|ghs|ghu|github_pat)_[A-Za-z0-9_]+/g, '[chave]').replace(/(bearer|token|authorization|senha|password|pwd)(["']?\s*[:=]?\s*)\S+/gi, '$1$2[oculto]').replace(/\s+/g, ' ').trim().slice(0, 220);
+  function registraErro(origem, err, status) {
+    try {
+      const msg = limpa(err && err.message != null ? err.message : err), st = status != null ? status : (err && (err.status || (err.rede ? 'sem rede' : err.timeout ? 'tempo' : ''))) || '';
+      let l = []; try { l = JSON.parse(ler(ANEL) || '[]'); if (!Array.isArray(l)) l = []; } catch (e) { l = []; }
+      const u = l[l.length - 1], tela = limpa(origem || onde()).slice(0, 80);
+      if (u && u.tela === tela && u.msg === msg && Date.now() - u.em < 6e4) { u.n = (u.n || 1) + 1; u.em = Date.now(); }
+      else l.push({ em: Date.now(), tela, msg: msg || 'sem mensagem', st: String(st).slice(0, 20), v: versao() });
+      grava(ANEL, JSON.stringify(l.slice(-50)));
+    } catch (e) {}
+  }
+  const erroAnel = () => { try { const l = JSON.parse(ler(ANEL) || '[]'); return Array.isArray(l) ? l : []; } catch (e) { return []; } };
+  addEventListener('error', e => { if (!e || (!e.message && e.target && e.target !== window)) return; registraErro(onde(), (e.message || 'erro de script') + (e.lineno ? ' (linha ' + e.lineno + ')' : '')); });
+  addEventListener('unhandledrejection', e => { const r = e && e.reason; registraErro(onde(), r && r.message != null ? r : 'promessa recusada: ' + limpa(r)); });
+  window.registraErro = registraErro; window.erroAnel = erroAnel;
   let motivo = '';
-  async function gravaLinha(linha, msg, arq) {   // lê a caixa mais nova com o sha e acrescenta a linha no fim; 409 = alguém gravou junto, tenta de novo
+  async function gravaLinha(linha, msg, arq) {
+    const ok = await gravaLinha0(linha, msg, arq); if (!ok) registraErro('socorro: gravar na caixa', motivo || 'não gravou'); return ok;
+  }
+  async function gravaLinha0(linha, msg, arq) {   // lê a caixa mais nova com o sha e acrescenta a linha no fim; 409 = alguém gravou junto, tenta de novo
     const token = ler('gh-token'); if (!token) { motivo = 'o app tá sem a chave'; return false; }
     if (navigator.onLine === false) { motivo = 'tá sem internet'; return false; }
     const url = 'https://api.github.com/repos/' + REPO + '/contents/' + (arq || ARQ), h = { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json' };
