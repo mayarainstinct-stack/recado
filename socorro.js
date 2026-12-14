@@ -45,6 +45,7 @@
         if (!(j && j.encoding === 'base64' && j.content && j.size > 0 && j.size <= 950000)) { motivo = 'a caixa veio vazia ou grande demais (precisa arquivar), não gravei nada pra não apagar as mensagens'; return false; }
         const atual = b64d(j.content);
         if (!atual.trim()) { motivo = 'a caixa veio vazia ou grande demais (precisa arquivar), não gravei nada pra não apagar as mensagens'; return false; }
+        { const ls = String(linha).split(/\r?\n/), fim = atual.split(/\r?\n/).map(x => x.trimEnd()).slice(-15 - ls.length); if (ls.every(x => fim.includes(x.trimEnd()))) return true; }   // v818: a gravação anterior chegou mas a resposta se perdeu: já está lá, não grava de novo
         const w = await fetch(url, { method: 'PUT', headers: h, body: JSON.stringify({ message: msg || 'Pedido de ajuda (chacoalhou o celular)', content: b64e(atual.replace(/\s*$/, '\n') + linha + '\n'), sha: j.sha }) });
         if (w.ok) return true;
         if (w.status !== 409 && w.status !== 422) { motivo = 'o GitHub não aceitou'; return false; }

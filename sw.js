@@ -1,3 +1,4 @@
+// v818 Envio: gravaLinha (app e socorro.js) e mandaPraLyra conferem se a linha ja esta no arquivo antes de acrescentar (resposta perdida no 4G fraco nao duplica); app-versao e base.css ?v= em 818; socorro.js ?v=10
 // v817 Recado: a fila do app fechando grava no mesmo formato do envio normal (funcao unica linhasDoRecado, \n escrito), Descartar e envio que deu certo apagam o recado da fila, junta_fila.py aceita os dois formatos; app-versao e base.css ?v= em 817
 // v816 Geral: gravaLinha (app e socorro.js) e gravaFixa so gravam se a leitura veio inteira (mesma guarda conteudoSeguro: arquivo > 1 MB vem sem conteudo e apagava a caixa); falha diz o motivo e entra no anel; socorro.js ?v=9; app-versao e base.css ?v= em 816
 // v815 Erros: anel permanente de erros (50, no aparelho, sem chave nem senha); tela que nao abre mostra o motivo e Abrir de novo; gravaJson, gravaLinha, mandaPraLyra e socorro.js registram falha; app-versao e base.css ?v= em 815
