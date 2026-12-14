@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-14.813">
+<meta name="app-versao" content="2026-12-14.814">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <title>Recados</title>
@@ -21,7 +21,7 @@
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap" media="print" onload="this.media='all'">
 <script>if (location.hash === '#diagnostico') document.documentElement.classList.add('abre-diag');</script><!-- #469: veio da Máquinas: pinta escuro desde o 1º quadro, sem o fundo claro do app enquanto o script carrega -->
-<link rel="stylesheet" href="base.css?v=2026-12-14.813"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-14.814"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -9500,8 +9500,19 @@ function abreExames(m) {
       if (lista.length) {
         const fora = lista.filter(x => x.pontos.length && sit(x, x.pontos[x.pontos.length - 1].v)[0] !== 'ok').length;
         cabecalho({ icone: 'chart', sub: lista.length + ' exames · ' + (fora ? fora + ' fora da faixa no último' : 'todos dentro no último') });
+        // v814 (#433): leitura rápida no alto: cada exame numa linha (último valor + selo); tocar leva ao cartão dele (só leitura, mesmos números)
+        const cartoes = new Map(); lista.forEach(x => cartoes.set(x, cartao(x)));
+        if (lista.length > 1) {
+          const rs = elD('section', 'sl-card ex-res'); rs.append(elD('h3', '', 'Último resultado de cada um'));
+          lista.forEach(x => {
+            const u = x.pontos[x.pontos.length - 1], [k, rot] = u ? sit(x, u.v) : ['', 'Sem resultado'], l = elD('button', 'ex-rl-linha ' + k); l.type = 'button'; l.setAttribute('aria-label', x.nome + ': ' + (u ? num(u.v, x.unidade) + ', ' + rot.toLowerCase() + ' da faixa' : 'sem resultado') + '. Toca pra ir ao gráfico');
+            const nm = elD('span', 'ex-rl-nome'); nm.append(elD('b', '', x.nome), elD('small', '', u ? num(u.v, x.unidade) + ' · ' + u.data : 'toca pra lançar'));
+            l.append(nm, elD('span', 'ex-selo ' + k, rot)); l.onclick = () => { const alvo = cartoes.get(x); alvo.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }); alvo.classList.remove('ex-pisca'); void alvo.offsetWidth; alvo.classList.add('ex-pisca'); }; rs.append(l);
+          });
+          w.append(rs);
+        }
         if (aba === 'hormonios' && d.remedio) { const r = elD('section', 'sl-card ex-rem'); r.append(elD('h3', '', 'Remédio em cada época')); d.remedio.forEach(([q, n, t]) => { const l = elD('div', 'ex-rl'); l.append(elD('span', 'ex-quando', q), elD('b', '', n), elD('p', '', t)); r.append(l); }); w.append(r); }
-        lista.forEach(x => w.append(cartao(x)));
+        lista.forEach(x => w.append(cartoes.get(x)));
       } else if (aba === 'umavez') {
         cabecalho({ icone: 'chart', sub: 'Exames sem repetição' });
         // Únicos editáveis (Sigma #151): item = [nome, valor, faixa, ok, { apagado }]; lança exame num dia que já existe ou num dia novo; apagar só marca
