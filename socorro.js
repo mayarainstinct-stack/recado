@@ -1,6 +1,9 @@
 // Chacoalhar pede ajuda (May 21:09 e 21:10; arquivo só, carregado por app, jogos e máquinas: Hermes 21:39).
 // Chacoalhou o celular em qualquer tela: sai um recado na Geral pra todos os robôs. O popup só diz que foi quando foi de verdade;
 // sem rede ou com o GitHub travado, diz que NÃO foi e guarda pra mandar sozinho depois (Sigma 21:37). Não depende de nada da página.
+// v825: ESCADA ÚNICA das esperas de gravação, definida AQUI e só aqui (o app.html, jogos e máquinas usam esta). Do menor pro maior, com um pouco de aleatório pra duas gravações não baterem de novo juntas.
+// Tentativas = escada + 1; antes de cada nova tentativa quem grava relê o arquivo. Só conflito (409), GitHub instável (5xx), rede e demora repetem; chave recusada, arquivo ausente e pedido recusado param.
+if (!window.ESCADA_GRAVACAO) { window.ESCADA_GRAVACAO = [600, 1200, 2500, 5000, 8000]; window.esperaGravacao = n => new Promise(ok => setTimeout(ok, Math.round(window.ESCADA_GRAVACAO[Math.min(n, window.ESCADA_GRAVACAO.length - 1)] * (0.85 + Math.random() * 0.3)))); }
 (() => {
   if (window.Socorro) return;
   const REPO = 'mayarainstinct-stack/Inst', ARQ = 'CAIXA-DE-ENTRADA.md', FILA = 'socorro-fila';
@@ -35,11 +38,15 @@
     const token = ler('gh-token'); if (!token) { motivo = 'o app tá sem a chave'; return false; }
     if (navigator.onLine === false) { motivo = 'tá sem internet'; return false; }
     const url = 'https://api.github.com/repos/' + REPO + '/contents/' + (arq || ARQ), h = { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json' };
-    for (let t = 0; t < 4; t++) {
+    const N = window.ESCADA_GRAVACAO.length + 1;
+    for (let t = 0; t < N; t++) {
+      let repete = false;
       try {
         const r = await fetch(url, { headers: h, cache: 'no-store' });
-        if (r.status === 403 || r.status === 429) { motivo = 'o GitHub segurou a conexão'; return false; }
-        if (!r.ok) { motivo = 'o GitHub não respondeu'; return false; }
+        if (r.status === 401) { motivo = 'a chave do app foi recusada: abre o menu e cola a chave de novo'; return false; }
+        if (r.status === 403 || r.status === 429) { motivo = 'o GitHub segurou a conexão ou a chave não tem permissão'; return false; }
+        if (r.status === 404) { motivo = 'a caixa não está no repositório'; return false; }
+        if (!r.ok) { motivo = 'o GitHub não respondeu direito'; if (r.status >= 500) { repete = true; throw 0; } return false; }
         const j = await r.json();
         // Mesma guarda do conteudoSeguro do app (v816): arquivo > 1 MB vem sem conteúdo (encoding "none"); tratar como vazio apagava a caixa toda. Não leu inteiro = não grava.
         if (!(j && j.encoding === 'base64' && j.content && j.size > 0 && j.size <= 950000)) { motivo = 'a caixa veio vazia ou grande demais (precisa arquivar), não gravei nada pra não apagar as mensagens'; return false; }
@@ -48,9 +55,14 @@
         { const ls = String(linha).split(/\r?\n/), fim = atual.split(/\r?\n/).map(x => x.trimEnd()).slice(-15 - ls.length); if (ls.every(x => fim.includes(x.trimEnd()))) return true; }   // v818: a gravação anterior chegou mas a resposta se perdeu: já está lá, não grava de novo
         const w = await fetch(url, { method: 'PUT', headers: h, body: JSON.stringify({ message: msg || 'Pedido de ajuda (chacoalhou o celular)', content: b64e(atual.replace(/\s*$/, '\n') + linha + '\n'), sha: j.sha }) });
         if (w.ok) return true;
-        if (w.status !== 409 && w.status !== 422) { motivo = 'o GitHub não aceitou'; return false; }
-      } catch (e) { motivo = 'a conexão caiu'; }
-      await new Promise(ok => setTimeout(ok, 700));
+        if (w.status === 401) { motivo = 'a chave do app foi recusada: abre o menu e cola a chave de novo'; return false; }
+        if (w.status === 403) { motivo = 'a chave não tem permissão pra gravar'; return false; }
+        if (w.status === 409) { motivo = 'outra gravação aconteceu ao mesmo tempo (tentei ' + N + ' vezes)'; repete = true; }
+        else if (w.status >= 500) { motivo = 'o GitHub está instável agora'; repete = true; }
+        else { motivo = 'o GitHub não aceitou o pedido'; return false; }
+      } catch (e) { if (!repete) { motivo = 'a conexão caiu'; repete = navigator.onLine !== false; } }
+      if (!repete || t === N - 1) return false;
+      await window.esperaGravacao(t);
     }
     return false;
   }
