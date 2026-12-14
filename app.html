@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-14.828">
+<meta name="app-versao" content="2026-12-14.829">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <title>Recados</title>
@@ -21,7 +21,7 @@
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap" media="print" onload="this.media='all'">
 <script>if (location.hash === '#diagnostico') document.documentElement.classList.add('abre-diag');</script><!-- #469: veio da Máquinas: pinta escuro desde o 1º quadro, sem o fundo claro do app enquanto o script carrega -->
-<link rel="stylesheet" href="base.css?v=2026-12-14.828"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-14.829"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -1024,13 +1024,15 @@ function cartaoArquivo(a) {
   const w = elD('div', 'arq-musica'), pl = playerAudio(a.caminho), mc = pl.querySelector('.mic-av'); if (mc) mc.innerHTML = icone('headphones'); w.append(linhaCompart(pl, a.caminho, nome), b); return w;   // música: toca ali mesmo e ainda dá pra baixar
 }
 // Modelo 3D (v544, 23/11/2026): "🧊 caminho.stl" (ou .3mf, relativo ao Inst) vira cartão no balão; tocar abre o visualizador em tela cheia.
-// O three.js só baixa quando o 1º cartão 3D aparece na tela (jsdelivr, versão fixa); a miniatura fica guardada no aparelho.
+// O three.js só carrega quando o 1º cartão 3D aparece na tela; a miniatura fica guardada no aparelho.
+// v829: three.js 0.160.0 servido do próprio repositório (vendor/three-0.160.0, conferido contra o integrity do registry do npm; ver LEIA-ME.txt lá). Antes vinha do jsdelivr sem trava de integridade, e import() dinâmico não aceita integrity.
 const RE_MODELO = /🧊\s*(\S+\.(?:stl|3mf))/gi;
 const ehModelo3d = a => /\.(stl|3mf)$/i.test(a || '');
 const modelosDe = t => [...String(t || '').matchAll(RE_MODELO)].map(m => m[1]);
-const TRES = 'https://cdn.jsdelivr.net/npm/three@0.160.0';
+const TRES = './vendor/three-0.160.0';
 let tresP = null;
-const carregaTres = () => tresP || (tresP = Promise.all([import(TRES + '/+esm'), import(TRES + '/examples/jsm/controls/OrbitControls.js/+esm'), import(TRES + '/examples/jsm/loaders/STLLoader.js/+esm')]).then(([T, oc, sl]) => ({ T, OrbitControls: oc.OrbitControls, STLLoader: sl.STLLoader })).catch(e => { tresP = null; throw e; }));
+const falha3d = e => { registraErro('visualizador 3D', e); const x = new Error('visualizador 3D: ' + ((e && e.message) || e)); x.lib3d = true; x.rede = navigator.onLine === false; return x; };   // v829: o arquivo do three.js não carregou (sem rede ou defeito): registra e devolve erro com a causa conhecida
+const carregaTres = () => tresP || (tresP = Promise.all([import(TRES + '/build/three.module.js'), import(TRES + '/examples/jsm/controls/OrbitControls.js'), import(TRES + '/examples/jsm/loaders/STLLoader.js')]).then(([T, oc, sl]) => ({ T, OrbitControls: oc.OrbitControls, STLLoader: sl.STLLoader })).catch(e => { tresP = null; throw falha3d(e); }));
 const modeloBuf = {}, shaModelo = {};
 // Versão do modelo (v554, May 24/11 12:58 "ainda está a versão antiga"): o STL refeito tem o mesmo nome, então o aparelho guarda por caminho + sha do GitHub; sem rede abre o último guardado
 const shaDe = path => shaModelo[path] || (shaModelo[path] = api(apiDe(path), { tempo: 20000 }).then(r => r.ok ? r.json() : null).then(j => (j && j.sha) || null).catch(() => null).then(sh => { if (!sh) delete shaModelo[path]; return sh; }));
@@ -1043,7 +1045,7 @@ const miniKey = p => 'mini3d2:' + p;
 async function geometriasDe(L, buf, path) {   // STL ou 3MF -> geometrias sem índice, já em pé (Z do fatiador vira Y)
   let malhas = [];
   if (/\.3mf$/i.test(path)) {
-    const { ThreeMFLoader } = await import(TRES + '/examples/jsm/loaders/3MFLoader.js/+esm');
+    const { ThreeMFLoader } = await import(TRES + '/examples/jsm/loaders/3MFLoader.js').catch(e => { throw falha3d(e); });
     const g = new ThreeMFLoader().parse(buf); g.updateMatrixWorld(true);
     g.traverse(o => { if (o.isMesh) { let gg = o.geometry.clone().applyMatrix4(o.matrixWorld); if (gg.index) gg = gg.toNonIndexed(); gg.deleteAttribute('normal'); gg.computeVertexNormals(); malhas.push(gg); } });
   } else malhas = [new L.STLLoader().parse(buf)];
@@ -1064,7 +1066,7 @@ function pedeMini(path, aplica) { const ja = miniFila.find(x => x[0] === path); 
 async function proxMini() {
   if (miniRodando || !miniFila.length) return; miniRodando = true;
   const [path, fs] = miniFila.shift();
-  try { const u = store.get(miniKey(path)) || await geraMini(path); fs.forEach(f => f(u)); } catch (e) {}
+  try { const u = store.get(miniKey(path)) || await geraMini(path); fs.forEach(f => f(u)); } catch (e) { if (!e || !e.lib3d) registraErro('miniatura 3D', e); }   // v829: falha do three.js já foi registrada em falha3d; as outras também entram no anel (antes: catch vazio)
   miniRodando = false; setTimeout(proxMini, 50);
 }
 async function geraMini(path) {
@@ -1198,7 +1200,7 @@ async function abreModelo(path) {
     cen.onclick = e => { e.stopPropagation(); enquadra(); };
   } catch (e) {
     if (!vivo) return;
-    st.textContent = e.status === 404 ? 'Esse modelo não está mais no repositório.' : e.status ? msgErro(e, 'abrir o modelo') : /import|module|fetch/i.test(String(e && e.message)) ? 'Não deu pra baixar o visualizador 3D. Confere a internet e tenta de novo.' : 'Não consegui ler esse arquivo 3D.';
+    st.textContent = e.lib3d ? (e.rede ? 'Sem internet e o visualizador 3D ainda não foi guardado neste aparelho. Conecta e abre de novo.' : 'O visualizador 3D do app não carregou. Já ficou registrado; fecha e abre o app e toca no modelo de novo.') : e.status === 404 ? 'Esse modelo não está mais no repositório.' : e.status ? msgErro(e, 'abrir o modelo') : /import|module|fetch/i.test(String(e && e.message)) ? 'Não deu pra baixar o visualizador 3D. Confere a internet e tenta de novo.' : 'Não consegui ler esse arquivo 3D.';
     st.classList.add('erro');
   }
 }
@@ -10370,11 +10372,13 @@ function blocoCarteirinha(b, tit, tx) {
 }
 // Mapa dentro do app: Leaflet 1.9.4 (cdnjs) + OpenStreetMap, pino no endereço (e na rodoviária, se vier origem). Sem internet: aviso e o botão de abrir no app de mapas.
 let LEAFLET = null;
+const LEAFLET_JS = 'sha512-puJW3E/qXDqYp9IfhAI54BJEaWIfloJ7JWs7OeD5i6ruC9JZL1gERT1wjtwXFlh7CjE7ZJ+/vcRZRkIYIb6p4g==', LEAFLET_CSS = 'sha512-h9FcoyWjHcOcmEVkxOfTLnmZFWIH0iZhZT1H2TbOq55xssQGEJHEaIm+PgoUaZbRvQTNTluNOEfb1ZRy6D3BOw==';   // v829: iguais ao publicado pelo cdnjs (api.cdnjs.com/libraries/leaflet/1.9.4)
 function carregaLeaflet() {
   if (window.L) return Promise.resolve(window.L);
   return LEAFLET || (LEAFLET = new Promise((ok, erro) => {
-    const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css'; document.head.append(css);
-    const sc = document.createElement('script'); sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js'; sc.onload = () => window.L ? ok(window.L) : erro(new Error('L')); sc.onerror = () => { LEAFLET = null; erro(new Error('leaflet')); }; document.head.append(sc);
+    const falha = (que, e) => { LEAFLET = null; registraErro('mapa Leaflet (' + que + ')', e); const x = new Error(navigator.onLine === false ? 'O mapa precisa de internet. Use o botão para abrir no app de mapas.' : 'O mapa não carregou (arquivo bloqueado pela conferência de segurança ou fora do ar). Use o botão para abrir no app de mapas.'); x.lib = true; erro(x); };
+    const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css'; css.integrity = LEAFLET_CSS; css.crossOrigin = 'anonymous'; css.onerror = () => falha('css', 'leaflet.min.css'); document.head.append(css);
+    const sc = document.createElement('script'); sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js'; sc.integrity = LEAFLET_JS; sc.crossOrigin = 'anonymous'; sc.onload = () => window.L ? ok(window.L) : falha('js', 'L ausente'); sc.onerror = () => falha('js', 'leaflet.min.js'); document.head.append(sc);
   }));
 }
 // Mapa (May, 08/12/2026: "o link do mapa tem que abrir no Google Maps, não no da Apple"): link de mapa que vier dos dados como Apple Maps sai daqui já como Google Maps (busca ou rota a pé); outro link passa igual
