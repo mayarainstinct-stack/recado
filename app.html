@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-14.830">
+<meta name="app-versao" content="2026-12-14.831">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <title>Recados</title>
@@ -21,7 +21,7 @@
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap" media="print" onload="this.media='all'">
 <script>if (location.hash === '#diagnostico') document.documentElement.classList.add('abre-diag');</script><!-- #469: veio da Máquinas: pinta escuro desde o 1º quadro, sem o fundo claro do app enquanto o script carrega -->
-<link rel="stylesheet" href="base.css?v=2026-12-14.830"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-14.831"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -315,6 +315,8 @@ function msgErro(e, acao) {
   return 'Não foi possível ' + acao + '. O GitHub não respondeu direito; abre de novo daqui a pouco.';
 }
 // versão curta pro selo de status no topo
+const msgGrava = acao => msgErro(ultimaFalhaGrava || {}, acao);   // v831: a causa REAL da última gravação que não deu (chave, sem internet, demora, GitHub instável...), nunca "confere a internet" fixo
+const msgCatch = (tela, e, acao) => { try { registraErro(tela, e == null || e === 0 ? 'falhou' : e, e && e.status); } catch (x) {} return msgErro(e && typeof e === 'object' ? e : {}, acao); };   // v831: o mesmo pra erro pego num catch; registra no anel e devolve a mensagem certa
 const statusFalha = e => e.status === 401 ? 'Chave vencida' : e.limite ? 'GitHub segurou a conexão · volta às ' + horaDe(limiteAte) : (e.rede || navigator.onLine === false) ? 'Sem internet' : 'Sem resposta do GitHub';
 async function gh(method, body) {
   return (await apiOk(API, { method, body: body ? JSON.stringify(body) : undefined })).json();
@@ -1888,7 +1890,7 @@ async function semanaTrabalho() {   // Geral e Trabalho mostram o MESMO anel: é
   const ks = GERAL.participantes.filter(k => k !== 'may');
   const lista = await lerOnlines(ks).then(l => l.map(p => p.falhou || !p.ultimaAtualizacao && Object.keys(p).length === 1 ? null : p), () => []);
   if (FILE === TRAB.arq) { const ok = lista.filter(Boolean); if (ok.length) { mostraSemana(ok); return; } }
-  try { const r = await api('https://api.github.com/repos/' + REPO + '/contents/casa/online/online-lyra.json?ref=online', RAW); if (!r.ok) throw 0; if (FILE === TRAB.arq) mostraSemana([{ chave: 'lyra', ...JSON.parse(await r.text()) }]); } catch (e) { if (FILE === TRAB.arq) anelSemDado(); }
+  try { const r = await api('https://api.github.com/repos/' + REPO + '/contents/casa/online/online-lyra.json?ref=online', RAW); if (!r.ok) throw erroDe(r.status); if (FILE === TRAB.arq) mostraSemana([{ chave: 'lyra', ...JSON.parse(await r.text()) }]); } catch (e) { if (FILE === TRAB.arq) anelSemDado(); }
 }
 // Online pela HORA DA ÚLTIMA RESPOSTA do robô na Geral, não pelo heartbeat (May 27/11: o heartbeat mostra online robô que não responde); sem resposta no arquivo carregado, cai no heartbeat
 const RESP_GERAL = {}, RESP_ISO = new Set(), SEM_ACENTO = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();   // RESP_GERAL[chave] = ms da última resposta; RESP_ISO = os carimbos que vieram de resposta (janela de 15 min)
@@ -2962,7 +2964,7 @@ btnNotif.onclick = async () => {
     if (atual.ok) corpo.sha = (await atual.json()).sha;
     await apiOk(url, { method: 'PUT', body: JSON.stringify(corpo) });
     marcaNotif(); showNote('Notificações ligadas');
-  } catch (e) { showNote('Não foi possível ligar as notificações. Tenta de novo pelo ícone da tela de início.', true); }
+  } catch (e) { showNote(e && (e.status || e.rede || e.timeout) ? msgCatch('notificações', e, 'ligar as notificações') : (registraErro('notificações', e), 'Não foi possível ligar as notificações. Tenta de novo pelo ícone da tela de início.'), true); }
 };
 
 function askToken() {
@@ -5367,7 +5369,7 @@ async function mandaAvisosQuadro() {   // um recado por dono, com tudo que mudou
   const porDono = {}; avisosQuadro.forEach(a => (porDono[a.dono] = porDono[a.dono] || []).push(a.txt)); avisosQuadro.clear();
   for (const [dono, txts] of Object.entries(porDono)) {
     const nome = dono.charAt(0).toUpperCase() + dono.slice(1), linha = '- [' + stamp(new Date()) + '] 🗂️ @' + nome + ' a May moveu ' + txts.join('; ') + ' (Tarefas)';
-    if (!(await gravaLinha(GERAL.arq, linha))) showNote('O aviso pro ' + nome + ' não foi; confere a internet.', true);
+    if (!(await gravaLinha(GERAL.arq, linha))) showNote('O aviso pro ' + nome + ' não foi. ' + msgGrava('avisar'), true);
   }
 }
 const cidNovo = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);   // v830: id da entrada nova, gerado UMA vez antes da escada; a muda só insere se esse id ainda não está no JSON relido (resposta perdida não duplica)
@@ -5375,7 +5377,8 @@ async function gravaJson(arq, muda, msg, inicial) {   // lê o JSON mais novo co
   ultimaFalhaGrava = null;
   for (let t = 0; t < TENTATIVAS; t++) {
     try {
-      const r = await api(apiDe(arq)); let j = {}, d; if (r.ok) { j = await r.json(); d = JSON.parse(b64decode(j.content)); } else if (r.status === 404 && inicial) d = JSON.parse(JSON.stringify(inicial)); else throw erroDe(r.status); muda(d);   // arquivo ainda não existe e veio um molde: cria
+      const r = await api(apiDe(arq)); let j = {}, d; if (r.ok) { j = await r.json(); d = JSON.parse(b64decode(j.content)); } else if (r.status === 404 && inicial) d = JSON.parse(JSON.stringify(inicial)); else throw erroDe(r.status); const antes = j.sha ? JSON.stringify(d) : null; muda(d);   // arquivo ainda não existe e veio um molde: cria
+      if (antes !== null && JSON.stringify(d) === antes) return d;   // v831: depois da muda o conteúdo relido não mudou = a gravação anterior chegou e só a resposta se perdeu: já está gravado, não faz um PUT igual
       const corpoW = { message: msg, content: b64encode(JSON.stringify(d, null, 1) + '\n') }; if (j.sha) corpoW.sha = j.sha;
       const w = await api(apiDe(arq), { method: 'PUT', body: JSON.stringify(corpoW) });
       if (w.ok) return d;
@@ -5425,7 +5428,7 @@ async function edAbre(cfg) {
     fila = fila.then(async () => {
       if (desfeito) return;
       let ok = false; try { ok = await gravaJson(alvo, d => { d[lista] = d[lista] || []; edAplica(d[lista], op, !!cfg.edicoes); }, msg || 'Edição pelo app', { itens: [] }); } catch (e) {}
-      if (!ok) { desfeito = antes; m.itens.splice(0, m.itens.length, ...antes); document.querySelector('.ed-faixa')?.remove(); showNote('Não guardou: voltou como estava. Confere a internet e tenta de novo.', true); if (m.aoMudar) try { m.aoMudar(); } catch (e) {} }
+      if (!ok) { desfeito = antes; m.itens.splice(0, m.itens.length, ...antes); document.querySelector('.ed-faixa')?.remove(); showNote(msgGrava('guardar') + ' Voltou como estava.', true); if (m.aoMudar) try { m.aoMudar(); } catch (e) {} }
     }).then(() => { if (--pend === 0) desfeito = null; });
     m.enviando = fila;
     return Promise.resolve(true);
@@ -5530,9 +5533,9 @@ function edFormulario({ titulo, campos, v = {}, aoSalvar, aoApagar, rodape, apag
   form.onsubmit = async e => {
     e.preventDefault(); const out = {}, fotosDepois = [];
     for (const c of campos) { if (!lbs[c.nome] || lbs[c.nome].hidden || !c.precisa || String(els[c.nome].value).trim()) continue; marcaErro(c); erro.textContent = 'Falta preencher ' + edRotulo(c) + '.'; erro.hidden = false; return; }
-    for (const c of campos) { if (!els[c.nome]) continue; if (c.tipo === 'chips' || c.tipo === 'audios') { out[c.nome] = els[c.nome].lista(); continue; } if (c.tipo === 'fotos') { fotosDepois.push(c); continue; } if (c.tipo === 'foto') { const f = els[c.nome].files && els[c.nome].files[0]; if (!f && c.obrigatorio && !els[c.nome].dataset.atual) { erro.textContent = 'Falta escolher a foto.'; erro.hidden = false; return; } out[c.nome] = els[c.nome].dataset.atual || ''; if (f) { try { ok.disabled = true; ok.textContent = 'Subindo a foto…'; out[c.nome] = await edSobeFoto(f); } catch (er) { ok.disabled = false; ok.textContent = 'Guardar'; erro.textContent = 'A foto não subiu. Confere a internet e tenta de novo.'; erro.hidden = false; return; } } continue; } let val = els[c.nome].value.trim(); if (c.tipo === 'numero' || c.tipo === 'valor') { const n = +val.replace(/\./g, '').replace(',', '.'); val = val === '' ? '' : (isNaN(n) ? val : n); } if (c.obrigatorio && val === '') { erro.textContent = 'Falta preencher: ' + edRotulo(c); erro.hidden = false; return; } out[c.nome] = val; }
+    for (const c of campos) { if (!els[c.nome]) continue; if (c.tipo === 'chips' || c.tipo === 'audios') { out[c.nome] = els[c.nome].lista(); continue; } if (c.tipo === 'fotos') { fotosDepois.push(c); continue; } if (c.tipo === 'foto') { const f = els[c.nome].files && els[c.nome].files[0]; if (!f && c.obrigatorio && !els[c.nome].dataset.atual) { erro.textContent = 'Falta escolher a foto.'; erro.hidden = false; return; } out[c.nome] = els[c.nome].dataset.atual || ''; if (f) { try { ok.disabled = true; ok.textContent = 'Subindo a foto…'; out[c.nome] = await edSobeFoto(f); } catch (er) { ok.disabled = false; ok.textContent = 'Guardar'; erro.textContent = msgCatch('foto do formulário', er, 'subir a foto') + ' O que você digitou continua aqui.'; erro.hidden = false; return; } } continue; } let val = els[c.nome].value.trim(); if (c.tipo === 'numero' || c.tipo === 'valor') { const n = +val.replace(/\./g, '').replace(',', '.'); val = val === '' ? '' : (isNaN(n) ? val : n); } if (c.obrigatorio && val === '') { erro.textContent = 'Falta preencher: ' + edRotulo(c); erro.hidden = false; return; } out[c.nome] = val; }
     for (const c of campos) if (c.valida && out[c.nome] && !VALIDA[c.valida](String(out[c.nome]).trim())) { marcaErro(c); erro.textContent = c.erro || ('Confere o campo ' + edRotulo(c) + '.'); erro.hidden = false; return; }   // campo com valida (data DD/MM/AAAA de verdade, número); "padrao" é o valor inicial, nunca regra (Sigma #151 rodada 2)
-    for (const c of fotosDepois) { const l = els[c.nome].lista(), nov = l.filter(f => f.rd); try { ok.disabled = true; for (let k = 0; k < nov.length; k++) { ok.textContent = 'Subindo foto ' + (k + 1) + ' de ' + nov.length + '…'; nov[k].arq = await edSobeFoto(nov[k].file, nov[k].rd); delete nov[k].rd; } } catch (er) { ok.disabled = false; ok.textContent = 'Guardar'; erro.textContent = 'Uma foto não subiu. Confere a internet e tenta de novo (as que subiram ficam).'; erro.hidden = false; return; } ok.textContent = 'Guardar'; const arqs = l.map(f => f.arq); if (c.capa) { out[c.capa] = arqs[0] || ''; out[c.nome] = arqs.slice(1); } else out[c.nome] = arqs; }   // as fotos sobem só depois de tudo validado (4a)
+    for (const c of fotosDepois) { const l = els[c.nome].lista(), nov = l.filter(f => f.rd); try { ok.disabled = true; for (let k = 0; k < nov.length; k++) { ok.textContent = 'Subindo foto ' + (k + 1) + ' de ' + nov.length + '…'; nov[k].arq = await edSobeFoto(nov[k].file, nov[k].rd); delete nov[k].rd; } } catch (er) { ok.disabled = false; ok.textContent = 'Guardar'; erro.textContent = msgCatch('fotos do formulário', er, 'subir uma das fotos') + ' As que já subiram ficam.'; erro.hidden = false; return; } ok.textContent = 'Guardar'; const arqs = l.map(f => f.arq); if (c.capa) { out[c.capa] = arqs[0] || ''; out[c.nome] = arqs.slice(1); } else out[c.nome] = arqs; }   // as fotos sobem só depois de tudo validado (4a)
     ok.disabled = true; try { await aoSalvar(out); } catch (er) { ok.disabled = false; erro.textContent = er && er.avisa ? er.avisa : msgErro(er || {}, 'guardar'); erro.hidden = false; return; }   // v811: falha de gravação fica no formulário, com o motivo (sem internet, chave vencida...), e os dados digitados não se perdem
     fecha();
   };
@@ -5802,7 +5805,7 @@ function abreMusica(m) {
       if (briga.length) poeL(NSUB_K, leL(NSUB_K).filter(e => !briga.some(b => b.id === e.id)).concat(briga));
       d.itens.splice(0, d.itens.length, ...nv.itens); resta.forEach(e => poeItem(d.itens, e)); pinta(); if (resta.length) filaSobe();
       showNote(briga.length ? (briga.length === 1 ? '1 edição não subiu: mudou no git depois. Painel, Cópia e exportar.' : briga.length + ' edições não subiram: mudaram no git depois. Painel, Cópia e exportar.') : 'Edição feita sem internet subiu.', !!briga.length); };
-    const grava = async (fn, msg) => { const antes = JSON.parse(JSON.stringify(d.itens)); fn(d.itens); pinta(); if (await gravaJson(m.arq, dd => { dd.itens = dd.itens || []; fn(dd.itens); }, msg, null)) { filaSobe(); return true; } if (navigator.onLine === false) { filaPoe(antes, JSON.parse(JSON.stringify(d.itens))); showNote('Sem internet: guardado no aparelho. Sobe sozinho quando a internet voltar.'); return true; } d.itens.splice(0, d.itens.length, ...antes); pinta(); showNote('Não guardou: voltou como estava. Confere a internet.', true); return false; };
+    const grava = async (fn, msg) => { const antes = JSON.parse(JSON.stringify(d.itens)); fn(d.itens); pinta(); if (await gravaJson(m.arq, dd => { dd.itens = dd.itens || []; fn(dd.itens); }, msg, null)) { filaSobe(); return true; } if (navigator.onLine === false) { filaPoe(antes, JSON.parse(JSON.stringify(d.itens))); showNote('Sem internet: guardado no aparelho. Sobe sozinho quando a internet voltar.'); return true; } d.itens.splice(0, d.itens.length, ...antes); pinta(); showNote(msgGrava('guardar') + ' Voltou como estava.', true); return false; };
     const CAMPOS = { musica: [{ nome: 'nome', rotulo: 'Música', tipo: 'texto', obrigatorio: true }, { nome: 'texto', rotulo: 'Sobre', tipo: 'texto_longo' }, { nome: 'falta', rotulo: 'O que falta', tipo: 'texto' }, { nome: 'etapa', rotulo: 'Etapa', tipo: 'escolha', opcoes: ET.map((t, k) => [String(k + 1), t]), padrao: '1' }, { nome: 'prioridade', rotulo: 'Prioridade', tipo: 'escolha', opcoes: [['', 'Sem prioridade'], ['alta', 'Alta'], ['media', 'Média'], ['baixa', 'Baixa']], padrao: '' }, { nome: 'data', rotulo: 'Prazo (dd/mm/aaaa)', tipo: 'data' }],
       setup: [{ nome: 'nome', rotulo: 'Aparelho ou pessoa', tipo: 'texto', obrigatorio: true }, { nome: 'grupo', rotulo: 'Grupo (Som, Instrumentos...)', tipo: 'texto', obrigatorio: true }, { nome: 'texto', rotulo: 'Detalhe', tipo: 'texto_longo' }, { nome: 'foto', rotulo: 'Foto do aparelho', tipo: 'foto' }, { nome: 'tipo', rotulo: 'Ícone', tipo: 'escolha', opcoes: [['amp', 'Amplificador'], ['pedal', 'Pedaleira'], ['teclas', 'Teclado'], ['mic', 'Microfone'], ['interface', 'Interface'], ['guitarra', 'Guitarra'], ['gente', 'Pessoa']], padrao: 'interface' }, { nome: 'bloqueado', rotulo: 'Já tenho?', tipo: 'escolha', opcoes: [['', 'Já tenho'], ['1', 'Ainda não (silhueta ???)']], padrao: '' }],
       ideia: [{ nome: 'nome', rotulo: 'Ideia', tipo: 'texto', obrigatorio: true }, { nome: 'grupo', rotulo: 'Grupo (Cards, Reels...)', tipo: 'texto', obrigatorio: true }, { nome: 'texto', rotulo: 'Detalhe', tipo: 'texto_longo' }],
@@ -5926,17 +5929,17 @@ function abreMusica(m) {
       det.open = gravAbertas.has('anx-' + x.id); det.ontoggle = () => { if (det.open) gravAbertas.add('anx-' + x.id); else gravAbertas.delete('anx-' + x.id); }; det.append(elD('summary', '', av.length ? 'Anexos (' + av.length + ') · Toca pra ver' : 'Anexos · Toca pra anexar'));
       inp.onchange = async () => { const f = inp.files && inp.files[0]; inp.value = ''; if (!f) return; if (f.size > 20971520) { showNote('Arquivo grande demais (' + tam(f.size) + '); o limite é 20 MB.', true); return; }
         const ext = ((f.name.match(/\.([a-z0-9]{2,4})$/i) || [])[1] || (/pdf/.test(f.type) ? 'pdf' : /audio/.test(f.type) ? 'm4a' : 'jpg')).toLowerCase(), arq = nomeArq('musica/anexos', new Date(), 0, ext); add.disabled = true; add.textContent = 'Subindo… ' + tam(f.size);
-        try { const b64 = await new Promise((ok, erro) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1] || ''); fr.onerror = erro; fr.readAsDataURL(f); }); await apiOk(apiDe(arq), { method: 'PUT', body: JSON.stringify({ message: 'Música: anexo pelo app', content: b64 }) }); } catch (e) { add.disabled = false; add.textContent = '+ Anexar foto, PDF ou áudio'; showNote('Não subiu: confere a internet e tenta de novo.', true); return; }
+        try { const b64 = await new Promise((ok, erro) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1] || ''); fr.onerror = erro; fr.readAsDataURL(f); }); await apiOk(apiDe(arq), { method: 'PUT', body: JSON.stringify({ message: 'Música: anexo pelo app', content: b64 }) }); } catch (e) { add.disabled = false; add.textContent = '+ Anexar foto, PDF ou áudio'; showNote(msgCatch('anexo da música', e, 'subir o anexo'), true); return; }
         gravAbertas.add('anx-' + x.id); await grava(l => { const y = l.find(z => z.id === x.id); if (y) { (y.anexos = y.anexos || []).push({ arquivo: arq, nome: f.name, quando: edAgora() }); y.atualizado = edAgora(); } }, 'Música: anexo na música pelo app'); };
       av.forEach(z => { const li = elD('div', 'tm-grav'), ab = elD('button', 'tm-grav-pl tm-anx-ic', /\.pdf$/i.test(z.arquivo) ? 'PDF' : /\.(m4a|mp3|wav|webm|ogg|aac)$/i.test(z.arquivo) ? '' : 'Foto'), tx = elD('div'); ab.type = 'button'; if (!ab.textContent) mi(ab, 'play'); ab.setAttribute('aria-label', 'Abrir ' + z.nome); tx.append(elD('b', '', z.nome), elD('small', '', z.quando || ''));
-        ab.onclick = async () => { const au = /\.(m4a|mp3|wav|webm|ogg|aac)$/i.test(z.arquivo), era = tocando && tocando.dono === ab; if (au && tocando) { tocando.pause(); if (tocando.dono) mi(tocando.dono, 'play'); tocando = null; } if (era) return; const jan = au ? null : window.open('', '_blank'); try { const u = await fotoUrl(z.arquivo, true); if (au) { tocando = new Audio(u); tocando.dono = ab; tocando.onended = () => { tocando = null; mi(ab, 'play'); }; await tocando.play(); mi(ab, 'para'); } else if (jan) jan.location.href = u; else location.assign(u); } catch (e) { if (jan) jan.close(); tocando = null; if (au) mi(ab, 'play'); showNote('Não abriu: confere a internet.', true); } };
+        ab.onclick = async () => { const au = /\.(m4a|mp3|wav|webm|ogg|aac)$/i.test(z.arquivo), era = tocando && tocando.dono === ab; if (au && tocando) { tocando.pause(); if (tocando.dono) mi(tocando.dono, 'play'); tocando = null; } if (era) return; const jan = au ? null : window.open('', '_blank'); try { const u = await fotoUrl(z.arquivo, true); if (au) { tocando = new Audio(u); tocando.dono = ab; tocando.onended = () => { tocando = null; mi(ab, 'play'); }; await tocando.play(); mi(ab, 'para'); } else if (jan) jan.location.href = u; else location.assign(u); } catch (e) { if (jan) jan.close(); tocando = null; if (au) mi(ab, 'play'); showNote(msgCatch('abrir anexo', e, 'abrir o arquivo'), true); } };
         const ap = edMini('close', 'Apagar ' + z.nome, () => confirmaApagar('"' + z.nome + '"', async () => { const q = edAgora(), acha = l => { const y = l.find(w => w.id === x.id); return y && (y.anexos || []).find(w => w.arquivo === z.arquivo); }; if (await grava(l => { const h = acha(l); if (h) h.apagado = q; }, 'Música: anexo apagado pelo app (fica guardado)')) edFaixaDesfazer('Anexo apagado', () => grava(l => { const h = acha(l); if (h) delete h.apagado; }, 'Música: anexo de volta')); }));
         li.append(ab, tx, ap); det.append(li); });
       det.append(add, inp); return det;
     };
     const linhaGrav = (x, g, ide) => {   // uma gravação c/ ouvir e apagar (confirma antes, fica guardada, Desfazer): música e ideia (5b)
       const li = elD('div', 'tm-grav'), pl = mi(elD('button', 'tm-grav-pl'), 'play'), tx = elD('div'); pl.type = 'button'; pl.setAttribute('aria-label', 'Ouvir ' + g.nome); tx.append(elD('b', '', g.nome), elD('small', '', g.quando + (g.dur ? ' · ' + mmss(g.dur) : '') + (g.obs ? ' · ' + g.obs : '')));
-              pl.onclick = async () => { const era = tocando && tocando.dono === pl; if (tocando) { tocando.pause(); if (tocando.dono) mi(tocando.dono, 'play'); tocando = null; } if (era) return; pl.textContent = '…'; try { const u = await fotoUrl(g.audio, true); tocando = new Audio(u); tocando.dono = pl; tocando.onended = () => { tocando = null; mi(pl, 'play'); }; await tocando.play(); mi(pl, 'para'); } catch (e) { tocando = null; mi(pl, 'play'); showNote('Não tocou: confere a internet.', true); } };
+              pl.onclick = async () => { const era = tocando && tocando.dono === pl; if (tocando) { tocando.pause(); if (tocando.dono) mi(tocando.dono, 'play'); tocando = null; } if (era) return; pl.textContent = '…'; try { const u = await fotoUrl(g.audio, true); tocando = new Audio(u); tocando.dono = pl; tocando.onended = () => { tocando = null; mi(pl, 'play'); }; await tocando.play(); mi(pl, 'para'); } catch (e) { tocando = null; mi(pl, 'play'); showNote(msgCatch('tocar áudio', e, 'tocar o áudio'), true); } };
               const ap = edMini('close', 'Apagar ' + g.nome, () => confirmaApagar('"' + g.nome + '"', async () => { const q = edAgora(), acha = l => { const y = l.find(z => z.id === x.id); return y && (y.gravacoes || []).find(z => z.audio === g.audio); }; if (await grava(l => { const h = acha(l); if (h) h.apagado = q; }, 'Música: ' + (ide ? 'áudio da ideia' : 'gravação') + ' apagado pelo app (fica guardado)')) edFaixaDesfazer(ide ? 'Áudio apagado' : 'Gravação apagada', () => grava(l => { const h = acha(l); if (h) delete h.apagado; }, 'Música: ' + (ide ? 'áudio da ideia' : 'gravação') + ' de volta')); }));
               li.append(pl, tx, estrela(x, g), ap);
       return li; };
@@ -6018,7 +6021,7 @@ function abreMusica(m) {
     const abreNotif = () => {
       document.querySelector('.ed-faixa')?.remove(); const ov = elD('div', 'fixa-pop tm-pr-pop tm-busca-pop tm-nt-pop'), card = elD('div', 'pp-card tm-pr-card tm-busca-card tm-nt-card'), xb = elD('button', 'pp-x'), lista = elD('div', 'tm-nt-lista'), N = () => d.notificacoes || {};
       xb.type = 'button'; xb.innerHTML = icone('close'); xb.setAttribute('aria-label', 'Fechar'); const fecha = () => ov.remove(); xb.onclick = fecha; ov.onclick = e => { if (e.target === ov) fecha(); };
-      const salva = async (k, v) => { const antes = JSON.parse(JSON.stringify(N())); d.notificacoes = Object.assign({}, N(), { [k]: v }); desenha(); if (await gravaJson(m.arq, dd => { dd.notificacoes = Object.assign({}, dd.notificacoes || {}, { [k]: v }); }, 'Estúdio: notificação ' + k, null)) return; d.notificacoes = antes; desenha(); showNote('Não guardou: voltou como estava. Confere a internet.', true); };
+      const salva = async (k, v) => { const antes = JSON.parse(JSON.stringify(N())); d.notificacoes = Object.assign({}, N(), { [k]: v }); desenha(); if (await gravaJson(m.arq, dd => { dd.notificacoes = Object.assign({}, dd.notificacoes || {}, { [k]: v }); }, 'Estúdio: notificação ' + k, null)) return; d.notificacoes = antes; desenha(); showNote(msgGrava('guardar') + ' Voltou como estava.', true); };
       const chips = (ops, atual, fn) => { const f = elD('div', 'tm-cats tm-nt-ops'); ops.forEach(([v, t]) => { const b = elD('button', 'tm-cat' + (v === atual ? ' on' : '')); b.type = 'button'; b.setAttribute('aria-pressed', String(v === atual)); b.textContent = t; b.onclick = () => fn(v); f.append(b); }); return f; };
       const desenha = () => { lista.replaceChildren(); NT.forEach(([k, tit, frase, pad]) => {
         const v = Object.assign({}, pad, N()[k] || {}), it = elD('section', 'tm-nt' + (v.on ? ' on' : '')), lin = elD('div', 'tm-nt-lin'), tx = elD('div'), ch = elD('button', 'cf-chave' + (v.on ? ' on' : ''));
@@ -6045,12 +6048,12 @@ function abreMusica(m) {
       const muda = (de, pra) => { const vivo = x => x && !x.apagado, some = {}, volta = {}; let mu = 0; new Set(de.concat(pra).map(x => x.id)).forEach(id => { const a = de.find(x => x.id === id), b = pra.find(x => x.id === id), sc = (a || b).secao; if (vivo(a) && !vivo(b)) some[sc] = (some[sc] || 0) + 1; else if (!vivo(a) && vivo(b)) volta[sc] = (volta[sc] || 0) + 1; else if (vivo(a) && !igual(a, b)) mu++; });
         const fr = (o, v) => Object.entries(o).map(([sc, n]) => v + ' ' + n + ' ' + (T[sc] || [sc, sc])[n === 1 ? 0 : 1]), L = fr(some, 'some').concat(fr(volta, 'volta'), mu ? ['muda ' + mu + (mu === 1 ? ' item' : ' itens')] : []).join(', ');
         return L ? L[0].toUpperCase() + L.slice(1) : 'Nenhum item muda'; };
-      const volta = async (novo, rot) => { if (navigator.onLine === false) { showNote('Sem internet. Voltar no tempo precisa dela.', true); return; } let atual; try { atual = JSON.parse(await lerArquivo(m.arq)); } catch (e) { showNote('Não abriu a versão atual. Confere a internet.', true); return; }
-        confirma('Voltar pra ' + rot + '?', muda(atual.itens || [], novo.itens || []) + '. A atual fica guardada no histórico e tem Desfazer.', 'Voltar', async () => { const nv = await gravaJson(m.arq, dd => { Object.keys(dd).forEach(k => delete dd[k]); Object.assign(dd, JSON.parse(JSON.stringify(novo))); }, 'Música: voltou pra versão de ' + rot + ' pelo app', null); if (!nv) { showNote('Não voltou. Confere a internet.', true); return; } troca(nv); fecha();
+      const volta = async (novo, rot) => { if (navigator.onLine === false) { showNote('Sem internet. Voltar no tempo precisa dela.', true); return; } let atual; try { atual = JSON.parse(await lerArquivo(m.arq)); } catch (e) { showNote(msgCatch('versão atual', e, 'abrir a versão atual'), true); return; }
+        confirma('Voltar pra ' + rot + '?', muda(atual.itens || [], novo.itens || []) + '. A atual fica guardada no histórico e tem Desfazer.', 'Voltar', async () => { const nv = await gravaJson(m.arq, dd => { Object.keys(dd).forEach(k => delete dd[k]); Object.assign(dd, JSON.parse(JSON.stringify(novo))); }, 'Música: voltou pra versão de ' + rot + ' pelo app', null); if (!nv) { showNote(msgGrava('voltar a versão'), true); return; } troca(nv); fecha();
           edFaixaDesfazer('Voltou pra ' + rot, async () => { const v = await gravaJson(m.arq, dd => { Object.keys(dd).forEach(k => delete dd[k]); Object.assign(dd, JSON.parse(JSON.stringify(atual))); }, 'Música: desfez a volta pra ' + rot + ' pelo app', null); if (v) { troca(v); showNote('Voltou como estava.'); } else showNote('Não desfez. Confere a internet.', true); }, 20000); }); };
       const vers = elD('div', 'tm-dd-vers'), arqIn = elD('input'); arqIn.type = 'file'; arqIn.accept = '.json,application/json'; arqIn.hidden = true;
       arqIn.onchange = async () => { const f = arqIn.files[0]; arqIn.value = ''; if (!f) return; let x; try { x = JSON.parse(await f.text()); } catch (e) { x = null; } if (!x || !Array.isArray(x.itens)) { showNote('Esse arquivo não é uma cópia do estúdio.', true); return; } volta(x, 'a cópia ' + f.name); };
-      const verVers = async () => { vers.replaceChildren(elD('small', 'tm-dd-carga', 'Procurando versões...')); try { const r = await api('https://api.github.com/repos/' + REPO + '/commits?path=' + encodeURIComponent(m.arq) + '&per_page=11'); if (!r.ok) throw 0; const L = (await r.json()).slice(1); vers.replaceChildren();
+      const verVers = async () => { vers.replaceChildren(elD('small', 'tm-dd-carga', 'Procurando versões...')); try { const r = await api('https://api.github.com/repos/' + REPO + '/commits?path=' + encodeURIComponent(m.arq) + '&per_page=11'); if (!r.ok) throw erroDe(r.status); const L = (await r.json()).slice(1); vers.replaceChildren();
           if (!L.length) vers.append(elD('small', 'tm-dd-carga', 'Nenhuma versão antiga ainda.'));
           L.forEach(c => { const q = new Date(c.commit.author.date), rot = pad(q.getDate()) + '/' + pad(q.getMonth() + 1) + ' ' + pad(q.getHours()) + ':' + pad(q.getMinutes()), b = elD('button', 'tm-sug'), tx = elD('div'); b.type = 'button'; tx.append(elD('b', '', rot), elD('small', '', (c.commit.message || '').split('\n')[0].replace(/^Música: /, '').replace(/ pelo app$/, ''))); b.append(tx); b.insertAdjacentHTML('beforeend', SETA);
             b.onclick = async () => { try { const j = await (await apiOk(apiDe(m.arq) + '?ref=' + c.sha)).json(); volta(JSON.parse(b64decode(j.content)), rot); } catch (e) { showNote('Não abriu essa versão. Confere a internet.', true); } }; vers.append(b); });
@@ -6096,7 +6099,7 @@ function abreMusica(m) {
         l.forEach((x, n) => {
           const e = Math.min(NE, Math.max(1, x.etapa || 1)), a = elD('article', 'tm-faixa'); a.dataset.id = x.id; const topo = elD('div', 'tm-faixa-topo'), tx = elD('div');
           tx.append(lapis('musica', x), estrela(x), elD('h3', '', x.nome)); if (x.texto) tx.append(elD('p', '', x.texto)); topo.append(elD('div', 'tm-num', String(n + 1).padStart(2, '0')), tx); a.append(topo);
-          if (x.audio) { const ou = mi(elD('button', 'tm-ouvir'), 'play', 'Ouvir a ideia' + (x.dur ? ' · ' + Math.floor(x.dur / 60) + ':' + pad(x.dur % 60) : '')); ou.type = 'button'; ou.onclick = async () => { if (tocando) { tocando.pause(); tocando = null; mi(ou, 'play', 'Ouvir a ideia'); return; } ou.textContent = 'Abrindo…'; try { const u = await fotoUrl(x.audio, true); tocando = new Audio(u); tocando.onended = () => { tocando = null; mi(ou, 'play', 'Ouvir a ideia'); }; await tocando.play(); mi(ou, 'para', 'Parar'); } catch (e) { tocando = null; mi(ou, 'play', 'Ouvir a ideia'); showNote('Não tocou: confere a internet.', true); } }; a.append(ou); }
+          if (x.audio) { const ou = mi(elD('button', 'tm-ouvir'), 'play', 'Ouvir a ideia' + (x.dur ? ' · ' + Math.floor(x.dur / 60) + ':' + pad(x.dur % 60) : '')); ou.type = 'button'; ou.onclick = async () => { if (tocando) { tocando.pause(); tocando = null; mi(ou, 'play', 'Ouvir a ideia'); return; } ou.textContent = 'Abrindo…'; try { const u = await fotoUrl(x.audio, true); tocando = new Audio(u); tocando.onended = () => { tocando = null; mi(ou, 'play', 'Ouvir a ideia'); }; await tocando.play(); mi(ou, 'para', 'Parar'); } catch (e) { tocando = null; mi(ou, 'play', 'Ouvir a ideia'); showNote(msgCatch('tocar áudio', e, 'tocar o áudio'), true); } }; a.append(ou); }
           const fd = elD('div', 'tm-onda' + (x.audio ? '' : ' muda')); fd.setAttribute('role', 'button'); fd.setAttribute('aria-label', 'Subir a etapa de ' + x.nome);   // #321 (análise externa 14/11): a forma de onda do próprio áudio da ideia no lugar da barra; sem áudio = linha reta, nada inventado
           const barras = []; for (let k = 0; k < MUS_BARRAS; k++) { const r = elD('i', (k + 1) / MUS_BARRAS <= e / NE + 1e-9 ? (e === NE ? 'on pico' : 'on') : ''); barras.push(r); fd.append(r); }
           if (x.audio) ondaDe(x.audio).then(pk => { if (pk) barras.forEach((r, k) => { r.style.height = Math.max(8, Math.round(pk[k] * 100)) + '%'; }); });
@@ -6155,7 +6158,7 @@ function abreMusica(m) {
         const SUBS = [['crono', 'Cronômetro'], ['metro', 'Metrônomo'], ['afina', 'Afinador'], ['rep', 'Repertório'], ['exe', 'Exercícios'], ['hist', 'Histórico']], subs = elD('div', 'tv-subs tp-subs'), miolo = elD('div', 'tv-miolo'), reduz = matchMedia('(prefers-reduced-motion: reduce)').matches; subs.setAttribute('role', 'tablist'); let tpSub = store.get('mus-tocar') || 'crono';
         const editaMeta = () => edFormulario({ titulo: 'Meta do Tocar', campos: [{ nome: 'sessoes', rotulo: 'Sessões por semana', tipo: 'numero', valida: 'numero', obrigatorio: true, meia: true }, { nome: 'minutos', rotulo: 'Minutos por dia', tipo: 'numero', meia: true }, { nome: 'instrumento', rotulo: 'Instrumento pra estudar', tipo: 'escolha', opcoes: [['', 'Nenhum']].concat(inst.map(i => [i.id, i.nome])) }, { nome: 'musica', rotulo: 'Música pra aprender', tipo: 'escolha', opcoes: [['', 'Nenhuma da lista']].concat(vivos('musica').map(x => [x.id, x.nome || 'Sem nome'])) }, { nome: 'musica_txt', rotulo: 'Ou escreve o nome dela', tipo: 'texto' }, { nome: 'habilidade', rotulo: 'Habilidade pra desenvolver', tipo: 'texto' }],
           v: { sessoes: String(meta), minutos: M.minutos ? String(M.minutos) : '', instrumento: M.instrumento || '', musica: M.musica || '', musica_txt: M.musica_txt || '', habilidade: M.habilidade || '' },
-          aoSalvar: async f => { const nv = { sessoes: Math.max(1, parseInt(f.sessoes, 10) || meta) }, mi = parseInt(f.minutos, 10); if (mi > 0) nv.minutos = mi; ['instrumento', 'musica', 'musica_txt', 'habilidade'].forEach(k => { const t = String(f[k] || '').trim(); if (t) nv[k] = t; }); const antes = d.meta_tocar; d.meta_tocar = nv; pinta(); if (!(await gravaJson(m.arq, dd => { dd.meta_tocar = nv; }, 'Música: meta do Tocar pelo app', null))) { d.meta_tocar = antes; pinta(); showNote('Não guardou: voltou como estava. Confere a internet.', true); } } });
+          aoSalvar: async f => { const nv = { sessoes: Math.max(1, parseInt(f.sessoes, 10) || meta) }, mi = parseInt(f.minutos, 10); if (mi > 0) nv.minutos = mi; ['instrumento', 'musica', 'musica_txt', 'habilidade'].forEach(k => { const t = String(f[k] || '').trim(); if (t) nv[k] = t; }); const antes = d.meta_tocar; d.meta_tocar = nv; pinta(); if (!(await gravaJson(m.arq, dd => { dd.meta_tocar = nv; }, 'Música: meta do Tocar pelo app', null))) { d.meta_tocar = antes; pinta(); showNote(msgGrava('guardar') + ' Voltou como estava.', true); } } });
         const crono = () => {   // conta pelo relógio (início e pausas guardados no aparelho): fechar o app ou bloquear a tela não perde a sessão
           const topo = elD('section', 'tm-pr-topo tp-topo'), pts = elD('div', 'tm-pr-pts'), falta = meta - semana;
           for (let i = 0; i < Math.max(meta, semana); i++) pts.append(elD('i', i < semana ? 'on' : ''));
@@ -6326,10 +6329,10 @@ function abreMusica(m) {
           const pintaCtrl = () => { mi(bP, G.pausado ? 'play' : 'pausa', G.pausado ? 'Balançar' : 'Pausar'); bP.setAttribute('aria-pressed', String(!!G.pausado)); rotulo(bV, 'Velocidade', (VEL.find(v => v[0] === G.vel) || VEL[0])[1]); rotulo(b2, 'Modo', modo3d ? '3D' : '2D'); rotulo(bPed, 'Pedestal', (PEDS.find(p => p[0] === ped) || PEDS[0])[1]); };
           b2.onclick = () => { store.set('mus-vit-2d', modo3d ? '1' : ''); mostra('vitrine'); };
           if (reduz) ctrl.append(bPed); else { if (!tem3d) b2.hidden = true; ctrl.append(bP, bV, b2, bPed); }
-          const gravaTopo = async (muda, msg, volta) => { muda(d); if (!(await gravaJson(m.arq, dd => muda(dd), msg, null))) { volta(d); showNote('Não guardou: voltou como estava. Confere a internet.', true); return false; } return true; };
+          const gravaTopo = async (muda, msg, volta) => { muda(d); if (!(await gravaJson(m.arq, dd => muda(dd), msg, null))) { volta(d); showNote(msgGrava('guardar') + ' Voltou como estava.', true); return false; } return true; };
           bP.onclick = async () => { const antes = !!G.pausado; G.pausado = !antes; pausaAte = 0; pintaCtrl(); if (!(await gravaTopo(o => { o.giro = Object.assign({}, G); }, 'Música: balanço da vitrine ' + (G.pausado ? 'pausado' : 'ligado') + ' pelo app', o => { G.pausado = antes; o.giro = Object.assign({}, G); }))) pintaCtrl(); };
           bV.onclick = async () => { const antes = G.vel, k = (VEL.findIndex(v => v[0] === G.vel) + 1) % VEL.length; G.vel = VEL[k][0]; pintaCtrl(); if (!(await gravaTopo(o => { o.giro = Object.assign({}, G); }, 'Música: balanço da vitrine ' + VEL[k][1].toLowerCase() + ' pelo app', o => { G.vel = antes; o.giro = Object.assign({}, G); }))) pintaCtrl(); };
-          bPed.onclick = async () => { const antes = d.pedestal, k = PEDS[(PEDS.findIndex(p => p[0] === ped) + 1) % PEDS.length][0]; d.pedestal = k; mostra('vitrine'); if (!(await gravaJson(m.arq, dd => { dd.pedestal = k; }, 'Música: pedestal da vitrine virou ' + k + ' pelo app', null))) { d.pedestal = antes; mostra('vitrine'); showNote('Não guardou: voltou como estava. Confere a internet.', true); } };
+          bPed.onclick = async () => { const antes = d.pedestal, k = PEDS[(PEDS.findIndex(p => p[0] === ped) + 1) % PEDS.length][0]; d.pedestal = k; mostra('vitrine'); if (!(await gravaJson(m.arq, dd => { dd.pedestal = k; }, 'Música: pedestal da vitrine virou ' + k + ' pelo app', null))) { d.pedestal = antes; mostra('vitrine'); showNote(msgGrava('guardar') + ' Voltou como estava.', true); } };
           const LUZ_C = [['vermelho', 'Vermelho', '240,40,58'], ['amarelo', 'Amarelo', '255,214,10'], ['branco', 'Branco quente', '255,236,200'], ['azul', 'Azul', '64,156,255'], ['verde', 'Verde', '52,209,122']], LUZ_F = [['apagada', 'Apagada', 0], ['fraca', 'Fraca', .45], ['media', 'Média', 1], ['forte', 'Forte', 1.6]];   // #449 1b (Sigma 13:37): luz do pedestal, cor c/ nome no toque e contorno na escolhida; sem "luz" no JSON fica a luz de cada pedestal
           let L = d.luz && LUZ_C.some(c => c[0] === d.luz.cor) && LUZ_F.some(f => f[0] === d.luz.forca) ? Object.assign({}, d.luz) : null;
           const bLuz = elD('button', 'tv-ct tv-luzbt'), luzP = elD('div', 'tv-luzp'), luzDiz = elD('small', 'tv-luz-diz'), linC = elD('div', 'tv-luz-lin'), linF = elD('div', 'tv-luz-lin'), bVolta = elD('button', 'tv-luz-volta', 'Voltar à luz do pedestal'); bLuz.type = bVolta.type = 'button'; luzP.hidden = true; luzP.id = 'tv-luzp'; bLuz.setAttribute('aria-controls', 'tv-luzp');
@@ -6343,7 +6346,7 @@ function abreMusica(m) {
             bCor.forEach((b, i) => { const on = !!L && LUZ_C[i][0] === L.cor; b.classList.toggle('sel', on); b.setAttribute('aria-pressed', String(on)); });
             bFor.forEach((b, i) => { const on = !!L && LUZ_F[i][0] === L.forca; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }); bVolta.hidden = !L; };
           const escolheLuz = async (novo, nome) => { const antes = L, dAntes = d.luz; L = novo; if (novo) d.luz = Object.assign({}, novo); else delete d.luz; pintaLuz(); luzDiz.textContent = contaLuz();
-            if (!(await gravaJson(m.arq, dd => { if (novo) dd.luz = Object.assign({}, novo); else delete dd.luz; }, 'Música: luz da vitrine ' + (novo ? novo.cor + ' ' + novo.forca : 'do pedestal') + ' pelo app', null))) { L = antes; if (dAntes) d.luz = dAntes; else delete d.luz; pintaLuz(); luzDiz.textContent = contaLuz(); showNote('Não guardou: voltou como estava. Confere a internet.', true); } };
+            if (!(await gravaJson(m.arq, dd => { if (novo) dd.luz = Object.assign({}, novo); else delete dd.luz; }, 'Música: luz da vitrine ' + (novo ? novo.cor + ' ' + novo.forca : 'do pedestal') + ' pelo app', null))) { L = antes; if (dAntes) d.luz = dAntes; else delete d.luz; pintaLuz(); luzDiz.textContent = contaLuz(); showNote(msgGrava('guardar') + ' Voltou como estava.', true); } };
           bVolta.onclick = () => escolheLuz(null, '');
           linC.append(elD('b', '', 'Cor'), ...bCor); linF.append(elD('b', '', 'Força'), ...bFor); luzDiz.setAttribute('aria-live', 'polite'); luzDiz.textContent = contaLuz(); luzP.append(linC, linF, luzDiz, bVolta);
           bLuz.onclick = () => { if (luzP.hidden) { luzP.hidden = false; pintaLuz(); fixoSai(); if (!reduz && luzP.animate) luzP.animate([{ clipPath: 'inset(0 0 100% 0)', transform: 'translateY(-8px)' }, { clipPath: 'inset(0 0 0 0)', transform: 'none' }], { duration: 240, easing: 'cubic-bezier(.2,.9,.25,1)' }); return; }
@@ -6555,7 +6558,7 @@ function abreConfig() {
     const guarda = async (k, v) => {
       atual[k] = v; CFG[k] = v; try { localStorage.setItem('cfg-cache', JSON.stringify(CFG)); } catch (e) {} cfgAplica();
       const ok = await gravaJson('config/app.json', d => { d[k] = v; }, 'Configuração pelo app: ' + k, { sobre: 'Configurações do app da May. O app lê e grava aqui pelas Configurações.' });
-      status.textContent = ok ? 'Guardado.' : 'Não guardou no GitHub: confere a internet.';
+      status.textContent = ok ? 'Guardado.' : msgGrava('guardar');
     };
     const ABAS = [['aparelho', 'Do aparelho'], ['treino', 'Treino']], ABA_DE = { nomeApp: 'aparelho', telaInicial: 'aparelho', vibracao: 'aparelho', treinoAbrirSozinho: 'treino' };   // no celular, aba em vez de rolagem comprida (May 09/11)
     const paginas = {}; ABAS.forEach(([id]) => { paginas[id] = elD('div', 'cf-pagina'); }); 
@@ -6568,7 +6571,7 @@ function abreConfig() {
       paginas[ABA_DE[f.nome] || 'aparelho'].append(lb);
     });
     { const hrs = {}; const tr = (rot, k) => { const lb = elD('div', 'cf-linha'), i = elD('input'); hrs[k] = i; i.type = 'time'; lb.append(elD('span', 'cf-nome', rot), i); lerArquivo('menu/treino.json').then(t => { i.value = (JSON.parse(t).abrir || {})[k] || ''; }).catch(() => {});   // hora da academia mora no menu/treino.json, a mesma que o abrir sozinho usa (May 17/11 21:03)
-      i.onchange = async () => { if (!/^\d\d:\d\d$/.test(i.value)) return; if (hrs.de && hrs.ate && hrs.de.value && hrs.ate.value && hrs.ate.value <= hrs.de.value) { status.textContent = 'O fim do treino tem que ser depois do começo.'; return; } const ok = await gravaJson('menu/treino.json', d => { d.abrir = d.abrir || {}; d.abrir[k] = i.value; }, 'Configuração pelo app: treino ' + k); status.textContent = ok ? 'Guardado.' : 'Não guardou no GitHub: confere a internet.'; }; paginas.treino.append(lb); };
+      i.onchange = async () => { if (!/^\d\d:\d\d$/.test(i.value)) return; if (hrs.de && hrs.ate && hrs.de.value && hrs.ate.value && hrs.ate.value <= hrs.de.value) { status.textContent = 'O fim do treino tem que ser depois do começo.'; return; } const ok = await gravaJson('menu/treino.json', d => { d.abrir = d.abrir || {}; d.abrir[k] = i.value; }, 'Configuração pelo app: treino ' + k); status.textContent = ok ? 'Guardado.' : msgGrava('guardar'); }; paginas.treino.append(lb); };
       tr('Hora que o treino começa', 'de'); tr('Hora que o treino termina', 'ate'); }
     const acoes = elD('div', 'cf-acoes'); CFG_BTNS.forEach(b => acoes.append(b)); paginas.aparelho.append(acoes);
     const abasNav = elD('nav', 'cf-abas'); let abaCf = 'aparelho';
@@ -6680,7 +6683,7 @@ function abreObra(m) {
             const cid = cidNovo(), poe = x2 => { x2.dias = x2.dias || []; if (x2.dias.some(z => (z.notas || []).some(n => n.cid === cid))) return; let di = x2.dias.find(z => z.data === data); if (!di) { di = { data, titulo: '', lancadoPelaMay: quando }; x2.dias.push(di); x2.dias.sort((p1, p2) => p2.data.split('/').reverse().join('').localeCompare(p1.data.split('/').reverse().join(''))); } (di.notas = di.notas || []).push({ sobre, texto: t, quando, cid }); };
             b.disabled = true; b.textContent = 'Anotando…';
             const ok = await gravaJson(a.fonte, poe, 'Diário da obra: anotação da May em ' + data);
-            if (!ok) { b.disabled = false; b.textContent = 'Anotar'; showNote('Não anotou: confere a internet e tenta de novo.', true); return; }
+            if (!ok) { b.disabled = false; b.textContent = 'Anotar'; showNote(msgGrava('anotar'), true); return; }
             cacheFonte[a.fonte] = ok; fecha(); monta(ok); showNote('Anotado no dia ' + data.slice(0, 5) + ': o Orfeu passa a limpo');
           };
           card.append(x, elD('div', 'pp-perg', dia ? 'Anotar sobre ' + (rot.length > 60 ? rot.slice(0, 58) + '…' : rot) : 'Lançar um dia da obra'), ...(dia ? [] : [dtIn, sem]), ta, b); ov.append(card); document.body.append(ov); fechaPuxando(ov, fecha, () => card, () => card); ta.focus();
@@ -6695,7 +6698,7 @@ function abreObra(m) {
           mostra.forEach((dia, k) => {
             const f = elD('div', 'ob-c ob-folha'), gr = GIRO[k % GIRO.length] / 2; f.dataset.r = gr; f.style.setProperty('--r', gr + 'deg');
             const cab = elD('div', 'ob-folha-cab'); cab.append(elD('b', 'ob-folha-data', dia.data.slice(0, 5)), elD('span', 'ob-tit', dia.titulo || '')); if (dia.maicon) cab.append(elD('span', 'ob-chip ok', 'Maicon ' + dia.maicon)); else if (!['feito', 'decidido', 'fotos'].some(c => (dia[c] || []).length)) cab.append(elD('span', 'ob-chip', 'Não veio')); f.append(cab);   // só diz que não veio quando não tem nada do dia (não inventa)
-            const mudaNota = async (n, fn, msg) => { const ok = await gravaJson(a.fonte, x2 => { const di = (x2.dias || []).find(z => z.data === dia.data), nn = di && (di.notas || []).find(y => y.quando === n.quando && y.texto === n.texto); if (nn) fn(nn); }, msg); if (!ok) { showNote('Não guardou: confere a internet e tenta de novo.', true); return false; } cacheFonte[a.fonte] = ok; monta(ok); return true; };   // Diário: a anotação dela também edita e apaga (Sigma #151, 12/11/2026); apagar só marca
+            const mudaNota = async (n, fn, msg) => { const ok = await gravaJson(a.fonte, x2 => { const di = (x2.dias || []).find(z => z.data === dia.data), nn = di && (di.notas || []).find(y => y.quando === n.quando && y.texto === n.texto); if (nn) fn(nn); }, msg); if (!ok) { showNote(msgGrava('guardar'), true); return false; } cacheFonte[a.fonte] = ok; monta(ok); return true; };   // Diário: a anotação dela também edita e apaga (Sigma #151, 12/11/2026); apagar só marca
             const editaNota = n => edFormulario({ titulo: 'Editar anotação · ' + dia.data.slice(0, 5), campos: [{ nome: 'texto', rotulo: 'Anotação', tipo: 'texto_longo', obrigatorio: true }], v: { texto: n.texto },
               aoSalvar: async f => { const t = String(f.texto || '').trim().replace(/\s+/g, ' '); if (t) await mudaNota(n, nn => { nn.texto = t; nn.editado = edAgora(); }, 'Diário da obra: anotação editada pela May em ' + dia.data); },
               apagarForte: 'Apagar anotação', aoApagar: async () => { const q = edAgora(); if (await mudaNota(n, nn => { nn.apagado = q; }, 'Diário da obra: anotação apagada pela May (fica guardada)')) edFaixaDesfazer('Anotação apagada', () => mudaNota(Object.assign({}, n), nn => { delete nn.apagado; }, 'Apagado desfeito pela May')); } });
@@ -6817,12 +6820,12 @@ function abreIdeias(m) {
     };
     const CAMPOS_T = [{ nome: 'texto', rotulo: 'O que fazer', tipo: 'texto_longo', obrigatorio: true }, { nome: 'dono', rotulo: 'Quem faz', tipo: 'escolha', opcoes: [['', 'Sem dono (o Sigma escolhe)'], ...ROBOS_IE.map(r => [r, r.charAt(0).toUpperCase() + r.slice(1)])] }, { nome: 'prioridade', rotulo: 'Prioridade', tipo: 'escolha', padrao: '3', opcoes: [['1', 'Altíssima'], ['2', 'Alta'], ['3', 'Normal'], ['4', 'Baixa'], ['5', 'Sem pressa']] }, { nome: 'assunto', rotulo: 'Assunto', tipo: 'texto' }, { nome: 'nota', rotulo: 'Nota', tipo: 'texto_longo' }];
     const NOMEP2 = { 1: 'altíssima', 2: 'alta', 3: 'normal', 4: 'baixa', 5: 'sem pressa' };
-    const grvT = async (op, msg) => { const antes = JSON.parse(JSON.stringify(d.postits)); edAplica(d.postits, op, false); pinta(); if (await gravaJson(arq, dd => edAplica(dd.postits, op, false), msg)) return true; d.postits.splice(0, d.postits.length, ...antes); pinta(); showNote('Não guardou: voltou como estava. Confere a internet.', true); return false; };   // falhou: o quadro volta como estava (Sigma #151)
+    const grvT = async (op, msg) => { const antes = JSON.parse(JSON.stringify(d.postits)); edAplica(d.postits, op, false); pinta(); if (await gravaJson(arq, dd => edAplica(dd.postits, op, false), msg)) return true; d.postits.splice(0, d.postits.length, ...antes); pinta(); showNote(msgGrava('guardar') + ' Voltou como estava.', true); return false; };   // falhou: o quadro volta como estava (Sigma #151)
     const editaTarefa = p => edFormulario({ titulo: 'Editar pedido #' + p.id, campos: CAMPOS_T, v: p, aoSalvar: async v => { v.prioridade = +v.prioridade || 3; v.prioridadeNome = NOMEP2[v.prioridade]; await grvT({ tipo: 'edita', id: p.id, v, quando: agoraBr() }, 'Quadro: #' + p.id + ' editado pelo app'); }, apagarForte: 'Apagar pedido', aoApagar: () => apagaTarefa(p) });
     const apagaTarefa = async p => { if (!(await grvT({ tipo: 'apaga', id: p.id, on: true, quando: agoraBr() }, 'Quadro: #' + p.id + ' apagado pelo app (fica guardado)'))) return; edFaixaDesfazer('Pedido apagado', () => grvT({ tipo: 'apaga', id: p.id, on: false }, 'Quadro: #' + p.id + ' voltou')); };
     const novaTarefa = () => edFormulario({ titulo: 'Novo pedido', campos: CAMPOS_T, aoSalvar: async v => {
       const t = String(v.texto).replace(/\s+/g, ' '), cid = cidNovo(), novo = dd => { const ja = dd.postits.find(x => x.cid === cid); if (ja) return ja; const n = Math.max(0, ...dd.postits.map(x => parseInt(x.id, 10) || 0)) + 1, ord = Math.max(0, ...dd.postits.map(x => x.ordem)) + 1, pr = +v.prioridade || 3; const q = { id: String(n), texto: t, quando: agoraBr(), estado: 'esperando', dono: v.dono || '', ordem: ord, nota: v.nota || '', categoria: '', assunto: v.assunto || '', prioridade: pr, prioridadeNome: NOMEP2[pr], cid }; dd.postits.push(q); return q; };
-      novo(d); aba = 'quadro'; pinta(); if (!(await gravaJson(arq, dd => { novo(dd); }, 'Pedido novo da May pelo app (formulário)'))) showNote('Não guardou: confere a internet.', true); } });
+      novo(d); aba = 'quadro'; pinta(); if (!(await gravaJson(arq, dd => { novo(dd); }, 'Pedido novo da May pelo app (formulário)'))) showNote(msgGrava('guardar'), true); } });
     const agoraBr = () => { const dt = new Date(); return String(dt.getDate()).padStart(2, '0') + '/' + String(dt.getMonth() + 1).padStart(2, '0') + '/' + dt.getFullYear() + ' ' + String(dt.getHours()).padStart(2, '0') + ':' + String(dt.getMinutes()).padStart(2, '0'); };
     const colsDe = t => { const cols = {}; TELAS[t].forEach(([e]) => { cols[e] = daTela(t).filter(x => x.estado === e).map(x => x.id); }); return cols; };
     const NOME_E = { esperando: 'Esperando', fazendo: 'Fazendo', aguardando: 'Revisão aguardando', revisando: 'Revisando', concluido: 'Concluído' }, NOME_P = { 1: 'altíssima', 2: 'alta', 3: 'normal', 4: 'baixa', 5: 'sem pressa' };
@@ -6839,7 +6842,7 @@ function abreIdeias(m) {
       const aplica = dd => { const x = dd.postits.find(y => y.id === p.id); if (!x) return; x.estado = para; Object.assign(x, extra || {}); x.ordem = Math.min(0, ...dd.postits.map(y => y.ordem)) - 1; };
       aplica(d); const dest = Object.keys(TELAS).find(t => TELAS[t].some(([e]) => e === para)) || 'feitos'; if (dest !== aba) { const dir = abas.findIndex(a => a[0] === dest) > abas.findIndex(a => a[0] === aba) ? 1 : -1; aba = dest; pinta(); entraDoLado(tr, dir); } else pinta();
       showNote({ fazendo: 'Foi pra Fazendo', aguardando: 'Entregue: aguardando o Sigma', revisando: 'Sigma revisando', concluido: 'Aprovado: concluído', esperando: extra && extra.nota ? 'Reprovado: voltou pro dono' : 'Voltou pra Esperando' }[para] || 'Mudou');
-      if (!(await gravaJson(arq, aplica, 'Quadro: #' + p.id + ' foi pra ' + para + ' pelo app'))) showNote('Não guardou: confere a internet.', true);
+      if (!(await gravaJson(arq, aplica, 'Quadro: #' + p.id + ' foi pra ' + para + ' pelo app'))) showNote(msgGrava('guardar'), true);
       else avisa(d.postits.find(y => y.id === p.id), antesM);
     };
     const salvaOrdem = async (cols, movido) => {
@@ -6851,7 +6854,7 @@ function abreIdeias(m) {
         if (movido) Object.values(cols).forEach(ids => { const i = ids.indexOf(movido); if (i < 0) return; const viz = dd.postits.find(y => y.id === (ids[i - 1] || ids[i + 1])), x = dd.postits.find(y => y.id === movido); if (viz && x) { x.prioridade = viz.prioridade || 3; x.prioridadeNome = NOMEP[x.prioridade]; } });
       };
       aplica(d);
-      if (!(await gravaJson(arq, aplica, 'Quadro: May mudou a ordem ou a coluna pelo app'))) showNote('Não guardou: confere a internet.', true);
+      if (!(await gravaJson(arq, aplica, 'Quadro: May mudou a ordem ou a coluna pelo app'))) showNote(msgGrava('guardar'), true);
       else if (antesO) avisa(d.postits.find(y => y.id === movido), antesO);
     };
     // Aba Semana (post-it #206, Sigma 12/11/2026: a May tirou o relatório da Agenda na .267): cartão por robô com a barra de entregou x errou, o último erro e o que muda, lido do casa/reavaliacao.json
@@ -6898,7 +6901,7 @@ function abreIdeias(m) {
       ta.value = ''; ta.style.height = ''; novo(d); if (aba !== 'quadro') { aba = 'quadro'; pinta(); entraDoLado(tr, -1); } else pinta();
       const ult = tr.querySelector('.ie-col[data-estado="esperando"] .ie-lista')?.lastElementChild; if (ult) { ult.scrollIntoView({ block: 'nearest' }); if (ult.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) ult.animate([{ transform: 'translateY(40px) rotate(-6deg) scale(.9)', opacity: 0 }, { transform: 'rotate(' + ult.dataset.r + 'deg)', opacity: 1 }], { duration: 320, easing: 'cubic-bezier(.2,.9,.3,1.2)' }); }
       const ok = await gravaJson(arq, dd => { novo(dd); }, 'Pedido novo da May pelo app');
-      if (!ok) { showNote('Não pregou: confere a internet e manda de novo.', true); ta.value = t; } else { d = ok; showNote(dono ? 'Post-it pro ' + GRUPO[dono].nome.replace(/\s*\(.*\)$/, '') : 'Post-it pregado: o Sigma dá o dono'); }
+      if (!ok) { showNote(msgGrava('pregar o post-it'), true); ta.value = t; } else { d = ok; showNote(dono ? 'Post-it pro ' + GRUPO[dono].nome.replace(/\s*\(.*\)$/, '') : 'Post-it pregado: o Sigma dá o dono'); }
     };
     env.onclick = manda; ta.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); manda(); } });
     ta.addEventListener('input', () => { ta.style.height = 'auto'; ta.style.height = Math.min(110, ta.scrollHeight) + 'px'; });
@@ -7844,7 +7847,7 @@ const guardaMarcados = (v, l, s) => {
     gravaJson(v._arq, d => { d.feitos = d.feitos || {}; mud.forEach(([id, q]) => { if (q) d.feitos[pre + id] = q; else delete d.feitos[pre + id]; }); }, 'Marcado pelo app', null).then(ok => {
       if (ok) return;
       velhos.forEach(([id, q]) => { if (q) v._feitos[pre + id] = q; else delete v._feitos[pre + id]; }); mud.forEach(([id, q]) => q ? s.delete(id) : s.add(id));   // falhou: a tela volta como estava (Sigma #151), igual o Planos
-      showNote('Não guardou: voltou como estava. Confere a internet e tenta de novo.', true); if (pilha.length) desenhaTela();
+      showNote(msgGrava('guardar') + ' Voltou como estava.', true); if (pilha.length) desenhaTela();
     });
   } else store.set('viagem:' + v.id + ':' + l.id, s.size ? JSON.stringify([...s]) : '');
   if (v._arq !== 'menu/treino.json') return;
@@ -8485,7 +8488,7 @@ function abrePlanos(m) {   // Planos desenhado (#211, May 11/11 e 12/11 22:07-22
     const mudaV = async (fn, msg) => {   // muda a viagem na tela na hora e grava no viagens.json; não gravou, volta como estava
       V.viagens = V.viagens || []; const antes = V.viagens.map(x => ({ ...x })); fn(V.viagens); pinta();
       const ok = await gravaJson(VARQ, dd => { dd.viagens = dd.viagens || []; fn(dd.viagens); }, msg, null);
-      if (!ok) { V.viagens.splice(0, V.viagens.length, ...antes); pinta(); showNote('Não guardou: voltou como estava. Confere a internet e tenta de novo.', true); }
+      if (!ok) { V.viagens.splice(0, V.viagens.length, ...antes); pinta(); showNote(msgGrava('guardar') + ' Voltou como estava.', true); }
       return !!ok;
     };
     const CIDADES = Object.keys(MAPA_CIDADES).sort((a, b) => a.localeCompare(b, 'pt'));
@@ -8838,7 +8841,7 @@ function abreChecklist(v, l) {
     }
     const cont = document.createElement('div'); cont.className = 'p-grupos'; c.append(cont);   // p-grupos = mesmo espaço da tela (12 px): o título da seção grudava na caixa de baixo (May 17/11)
     // Treino editável pelo app (May, 09/11/2026): lança, edita e apaga exercício direto no menu/treino.json; item é [id, texto, { apagado }]; a marcação da semana vai pro feitos do JSON (12/11/2026)
-    const muda = (g, fn, msg) => { const antes = JSON.parse(JSON.stringify(g.itens)); fn(g); total = totalItens(l); conta(); desenha(); return gravaJson(v._arq, dd => { const vv = (dd.viagens || []).find(x => x.id === v.id), ll = vv && vv.listas.find(x => x.id === l.id), gg = ll && ll.grupos.find(x => x.nome === g.nome); if (gg) fn(gg); }, msg, null).then(ok => { if (ok) return true; g.itens.splice(0, g.itens.length, ...antes); total = totalItens(l); conta(); desenha(); showNote('Não guardou: voltou como estava. Confere a internet e tenta de novo.', true); return false; }); };   // falhou: volta como estava (Sigma #151)
+    const muda = (g, fn, msg) => { const antes = JSON.parse(JSON.stringify(g.itens)); fn(g); total = totalItens(l); conta(); desenha(); return gravaJson(v._arq, dd => { const vv = (dd.viagens || []).find(x => x.id === v.id), ll = vv && vv.listas.find(x => x.id === l.id), gg = ll && ll.grupos.find(x => x.nome === g.nome); if (gg) fn(gg); }, msg, null).then(ok => { if (ok) return true; g.itens.splice(0, g.itens.length, ...antes); total = totalItens(l); conta(); desenha(); showNote(msgGrava('guardar') + ' Voltou como estava.', true); return false; }); };   // falhou: volta como estava (Sigma #151)
     const camposEx = [{ nome: 'texto', rotulo: NOME_IT_M, tipo: 'texto_longo', obrigatorio: true }];
     const partesEx = partesTr;
     const curto = t => { let n = partesEx(String(t).replace(/\s*✅\s*/g, ' ').trim()).nome; n = n.split(/\s\(|[.:;]\s/)[0].trim() || n; return n.length > 32 ? n.slice(0, 30).replace(/[\s,.;:-]+$/, '') + '…' : n; };
@@ -8877,7 +8880,7 @@ function abreChecklist(v, l) {
       const lg = elD('div', 'tr-lg'), cab = elD('div', 'tr-lg-cab'), tx = elD('p', 'tr-lg-tx sem-maiusc', l.legenda || 'Sem legenda ainda: toca em Editar e escreve.');
       const cp = elD('button', 'tr-lg-bt', 'Copiar'); cp.type = 'button'; cp.onclick = () => { if (l.legenda) copiaTexto(l.legenda); else showNote('Ainda não tem legenda pra copiar.'); };
       const ed = elD('button', 'tr-lg-bt', 'Editar'); ed.type = 'button';
-      ed.onclick = () => edFormulario({ titulo: 'Legenda do treino', campos: [{ nome: 'legenda', rotulo: 'Legenda', tipo: 'texto_longo' }], v: { legenda: l.legenda || '' }, aoSalvar: async f => { const antes = l.legenda; l.legenda = f.legenda || ''; tx.textContent = l.legenda || 'Sem legenda ainda: toca em Editar e escreve.'; const ok = await gravaJson(v._arq, dd => { const vv = (dd.viagens || []).find(x => x.id === v.id), ll = vv && vv.listas.find(x => x.id === l.id); if (ll) ll.legenda = l.legenda; }, 'Legenda do treino editada pelo app', null); if (!ok) { l.legenda = antes; tx.textContent = antes || ''; showNote('Não guardou: voltou como estava. Confere a internet e tenta de novo.', true); } } });
+      ed.onclick = () => edFormulario({ titulo: 'Legenda do treino', campos: [{ nome: 'legenda', rotulo: 'Legenda', tipo: 'texto_longo' }], v: { legenda: l.legenda || '' }, aoSalvar: async f => { const antes = l.legenda; l.legenda = f.legenda || ''; tx.textContent = l.legenda || 'Sem legenda ainda: toca em Editar e escreve.'; const ok = await gravaJson(v._arq, dd => { const vv = (dd.viagens || []).find(x => x.id === v.id), ll = vv && vv.listas.find(x => x.id === l.id); if (ll) ll.legenda = l.legenda; }, 'Legenda do treino editada pelo app', null); if (!ok) { l.legenda = antes; tx.textContent = antes || ''; showNote(msgGrava('guardar') + ' Voltou como estava.', true); } } });
       cab.append(elD('span', 'tr-sec-nome', 'Legenda do post'), ed, cp); lg.append(cab, tx); c.append(lg);
     }
     const limpa = document.createElement('button'); limpa.type = 'button'; limpa.className = 'gostei check-limpa tr-limpa'; limpa.textContent = 'Desmarcar tudo';
@@ -9454,7 +9457,7 @@ function abreAgenda(m) {
       if (op.tipo === 'lanca') { const sec = (FONTE.secoes || []).find(s => s.titulo === op.secao) || FONTE.secoes[0]; sec.itens = sec.itens || []; sec.itens.push({ ...op.item }); } else edAplica(itensAg(), op, false);
       monta();
       const ok = await gravaJson(m.arq, d => { const arr = (d.secoes || []).flatMap(s => s.itens || []); if (op.tipo === 'lanca') { const sec = (d.secoes || []).find(s => s.titulo === op.secao) || d.secoes[0]; sec.itens = sec.itens || []; if (!arr.some(y => y.id === op.item.id)) sec.itens.push({ ...op.item }); } else edAplica(arr, op, false); }, msg, null);
-      if (!ok) showNote('Não guardou: confere a internet e tenta de novo.', true);
+      if (!ok) showNote(msgGrava('guardar'), true);
       return !!ok;
     };
     const AG_CAMPOS = [{ nome: 'rotulo', rotulo: 'Quando (ex.: 12/11 (qui) 9h)', tipo: 'texto' }, { nome: 'texto', rotulo: 'O que é', tipo: 'texto_longo', obrigatorio: true }];
@@ -9650,7 +9653,7 @@ function abreExames(m) {
     const gravaPt = async (x, fn, msg) => {
       const antes = JSON.parse(JSON.stringify(x._todos)); fn(x._todos); ordData(x._todos); vivosEx(); fechaFichas(); pinta();
       if (await gravaJson(m.arq, dd => { const xx = (dd.exames || []).find(e => e.id === x.id); if (xx) { fn(xx.pontos); ordData(xx.pontos); } }, msg, null)) return true;
-      x._todos.splice(0, x._todos.length, ...antes); vivosEx(); pinta(); showNote('Não guardou: voltou como estava. Confere a internet.', true); return false;
+      x._todos.splice(0, x._todos.length, ...antes); vivosEx(); pinta(); showNote(msgGrava('guardar') + ' Voltou como estava.', true); return false;
     };
     const achaPt = (pts, q) => pts.findIndex(y => y.data === q.data && y.v === q.v && (y.lab || '') === (q.lab || '') && !y.apagado);
     const lancaPt = x => edFormulario({ titulo: 'Novo resultado · ' + x.nome, campos: camposPt, aoSalvar: async f => { const q = deForm(f); q.criado = edAgora(); await gravaPt(x, pts => pts.push(q), 'Exame: resultado novo pelo app'); } });
@@ -9705,7 +9708,7 @@ function abreExames(m) {
         cabecalho({ icone: 'chart', sub: 'Exames sem repetição' });
         // Únicos editáveis (Sigma #151): item = [nome, valor, faixa, ok, { apagado }]; lança exame num dia que já existe ou num dia novo; apagar só marca
         const camposU = [{ nome: 'n', rotulo: 'Exame', tipo: 'texto', obrigatorio: true }, { nome: 'v', rotulo: 'Resultado (com unidade)', tipo: 'texto', obrigatorio: true }, { nome: 'f', rotulo: 'Faixa de referência', tipo: 'texto' }, { nome: 'ok', rotulo: 'Dentro da faixa?', tipo: 'escolha', opcoes: [['1', 'Sim'], ['0', 'Não']], padrao: '1' }];
-        const gravaU = async (fn, msg) => { const antes = JSON.parse(JSON.stringify(d.umavez)); fn(d.umavez); pinta(); if (await gravaJson(m.arq, dd => { dd.umavez = dd.umavez || []; fn(dd.umavez); }, msg, null)) return true; d.umavez.splice(0, d.umavez.length, ...antes); pinta(); showNote('Não guardou: voltou como estava. Confere a internet.', true); return false; };
+        const gravaU = async (fn, msg) => { const antes = JSON.parse(JSON.stringify(d.umavez)); fn(d.umavez); pinta(); if (await gravaJson(m.arq, dd => { dd.umavez = dd.umavez || []; fn(dd.umavez); }, msg, null)) return true; d.umavez.splice(0, d.umavez.length, ...antes); pinta(); showNote(msgGrava('guardar') + ' Voltou como estava.', true); return false; };
         const achaG = (gs, g) => gs.find(x => x.data === g.data && x.lab === g.lab), achaI = (its, it) => its.findIndex(y => y[0] === it[0] && y[1] === it[1] && !(y[4] && y[4].apagado));
         const formU = (g, it) => edFormulario({ titulo: (it ? 'Editar · ' : 'Novo exame · ') + g.data, campos: camposU, v: it ? { n: it[0], v: it[1], f: it[2], ok: it[3] ? '1' : '0' } : {},
           aoSalvar: async f => { const novo = [f.n.trim(), f.v.trim(), (f.f || '').trim(), f.ok === '0' ? 0 : 1]; await gravaU(gs => { const gg = achaG(gs, g); if (!gg) return; if (it) { const k = achaI(gg.itens, it); if (k >= 0) gg.itens[k] = novo.concat([Object.assign({}, gg.itens[k][4], { editado: edAgora() })]); } else gg.itens.push(novo.concat([{ criado: edAgora() }])); }, 'Exames: resultado único ' + (it ? 'editado' : 'novo') + ' pelo app'); },
@@ -9718,7 +9721,7 @@ function abreExames(m) {
         const vivasP = d.perguntas.filter(p => !(p[2] && p[2].apagado));   // pergunta editável (Sigma #151): [tema, texto, { apagado, criado }]; apagar só marca
         cabecalho({ icone: 'chart', sub: vivasP.length + ' perguntas pra levar' });
         const camposPg = [{ nome: 't', rotulo: 'Assunto', tipo: 'texto', obrigatorio: true }, { nome: 'q', rotulo: 'Pergunta', tipo: 'texto_longo', obrigatorio: true }];
-        const gravaPg = async (fn, msg) => { const antes = JSON.parse(JSON.stringify(d.perguntas)); fn(d.perguntas); pinta(); if (await gravaJson(m.arq, dd => { dd.perguntas = dd.perguntas || []; fn(dd.perguntas); }, msg, null)) return true; d.perguntas.splice(0, d.perguntas.length, ...antes); pinta(); showNote('Não guardou: voltou como estava. Confere a internet.', true); return false; };
+        const gravaPg = async (fn, msg) => { const antes = JSON.parse(JSON.stringify(d.perguntas)); fn(d.perguntas); pinta(); if (await gravaJson(m.arq, dd => { dd.perguntas = dd.perguntas || []; fn(dd.perguntas); }, msg, null)) return true; d.perguntas.splice(0, d.perguntas.length, ...antes); pinta(); showNote(msgGrava('guardar') + ' Voltou como estava.', true); return false; };
         const acha = (ps, q) => ps.findIndex(p => p[0] === q[0] && p[1] === q[1] && !(p[2] && p[2].apagado));
         vivasP.forEach((pg, i) => { const [t, q] = pg, s = elD('section', 'sl-card ex-perg'); s.append(elD('span', 'ex-n', String(i + 1)), elD('div')); s.lastChild.append(elD('h3', '', t), elD('p', '', q));
           s.append(edMini('note', 'Editar pergunta', () => edFormulario({ titulo: 'Editar pergunta', campos: camposPg, v: { t, q },
@@ -10151,7 +10154,7 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
       if (d && d.status === 'ajuste' && d.nota) L.append(elD('p', 'rl-pedido', '"' + d.nota + '"'));
       const ok = d && d.status === 'aprovado', ops = elD('div', 'rl-ops');
       if (lg) ops.append(bt('rl-bt', 'Copiar', () => rlCopia(rlLegTx(p))), bt('rl-bt', 'Editar', () => rlEdita(p, repinta)));
-      if (t && !lg) { const bx = bt('rl-bt rl-bx', 'Baixar', async () => { const t0 = bx.textContent; bx.textContent = 'Baixando...'; bx.disabled = true; try { const r = await api(apiDe(t.audio), { ...RAW, tempo: 120000 }); if (!r.ok) throw 0; const nome = t.audio.split('/').pop(), f = new File([await r.blob()], nome, { type: 'audio/mp4' }); if (navigator.canShare && navigator.canShare({ files: [f] })) { try { await navigator.share({ files: [f], title: t.nome }); } catch (e) {} } else baixaArquivo(f, nome); } catch (e) { showNote('Não baixou: confere a internet.', true); } bx.textContent = t0; bx.disabled = false; }); bx.setAttribute('aria-label', 'Baixar ' + t.nome); ops.append(bx); }   // May 25/11 18:28: baixar a trilha no iPhone pra passar no Suno
+      if (t && !lg) { const bx = bt('rl-bt rl-bx', 'Baixar', async () => { const t0 = bx.textContent; bx.textContent = 'Baixando...'; bx.disabled = true; try { const r = await api(apiDe(t.audio), { ...RAW, tempo: 120000 }); if (!r.ok) throw erroDe(r.status); const nome = t.audio.split('/').pop(), f = new File([await r.blob()], nome, { type: 'audio/mp4' }); if (navigator.canShare && navigator.canShare({ files: [f] })) { try { await navigator.share({ files: [f], title: t.nome }); } catch (e) {} } else baixaArquivo(f, nome); } catch (e) { showNote(msgCatch('baixar arquivo', e, 'baixar o arquivo'), true); } bx.textContent = t0; bx.disabled = false; }); bx.setAttribute('aria-label', 'Baixar ' + t.nome); ops.append(bx); }   // May 25/11 18:28: baixar a trilha no iPhone pra passar no Suno
       ops.append(bt('rl-bt' + (d && d.status === 'ajuste' ? ' on' : ''), 'Pedir ajuste', () => rlAjuste(p, t, repinta)), bt('rl-bt rec' + (ok ? ' on' : ''), ok ? 'Aprovado' : 'Aprovar', () => { if (!ok) rlGrava(p, t, { status: 'aprovado', quando: edAgora(), nota: '' }, repinta); }));
       L.append(ops); return L;
     };
@@ -10161,7 +10164,7 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
       const chV = '/_video/' + encodeURI(p.video.arquivo) + '@' + (p.video.versao || 1);   // May 21:52: o app recarregou e baixou tudo de novo; agora o vídeo fica guardado no aparelho
       const chU = new URL(chV, location.href).href;
       try { const c = 'caches' in window && await caches.open(CACHE_FOTOS), g = c && await c.match(chV); if (g) { const u = URL.createObjectURL(await g.blob()); rlVideos[p.video.arquivo] = u; rlUsou(chU); return u; } } catch (e) {}
-      const r = await api(apiDe(p.video.arquivo), { ...RAW, cache: 'default', tempo: 900000 }); if (!r.ok) throw 0; const tot = +r.headers.get('content-length') || 0, rd = r.body && r.body.getReader(), pd = []; let n = 0;
+      const r = await api(apiDe(p.video.arquivo), { ...RAW, cache: 'default', tempo: 900000 }); if (!r.ok) throw erroDe(r.status); const tot = +r.headers.get('content-length') || 0, rd = r.body && r.body.getReader(), pd = []; let n = 0;
       if (rd) for (;;) { const { done, value } = await rd.read(); if (done) break; pd.push(value); n += value.length; if (prog) prog(n, tot); }
       const bl = rd ? new Blob(pd, { type: 'video/mp4' }) : await r.blob(), u = URL.createObjectURL(bl); rlVideos[p.video.arquivo] = u; if ('caches' in window) caches.open(CACHE_FOTOS).then(c => c.put(chV, new Response(bl, { headers: { 'content-type': 'video/mp4', 'x-tam': String(bl.size) } }))).then(() => { rlUsou(chU); return rlTeto(chU); }).then(() => rlLimpa()).catch(() => {});
       return u;
@@ -10301,7 +10304,7 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
           if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) { if (!vai(dx < 0 ? 1 : -1)) solta(250); } else if (h) solta(250); }, { capture: true });
         midia.addEventListener('touchcancel', () => { t0 = null; horiz = null; solta(250); }, { passive: true, capture: true });
       } else { const s = elD('div', 'rl-sem'); s.innerHTML = svg('nota'); s.append(elD('b', '', 'O vídeo ainda não saiu'), elD('small', '', (p.trilhas || []).length ? 'As trilhas já estão aqui embaixo pra ouvir.' : 'Grava a narração e escreve a legenda enquanto isso.')); midia.append(s); }
-      if (p.video && p.capa) { const tb = bt('rl-thumb', '', async () => { try { const r = await api(apiDe(p.capa), { ...RAW, tempo: 120000 }); if (!r.ok) throw 0; const nome = p.capa.split('/').pop(), f = new File([await r.blob()], nome, { type: 'image/jpeg' }); if (navigator.canShare && navigator.canShare({ files: [f] })) { try { await navigator.share({ files: [f], title: p.titulo }); } catch (e) {} } else baixaArquivo(f, nome); } catch (e) { showNote('Não baixou: confere a internet.', true); } }), ti = elD('img'), ic = elD('span');
+      if (p.video && p.capa) { const tb = bt('rl-thumb', '', async () => { try { const r = await api(apiDe(p.capa), { ...RAW, tempo: 120000 }); if (!r.ok) throw erroDe(r.status); const nome = p.capa.split('/').pop(), f = new File([await r.blob()], nome, { type: 'image/jpeg' }); if (navigator.canShare && navigator.canShare({ files: [f] })) { try { await navigator.share({ files: [f], title: p.titulo }); } catch (e) {} } else baixaArquivo(f, nome); } catch (e) { showNote(msgCatch('baixar arquivo', e, 'baixar o arquivo'), true); } }), ti = elD('img'), ic = elD('span');
         ti.alt = ''; ic.innerHTML = icone('download'); tb.setAttribute('aria-label', 'Salvar a thumbnail de ' + p.titulo); fotoUrl(p.capa).then(u => { ti.src = u; }).catch(() => {}); tb.append(ti, ic); midia.classList.add('dupla'); midia.append(tb); }   // May 21:18: vídeo na esquerda e thumbnail na direita; toca na thumb pra salvar
       const rlUrlHd = u => { u = String(u || '').trim(); if (!/^https?:\/\//i.test(u)) return ''; let m = u.match(/drive\.google\.com\/file\/d\/([\w-]+)/); if (m) return 'https://drive.google.com/uc?export=download&id=' + m[1]; if (/dropbox\.com/i.test(u)) return /([?&])dl=\d/.test(u) ? u.replace(/([?&])dl=\d/, '$1dl=1') : u + (u.includes('?') ? '&' : '?') + 'dl=1'; return u; };   // #501: o HD vem do dado (video.hd, link compartilhado); Dropbox dl=1, Drive uc?export=download, outro link abre como está
       const hd = () => { const url = rlUrlHd(p.video.hd); if (!url) return null; const b = bt('rl-bt rec rl-hd', '', () => { const a = document.createElement('a'); a.href = url; a.target = '_blank'; a.rel = 'noopener'; a.download = ''; document.body.append(a); a.click(); a.remove(); });   // #501: abre/baixa o link; o player segue no arquivo leve; sem video.hd o botão nem aparece
@@ -10510,26 +10513,28 @@ function blocoAnotacoes(b, tit, tx) {
     todos.forEach(x => {
       const li = elD('div', 'vs-an-item' + (x.esperando ? ' esp' : '')), cab = elD('div', 'vs-an-cab');
       cab.append(elD('b', '', (x.tipo === 'audio' ? 'Áudio' : 'Texto') + ' · ' + edQuando(x.criado) + (x.dur ? ' · ' + Math.floor(x.dur / 60) + ':' + pad(x.dur % 60) : '')));
-      if (x.esperando) cab.append(elD('span', 'vs-an-espera', 'Esperando internet'));
+      if (x.esperando) cab.append(elD('span', 'vs-an-espera', x.perdido ? 'Áudio perdido neste aparelho' : 'Esperando internet'));
       li.append(cab);
+      if (x.perdido) { li.append(elD('p', 'vs-an-texto', 'O áudio desta anotação não está mais guardado neste aparelho e não deu para subir. Se foi você que gravou, grave de novo.')); const ds = elD('button', 'vs-an-cancela', 'Descartar'); ds.type = 'button'; ds.onclick = () => { gravaFila(lerFila().filter(y => y.id !== x.id)); delete CONS_BLOBS[x.id]; tiraAudio('cons-' + x.id); registraErro('consulta: áudio perdido descartado', 'descartado por ela: ' + x.id, 'descartado'); pinta(); st.textContent = 'Descartado.'; }; li.append(ds); lista.append(li); return; }
       if (x.tipo === 'audio') {
         const au = elD('audio'); au.controls = true; au.preload = 'metadata'; au.setAttribute('aria-label', 'Ouvir a gravação'); li.append(au);
         const url = x.esperando ? (CONS_BLOBS[x.id] ? Promise.resolve(URL.createObjectURL(CONS_BLOBS[x.id])) : audioGuardado('cons-' + x.id).then(bl => URL.createObjectURL(bl))) : fotoUrl(x.arq);
-        url.then(u => { au.src = u; }).catch(() => { au.replaceWith(elD('small', 'vs-an-sem', 'Esse áudio não abriu. Confere a internet.')); });
+        url.then(u => { au.src = u; }).catch(e => { au.replaceWith(elD('small', 'vs-an-sem', x.esperando ? 'Esse áudio não abriu neste aparelho. Ele volta a ser tentado quando a internet voltar.' : msgCatch('consulta: abrir áudio', e, 'abrir o áudio'))); });
       } else li.append(elD('p', 'vs-an-texto', x.texto || ''));
       lista.append(li);
     });
   };
   const carrega = async () => { try { remotos = (JSON.parse(await lerArquivo(arqIdx)).itens || []).filter(x => !x.apagado); } catch (e) {} pinta(); };
   const sincroniza = async () => {
-    if (sincronizando || !lerFila().length) return; sincronizando = true;
+    if (sincronizando || !lerFila().filter(x => !x.perdido).length) return; sincronizando = true;
     try {
       for (const it of lerFila()) {
+        if (it.perdido) continue;
         if (it.tipo === 'audio' && !it.subiu) {
           const urlA = apiDe(it.nome); let ja = false;
           if (it.tentou) { const r = await api(urlA, { method: 'HEAD', tempo: 20000 }); ja = r.ok; if (!ja && r.status !== 404) throw erroDe(r.status); }
           if (!ja) {
-            const bl = CONS_BLOBS[it.id] || await audioGuardado('cons-' + it.id); if (!bl) { gravaFila(lerFila().filter(x => x.id !== it.id)); continue; }
+            const bl = CONS_BLOBS[it.id] || await audioGuardado('cons-' + it.id); if (!bl) { gravaFila(lerFila().map(x => x.id === it.id ? { ...x, perdido: true } : x)); registraErro('consulta: áudio perdido', 'o áudio ' + it.id + ' (' + (it.dur || '?') + ' s, ' + (it.criado || '') + ') não está mais no IndexedDB deste aparelho; item mantido na fila como perdido', 'audio-perdido'); continue; }   // v831: nunca descarta calado: fica visível como "áudio perdido" até ela descartar
             const b64 = await new Promise((ok2, erro2) => { const fr = new FileReader(); fr.onload = () => ok2(String(fr.result).split(',')[1]); fr.onerror = erro2; fr.readAsDataURL(bl); });
             gravaFila(lerFila().map(x => x.id === it.id ? { ...x, tentou: true } : x));
             await apiOk(urlA, { method: 'PUT', body: JSON.stringify({ message: 'Anotação da consulta (áudio)', content: b64 }) });
@@ -10539,11 +10544,11 @@ function blocoAnotacoes(b, tit, tx) {
         }
         const item = { id: it.id, tipo: it.tipo, criado: it.criado }; if (it.nome) item.arq = it.nome; if (it.dur) item.dur = it.dur; if (it.texto) item.texto = it.texto;
         const ok = await gravaJson(arqIdx, d => { d.itens = d.itens || []; edAplica(d.itens, { tipo: 'lanca', item }, false); }, 'Anotação da consulta pelo app', { sobre: 'Anotações da consulta feitas pelo app (áudio e texto).', itens: [] });
-        if (!ok) throw new Error('rede');
+        if (!ok) throw ultimaFalhaGrava || new Error('rede');
         gravaFila(lerFila().filter(x => x.id !== it.id)); remotos.push(item); tiraAudio('cons-' + it.id); delete CONS_BLOBS[it.id]; pinta();
       }
-      st.textContent = 'Tudo guardado.';
-    } catch (e) { st.textContent = 'Sem internet agora. Fica guardado no celular e sobe sozinho quando a internet voltar.'; }
+      st.textContent = lerFila().some(x => x.perdido) ? 'O resto foi guardado. Um áudio se perdeu neste aparelho: toque em Descartar nele.' : 'Tudo guardado.';
+    } catch (e) { if (e !== ultimaFalhaGrava) registraErro('consulta: sincronizar anotações', e, e && e.status); st.textContent = msgErro(e || {}, 'guardar a anotação') + ' Ela fica guardada no celular e sobe sozinha quando der.'; }   // v831: a causa de verdade (sem internet, chave, demora, GitHub instável), não "sem internet" pra tudo
     sincronizando = false; pinta();
   };
   const entra = it => { gravaFila([...lerFila(), it]); pinta(); st.textContent = 'Guardando...'; sincroniza(); };
@@ -10700,7 +10705,7 @@ function abreVisual(m) {
     const ic = (k, cls) => { const s = elD('span', cls || 'vs-ic'); s.innerHTML = icone(k || 'heart'); return s; };
     const tit = (b, w) => { if (b.titulo) w.append(tx('h3', 'vs-tit', b.titulo)); };
     const slugV = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48);
-    const veGrava = (fn, msg) => { const antes = JSON.parse(JSON.stringify(VE.itens)); fn(VE.itens); return gravaJson(edArq, dd => { dd.itens = dd.itens || []; fn(dd.itens); }, msg, { itens: [] }).catch(() => false).then(ok => { if (!ok) { VE.itens.splice(0, VE.itens.length, ...antes); showNote('Não guardou: voltou como estava. Confere a internet.', true); } return ok; }); };
+    const veGrava = (fn, msg) => { const antes = JSON.parse(JSON.stringify(VE.itens)); fn(VE.itens); return gravaJson(edArq, dd => { dd.itens = dd.itens || []; fn(dd.itens); }, msg, { itens: [] }).catch(() => false).then(ok => { if (!ok) { VE.itens.splice(0, VE.itens.length, ...antes); showNote(msgGrava('guardar') + ' Voltou como estava.', true); } return ok; }); };
     const veMuda = (id, bk, v) => { const q = edAgora(); return l => { let r = l.find(y => y.id === id); if (!r) { r = { id, bloco: bk, criado: q }; l.push(r); } Object.assign(r, v); }; };
     const veItens = (b, base) => {   // base: [{ chave, ...campos }] da fonte; a edição (texto, feito, apagado) vai por cima e os itens novos dela entram no fim
       const bk = slugV((b.titulo || b.t) + ' ' + String(base[0] ? base[0].chave : '').slice(0, 40));
@@ -10881,9 +10886,9 @@ function pjmHero(p, k) {
 }
 function abreProjetosMay(m) {
   let D = null;
-  const salva = async (muda, msg) => { const d = await gravaJson(m.arq, muda, msg, { projetos: [] }); if (d) { D = d; return true; } showNote('Não salvou: confere a internet.', true); return false; };
+  const salva = async (muda, msg) => { const d = await gravaJson(m.arq, muda, msg, { projetos: [] }); if (d) { D = d; return true; } showNote(msgGrava('salvar'), true); return false; };
   const X = {}, arqX = id => 'menu/projetos/' + id + '.json';   // Projetinhos fase 2 (25/11/2026): Próxima ação, Diário e os apagados deles moram no arquivo do projeto de painel; sem o arquivo = vazio, a 1ª gravação cria
-  const salvaX = async (id, muda, msg) => { const d = await gravaJson(arqX(id), muda, msg, { proxima: null, diario: [], apagados: [] }); if (d) { X[id] = d; return true; } showNote('Não salvou: confere a internet.', true); return false; };
+  const salvaX = async (id, muda, msg) => { const d = await gravaJson(arqX(id), muda, msg, { proxima: null, diario: [], apagados: [] }); if (d) { X[id] = d; return true; } showNote(msgGrava('salvar'), true); return false; };
   const doForm = p => { const b = p.botoes || [], site = b.find(x => /acessar/i.test(x.rotulo || '')), doc = b.find(x => /documenta/i.test(x.rotulo || '')); return { nome: p.nome, pra: p.pra, oque: p.oque, status: p.status, link: site ? site.link : '', doc: doc ? doc.link : '', fundo: (p.cores || {}).fundo || '', destaque: (p.cores || {}).destaque || '' }; };
   const praProjeto = (p, v) => {
     Object.assign(p, { nome: v.nome.trim(), pra: v.pra || '', oque: v.oque || '', status: v.status || '' });
@@ -10944,7 +10949,7 @@ function abreProjetosMay(m) {
         const pinta2 = el => { if (bt.children.length) { el.classList.add('sec'); el.style.borderColor = k.destaque; } else { el.style.background = k.destaque; el.style.color = k.sobreDestaque; } bt.append(el); };   // só o 1º botão cheio, os outros contornados (Sigma 12:42)
         if (x.whats) { const a = elD('a', 'pjm-bt', x.rotulo); a.href = 'https://wa.me/' + x.whats; a.target = '_blank'; a.rel = 'noopener'; pinta2(a); return; }
         if (x.compartilhar) { const b = elD('button', 'pjm-bt', x.rotulo); b.type = 'button'; b.onclick = async () => { try { if (navigator.share) await navigator.share({ url: x.compartilhar, title: p.nome }); else { await navigator.clipboard.writeText(x.compartilhar); showNote('Link copiado.'); } } catch (e) {} }; pinta2(b); return; }
-        if (x.arquivo) { const b = elD('button', 'pjm-bt', x.rotulo); b.type = 'button'; b.onclick = async () => { const t0 = b.textContent; b.textContent = 'Baixando...'; b.disabled = true; try { const r = await api(apiDe(x.arquivo), { ...RAW, tempo: 120000 }); if (!r.ok) throw 0; const u = URL.createObjectURL(await r.blob()), a = elD('a'); a.href = u; a.download = x.arquivo.split('/').pop(); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); } catch (e) { showNote('Não baixou: confere a internet.', true); } b.textContent = t0; b.disabled = false; }; pinta2(b); return; }
+        if (x.arquivo) { const b = elD('button', 'pjm-bt', x.rotulo); b.type = 'button'; b.onclick = async () => { const t0 = b.textContent; b.textContent = 'Baixando...'; b.disabled = true; try { const r = await api(apiDe(x.arquivo), { ...RAW, tempo: 120000 }); if (!r.ok) throw erroDe(r.status); const u = URL.createObjectURL(await r.blob()), a = elD('a'); a.href = u; a.download = x.arquivo.split('/').pop(); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); } catch (e) { showNote(msgCatch('baixar arquivo', e, 'baixar o arquivo'), true); } b.textContent = t0; b.disabled = false; }; pinta2(b); return; }
         if (x.abrir) { const a = elD('button', 'pjm-bt', x.rotulo); a.type = 'button'; a.onclick = () => abreItemMenu({ nome: x.rotulo, tipo: x.tipo || 'imagens', arq: x.abrir, estilo: x.estilo || '' }); pinta2(a); }   // botão que abre uma tela do app por dentro do projeto (Jogando A2: controles, animações, vídeos e marca; May 24/11/2026)
         else if (x.link) { const a = elD('a', 'pjm-bt', x.rotulo); a.href = x.link; a.target = '_blank'; a.rel = 'noopener'; pinta2(a); }
         else { const s = elD('span', 'pjm-bt off'); s.append(elD('b', '', x.rotulo), elD('small', '', x.motivo || 'Ainda sem link')); bt.append(s); }
