@@ -16,13 +16,25 @@ if (!window.ESCADA_GRAVACAO) { window.ESCADA_GRAVACAO = [600, 1200, 2500, 5000, 
   // Anel de erros (v815): TODO erro de script ou promessa sem tratamento (antes e depois do app ficar pronto) entra num anel de 50 no aparelho: hora, tela, mensagem e status. Nunca guarda chave nem senha.
   const ANEL = 'erros-anel';
   const limpa = t => String(t == null ? '' : t).replace(/(ghp|gho|ghs|ghu|github_pat)_[A-Za-z0-9_]+/g, '[chave]').replace(/(bearer|token|authorization|senha|password|pwd)(["']?\s*[:=]?\s*)\S+/gi, '$1$2[oculto]').replace(/\s+/g, ' ').trim().slice(0, 220);
+  // v834: erro de "sem rede" com o aparelho offline vira UM registro com contagem e janela de tempo (nao um por tentativa); o mesmo erro (tela + mensagem) em qualquer das ultimas 5 entradas, dentro de 5 min, so soma a contagem. Cada registro leva tela, mensagem, status, se estava online, versao e hora.
+  const REDE_RE = /sem rede|tempo|failed to fetch|networkerror|network request|load failed|conex|internet|abort/i;
   function registraErro(origem, err, status) {
     try {
       const msg = limpa(err && err.message != null ? err.message : err), st = status != null ? status : (err && (err.status || (err.rede ? 'sem rede' : err.timeout ? 'tempo' : ''))) || '';
       let l = []; try { l = JSON.parse(ler(ANEL) || '[]'); if (!Array.isArray(l)) l = []; } catch (e) { l = []; }
-      const u = l[l.length - 1], tela = limpa(origem || onde()).slice(0, 80);
-      if (u && u.tela === tela && u.msg === msg && Date.now() - u.em < 6e4) { u.n = (u.n || 1) + 1; u.em = Date.now(); }
-      else l.push({ em: Date.now(), tela, msg: msg || 'sem mensagem', st: String(st).slice(0, 20), v: versao() });
+      const agora = Date.now(), tela = limpa(origem || onde()).slice(0, 80), on = navigator.onLine !== false;
+      const offline = !on && (/sem rede|tempo/.test(String(st)) || (err && (err.rede || err.timeout)) || REDE_RE.test(msg));
+      if (offline) {
+        const g = l.slice(-5).reverse().find(x => x.off && agora - x.em < 6e5);
+        if (g) { g.n = (g.n || 1) + 1; g.em = agora; if (g.telas.indexOf(tela) < 0 && g.telas.length < 6) g.telas.push(tela); g.ult = tela + ': ' + msg; }
+        if (!g) { const novo = { em: agora, de: agora, tela: 'sem internet (agrupado)', st: 'sem rede', n: 1, off: 1, on: 0, telas: [tela], ult: tela + ': ' + msg, v: versao() }; l.push(novo); }
+        const q = g || l[l.length - 1]; q.msg = 'aparelho sem internet: ' + q.n + ' falha(s) de rede entre ' + stamp(new Date(q.de)) + ' e ' + stamp(new Date(q.em)) + '; telas: ' + q.telas.join(', ') + '; ultima: ' + q.ult;
+        q.msg = limpa(q.msg).slice(0, 220);
+      } else {
+        const u = l.slice(-5).reverse().find(x => !x.off && x.tela === tela && x.msg === msg && agora - x.em < 3e5);
+        if (u) { u.n = (u.n || 1) + 1; u.em = agora; }
+        else l.push({ em: agora, tela, msg: msg || 'sem mensagem', st: String(st).slice(0, 20), on: on ? 1 : 0, v: versao() });
+      }
       grava(ANEL, JSON.stringify(l.slice(-50)));
     } catch (e) {}
   }
@@ -31,17 +43,21 @@ if (!window.ESCADA_GRAVACAO) { window.ESCADA_GRAVACAO = [600, 1200, 2500, 5000, 
   addEventListener('unhandledrejection', e => { const r = e && e.reason; registraErro(onde(), r && r.message != null ? r : 'promessa recusada: ' + limpa(r)); });
   window.registraErro = registraErro; window.erroAnel = erroAnel;
   let motivo = '';
+  // v834: marca da TENTATIVA (a propria linha, gerada uma vez antes da escada), guardada so aqui no aparelho: so uma tentativa que pode ter chegado (PUT enviado sem resposta, ou item da fila) confere se a linha ja esta na caixa. Duas mensagens iguais mandadas de proposito no mesmo minuto gravam as duas. O formato da linha no .md nao muda.
+  const incertas = window.linhasIncertas = window.linhasIncertas || new Set();
   // v826: todo fetch daqui tem tempo limite, o mesmo do app (20 s pra ler, 90 s pra enviar); estourou = demora, que repete pela escada
   const tf = (url, op) => { const ctl = new AbortController(), envio = op && op.method && op.method !== 'GET', ms = envio ? 90000 : 20000, tm = setTimeout(() => ctl.abort(), window.socorroTempo || ms);
     return fetch(url, Object.assign({}, op, { signal: ctl.signal })).finally(() => clearTimeout(tm)); };
+  let reg = false; const regSoc = (m, st) => { reg = true; registraErro('socorro: gravar na caixa', m + (motivo ? ' (' + motivo + ')' : ''), st); };
   async function gravaLinha(linha, msg, arq) {
-    const ok = await gravaLinha0(linha, msg, arq); if (!ok) registraErro('socorro: gravar na caixa', motivo || 'não gravou'); return ok;
+    reg = false; const ok = await gravaLinha0(linha, msg, arq); if (!ok && !reg) registraErro('socorro: gravar na caixa', motivo || 'não gravou'); return ok;   // v834: o que o miolo já registrou (PUT recusado, tempo) não sobe de novo
   }
   async function gravaLinha0(linha, msg, arq) {   // lê a caixa mais nova com o sha e acrescenta a linha no fim; 409 = alguém gravou junto, tenta de novo
     const token = ler('gh-token'); if (!token) { motivo = 'o app tá sem a chave'; return false; }
     if (navigator.onLine === false) { motivo = 'tá sem internet'; return false; }
     const url = 'https://api.github.com/repos/' + REPO + '/contents/' + (arq || ARQ), h = { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json' };
     const N = window.ESCADA_GRAVACAO.length + 1;
+    let enviou = false;
     for (let t = 0; t < N; t++) {
       let repete = false;
       try {
@@ -55,15 +71,16 @@ if (!window.ESCADA_GRAVACAO) { window.ESCADA_GRAVACAO = [600, 1200, 2500, 5000, 
         if (!(j && j.encoding === 'base64' && j.content && j.size > 0 && j.size <= 950000)) { motivo = 'a caixa veio vazia ou grande demais (precisa arquivar), não gravei nada pra não apagar as mensagens'; return false; }
         const atual = b64d(j.content);
         if (!atual.trim()) { motivo = 'a caixa veio vazia ou grande demais (precisa arquivar), não gravei nada pra não apagar as mensagens'; return false; }
-        { const ls = String(linha).split(/\r?\n/), fim = atual.split(/\r?\n/).map(x => x.trimEnd()).slice(-15 - ls.length); if (ls.every(x => fim.includes(x.trimEnd()))) return true; }   // v818: a gravação anterior chegou mas a resposta se perdeu: já está lá, não grava de novo
+        { const ls = String(linha).split(/\r?\n/), fim = atual.split(/\r?\n/).map(x => x.trimEnd()).slice(-15 - ls.length); if ((incertas.has(linha) || enviou) && ls.every(x => fim.includes(x.trimEnd()))) { incertas.delete(linha); return true; } }   // v818: a gravação anterior chegou mas a resposta se perdeu: já está lá, não grava de novo
+        enviou = true; incertas.add(linha);
         const w = await tf(url, { method: 'PUT', headers: h, body: JSON.stringify({ message: msg || 'Pedido de ajuda (chacoalhou o celular)', content: b64e(atual.replace(/\s*$/, '\n') + linha + '\n'), sha: j.sha }) });
-        if (w.ok) return true;
-        if (w.status === 404) { motivo = 'a caixa não está no repositório'; registraErro('socorro: gravar na caixa', 'PUT recusado', 404); return false; }
+        if (w.ok) { incertas.delete(linha); return true; }
+        if (w.status === 404) { motivo = 'a caixa não está no repositório'; regSoc('PUT recusado', 404); incertas.delete(linha); return false; }
         if (w.status === 401) { motivo = 'a chave do app foi recusada: abre o menu e cola a chave de novo'; return false; }
         if (w.status === 403) { motivo = 'a chave não tem permissão pra gravar'; return false; }
         if (w.status === 409) { motivo = 'outra gravação aconteceu ao mesmo tempo (tentei ' + N + ' vezes)'; repete = true; }
         else if (w.status >= 500) { motivo = 'o GitHub está instável agora'; repete = true; }
-        else { motivo = 'o GitHub não aceitou o pedido'; registraErro('socorro: gravar na caixa', 'PUT recusado', w.status); return false; }
+        else { motivo = 'o GitHub não aceitou o pedido'; regSoc('PUT recusado', w.status); incertas.delete(linha); return false; }
       } catch (e) { if (!repete) { if (e && e.name === 'AbortError') { motivo = 'a internet demorou demais'; registraErro('socorro: gravar na caixa', 'tempo esgotado (tentativa ' + (t + 1) + ')', 'tempo'); repete = true; } else { motivo = 'a conexão caiu'; repete = navigator.onLine !== false; } } }
       if (!repete || t === N - 1) return false;
       await window.esperaGravacao(t);
@@ -94,7 +111,8 @@ if (!window.ESCADA_GRAVACAO) { window.ESCADA_GRAVACAO = [600, 1200, 2500, 5000, 
   async function reenvia() { if (reenviando) return; reenviando = true; try { await reenvia0(); } finally { reenviando = false; } }
   async function reenvia0() {
     const f = fila(); if (!f.length) return;
-    const resto = []; for (const l of f) if (!(await gravaLinha(l))) resto.push(l);
+    const resto = []; for (const l of f) { incertas.add(l); if (!(await gravaLinha(l))) resto.push(l); }   // v834: item da fila pode ter chegado antes de a resposta se perder: confere
+   
     grava(FILA, resto.length ? JSON.stringify(resto) : ''); if (!resto.length) mostra(true, true);
   }
   const mov = e => {   // chacoalhão = 4 trancos fortes em pouco mais de 1 s (andar e guardar no bolso não chegam nisso)
