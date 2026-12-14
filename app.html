@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-14.834">
+<meta name="app-versao" content="2026-12-14.835">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <title>Recados</title>
@@ -21,7 +21,7 @@
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap" media="print" onload="this.media='all'">
 <script>if (location.hash === '#diagnostico') document.documentElement.classList.add('abre-diag');</script><!-- #469: veio da Máquinas: pinta escuro desde o 1º quadro, sem o fundo claro do app enquanto o script carrega -->
-<link rel="stylesheet" href="base.css?v=2026-12-14.834"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-14.835"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -1578,6 +1578,7 @@ function marcaPend(el, p, falhou) {
 }
 // Falha de envio (v768): o motivo fica no pendente (aparece no balão, inclusive depois de reabrir) e numa lista no aparelho que o próximo envio bem-sucedido grava em _geral/recados/FALHAS-DE-ENVIO.md. Sem token, senha nem conteúdo da mensagem.
 const registraErro = (o, e, st) => { try { window.registraErro(o, e, st); } catch (x) {} };   // anel de erros do socorro.js (v815)
+const telaNome = () => { try { return String(document.getElementById('p-tit').textContent || '').slice(0, 40); } catch (e) { return ''; } };   // v835: nome da tela aberta, pra dizer em qual tela a leitura falhou
 // v822: arquivo de dados que vem sem a lista esperada (campo ausente, null, objeto no lugar de lista) não derruba a tela: a lista vira vazia, o aviso aparece na tela e o caso vai pro anel de erros
 const objetoDe = d => (d && typeof d === 'object' && !Array.isArray(d)) ? d : {};
 function faltaLista(d, arq, campos, alvo) { const falta = campos.filter(k => !Array.isArray(d[k])); if (!falta.length) return false; falta.forEach(k => { d[k] = []; }); registraErro(arq, 'o arquivo veio sem a lista ' + falta.join(', ') + '; a tela abriu com a lista vazia', 'formato'); if (alvo) alvo.prepend(elD('p', 'pl2-vazio', 'Este arquivo veio incompleto. Mostrando a tela sem esses dados; assim que o arquivo for corrigido, ela volta ao normal.')); return true; }
@@ -1858,8 +1859,8 @@ async function lerOnlines(ks) {
     const c = onlineCache[k];
     if (!sha[k]) { out.push({ chave: k }); continue; }   // esse robô ainda não bateu: aparece como nunca visto
     if (c && c.sha === sha[k]) { out.push(c.dado); continue; }
-    try { const t = await (await apiOk('https://api.github.com/repos/' + REPO + '/contents/casa/online/online-' + k + '.json?ref=online', RAW)).text(); let d; try { d = { chave: k, ...JSON.parse(t) }; } catch (e) { d = { chave: k }; } onlineCache[k] = { sha: sha[k], dado: d }; out.push(d); }
-    catch (e) { out.push(c ? c.dado : { chave: k, falhou: e }); }
+    try { const t = await (await apiOk('https://api.github.com/repos/' + REPO + '/contents/casa/online/online-' + k + '.json?ref=online', RAW)).text(); let d; try { d = { chave: k, ...JSON.parse(t) }; } catch (e) { d = { chave: k }; registraErro('ler online-' + k + '.json (tela ' + telaNome() + '): JSON inválido', e); } onlineCache[k] = { sha: sha[k], dado: d }; out.push(d); }
+    catch (e) { registraErro('ler online-' + k + '.json (tela ' + telaNome() + '): ' + (c ? 'mantido o último dado' : 'sem dado guardado'), e, e && e.status); out.push(c ? c.dado : { chave: k, falhou: e }); }
   }
   return out;
 }
@@ -3020,7 +3021,7 @@ window.addEventListener('resize', () => { clearTimeout(aplicaLargura.t); aplicaL
 let conversas = [], sigLista = '', ultimaLista = 0, carregandoLista = null;
 // Última versão boa (May, 09/11/2026): leitura certa de menu/, casa/, contas/, categorias/, saude/ (.json/.md; caixas/ NÃO) fica guardada no aparelho; se falhar ou o JSON vier inválido, devolve a guardada
 // e marca em dadosAntigos[arq] = true pra tela poder dizer "sem internet, mostrando a última versão".
-const CACHE_DADOS = 'recados-dados-v1', DADOS_OK = /^(menu|casa|contas|categorias|saude)\/.+\.(json|md)$/i, dadosAntigos = {};
+const CACHE_DADOS = 'recados-dados-v1', DADOS_OK = /^(menu|casa|contas|categorias|saude|config|catalogo|marca|reels)\/.+\.(json|md)$/i, dadosAntigos = {};
 const chaveDado = arq => new Request('https://dados.local/' + encodeURI(arq));
 const DADOS_LS = /^(menu\/(menu|pos-cirurgia|agenda|checklist|planos|edicoes\/checklist)\.json|saude\/)/i;   // o que é importante sem internet também vai pro localStorage (May, 10/11/2026)
 async function dadoGuarda(arq, t) {
@@ -3043,16 +3044,25 @@ function atualizaSeloPainel() {
 }
 async function lerArquivo(arq) {
   if (!DADOS_OK.test(arq)) return (await apiOk(apiDe(arq), RAW)).text();
-  leituraTela[arq] = 1;
-  try { return await lerArquivoCacheavel(arq); } finally { atualizaSeloPainel(); }
+  const mapa = leituraTela; mapa[arq] = 1;   // v835: guarda o mapa DESTA tela; leitura atrasada de tela que já saiu cai no mapa velho e não pinta selo na tela nova
+  try { return await lerArquivoCacheavel(arq); } finally { if (mapa === leituraTela) atualizaSeloPainel(); }
 }
+// v835 (X2 em todo leitor): leitura que falhou (rede, 404/5xx, tempo, JSON inválido) ou veio VAZIA por falha nunca vira tela vazia nem sobrescreve a cópia boa:
+// devolve a última cópia boa, marca o selo com a hora dela e registra a causa real (arquivo + tela). 404 de arquivo que nunca foi guardado = ainda não existe: sem ruído.
 async function lerArquivoCacheavel(arq) {
   let t = null, erro = null;
   try { t = await (await apiOk(apiDe(arq), RAW)).text(); if (/\.json$/i.test(arq)) JSON.parse(t); } catch (e) { erro = e; }
-  if (!erro) { delete dadosAntigos[arq]; dadoGuarda(arq, t); return t; }
-  const velho = await dadoLe(arq);
-  if (velho !== null) { dadosAntigos[arq] = velho.q; return velho.t; }
-  if (t !== null) return t;   // JSON inválido e nada guardado: devolve como veio
+  if (!erro && String(t).trim()) { delete dadosAntigos[arq]; dadoGuarda(arq, t); return t; }
+  const velho = await dadoLe(arq), temBoa = velho !== null && String(velho.t).trim() !== '';
+  if (!erro) { if (!temBoa) return t; erro = Object.assign(new Error('leitura vazia (corpo sem texto)'), { vazio: true }); }   // vazio sem cópia boa: arquivo novo de verdade, devolve como veio
+  const causa = erro instanceof SyntaxError ? new Error('JSON inválido: ' + String(erro.message).slice(0, 80)) : erro;
+  if (temBoa) {
+    dadosAntigos[arq] = velho.q;
+    registraErro('ler ' + arq + ' (tela ' + telaNome() + '): mantida a cópia de ' + horaDe(velho.q > 1 ? velho.q : Date.now()), causa, erro.status);
+    return velho.t;
+  }
+  if (!(erro.status === 404)) registraErro('ler ' + arq + ' (tela ' + telaNome() + '): sem cópia guardada', causa, erro.status);   // 404 sem cópia = arquivo que ainda não existe: sem ruído
+  if (t !== null && !erro.vazio) return t;   // JSON inválido e nada guardado: devolve como veio
   throw erro;
 }
 function previaDe(it) {
