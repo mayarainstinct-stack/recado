@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-14.811">
+<meta name="app-versao" content="2026-12-14.812">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <title>Recados</title>
@@ -21,7 +21,7 @@
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap" media="print" onload="this.media='all'">
 <script>if (location.hash === '#diagnostico') document.documentElement.classList.add('abre-diag');</script><!-- #469: veio da Máquinas: pinta escuro desde o 1º quadro, sem o fundo claro do app enquanto o script carrega -->
-<link rel="stylesheet" href="base.css?v=2026-12-14.811"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-14.812"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -7509,6 +7509,18 @@ function abreFinancas(m) {
       navM.append(seta(-1, '‹', 'Mês anterior'), tit, seta(1, '›', 'Próximo mês')); pag.contas.append(navM);
       const despesas = A.pagar.slice().sort((x, y) => x.quando - y.quando || x.nome.localeCompare(y.nome)), anuais = S.anuais.filter(x => (x.mes || '').toLowerCase().startsWith(MES[mesAt.getMonth()].slice(0, 3)));
       const FILTROS = [['todas', 'Todas', x => true], ['pagas', 'Pagas', x => !!x.pago], ['pendentes', 'Pendentes', x => !x.pago && x.estado !== 'adiada'], ['vencer', 'A vencer', x => !x.pago && (x.estado === 'vencer' || x.estado === 'hoje')], ['atrasadas', 'Atrasadas', x => !x.pago && (x.estado === 'atrasada' || x.estado === 'semreg')], ['recorrentes', 'Recorrentes', x => x.tipo === 'f']];
+      {   // v812 (#433): resumo do mês antes dos filtros: quanto falta, quanto já foi e as atrasadas (só leitura; mesmos valores do cartão)
+        const vlr = x => finNum(x.pago && x.pago.valor !== '' ? x.pago.valor : x.valor), feitas = despesas.filter(x => x.pago), faltam = despesas.filter(x => !x.pago && x.estado !== 'adiada'), atras = faltam.filter(x => x.estado === 'atrasada' || x.estado === 'semreg');
+        const vF = faltam.reduce((n, x) => n + vlr(x), 0), vP = feitas.reduce((n, x) => n + vlr(x), 0), tot = despesas.length;
+        if (tot) {
+          const rs = elD('div', 'fn-resumo' + (faltam.length ? '' : ' em-dia')), cab = elD('div', 'fn-res-cab'), a1 = elD('div', 'fn-res-col'), a2 = elD('div', 'fn-res-col');
+          a1.append(elD('small', '', 'Falta pagar'), elD('b', '', faltam.length ? reaisFin(vF) : 'Tudo pago'), elD('span', '', faltam.length ? faltam.length + (faltam.length === 1 ? ' conta' : ' contas') : 'neste mês'));
+          a2.append(elD('small', '', 'Já pago'), elD('b', '', reaisFin(vP)), elD('span', '', feitas.length + ' de ' + tot));
+          cab.append(a1, a2); const barra = elD('div', 'fn-res-barra'), enc = elD('i'); enc.style.width = Math.round(feitas.length / tot * 100) + '%'; barra.append(enc); barra.setAttribute('role', 'img'); barra.setAttribute('aria-label', feitas.length + ' de ' + tot + ' contas pagas'); rs.append(cab, barra);
+          if (atras.length) { const at = elD('button', 'fn-res-atr', atras.length + (atras.length === 1 ? ' conta atrasada' : ' contas atrasadas') + ' · ver'); at.type = 'button'; at.onclick = () => { filtro = 'atrasadas'; pinta(); }; rs.append(at); }
+          pag.contas.append(rs);
+        }
+      }
       const abas = elD('div', 'fn-filtros'); abas.setAttribute('role', 'tablist');
       FILTROS.forEach(([k, t]) => { const b = elD('button', 'fn-filtro' + (filtro === k ? ' on' : ''), t); b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', filtro === k ? 'true' : 'false'); b.onclick = () => { filtro = k; pinta(); }; abas.append(b); });
       pag.contas.append(abas);
