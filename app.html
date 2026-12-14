@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-14.832">
+<meta name="app-versao" content="2026-12-14.833">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <title>Recados</title>
@@ -21,7 +21,7 @@
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap" media="print" onload="this.media='all'">
 <script>if (location.hash === '#diagnostico') document.documentElement.classList.add('abre-diag');</script><!-- #469: veio da Máquinas: pinta escuro desde o 1º quadro, sem o fundo claro do app enquanto o script carrega -->
-<link rel="stylesheet" href="base.css?v=2026-12-14.832"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-14.833"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -317,6 +317,26 @@ function msgErro(e, acao) {
 // versão curta pro selo de status no topo
 const msgGrava = acao => msgErro(ultimaFalhaGrava || {}, acao);   // v831: a causa REAL da última gravação que não deu (chave, sem internet, demora, GitHub instável...), nunca "confere a internet" fixo
 const msgCatch = (tela, e, acao) => { try { registraErro(tela, e == null || e === 0 ? 'falhou' : e, e && e.status); } catch (x) {} return msgErro(e && typeof e === 'object' ? e : {}, acao); };   // v831: o mesmo pra erro pego num catch; registra no anel e devolve a mensagem certa
+// v833: Dropbox tem erro próprio (e.st = status HTTP, e.message = resumo do Dropbox); a causa certa e o registro no anel
+const dbxMsg = (tela, e, acao) => { try { registraErro('Dropbox: ' + tela, e == null ? 'falhou' : e, e && e.st); } catch (x) {}
+  const st = e && e.st, m = String((e && e.message) || '');
+  if (m === 'sem login') return 'Você ainda não entrou no Dropbox. Toca em Entrar com o Dropbox.';
+  if (st === 401) return 'O login do Dropbox venceu. Toca em Entrar com o Dropbox de novo para ' + acao + '.';
+  if (st === 429) return 'O Dropbox pediu para esperar um pouco. Não foi possível ' + acao + ' agora; tenta daqui a um minuto.';
+  if (st === 403 || /insufficient_permissions|access_denied/.test(m)) return 'O Dropbox não deixou ' + acao + ' (sem permissão). Entra de novo com o Dropbox e aceita todas as permissões.';
+  if (/not_found/.test(m)) return 'Não foi possível ' + acao + ': a pasta ou o arquivo não está mais no Dropbox.';
+  if (/insufficient_space/.test(m)) return 'O Dropbox está sem espaço. Não foi possível ' + acao + '.';
+  if (st >= 500) return 'O Dropbox está instável agora. Não foi possível ' + acao + ', tenta daqui a pouco.';
+  if (navigator.onLine === false || e instanceof TypeError) return 'Sem internet. Não foi possível ' + acao + '.';
+  return 'Não foi possível ' + acao + ': o Dropbox não aceitou o pedido (' + (m.slice(0, 60) || 'sem detalhe') + ').';
+};
+// v833: erro de mídia (áudio/vídeo na tela): barrado pelo iPhone, sem internet ou formato que não toca; registra no anel
+const msgMidia = (tela, e, acao) => { try { registraErro(tela, e == null ? 'falhou' : e, e && e.status); } catch (x) {}
+  if (e && e.name === 'NotAllowedError') return 'O iPhone não deixou ' + acao + ' sozinho. Toca de novo no botão.';
+  if (e && (e.status || e.rede || e.timeout || e.limite)) return msgErro(e, acao);
+  if (navigator.onLine === false) return 'Sem internet. Não foi possível ' + acao + '.';
+  return 'Não foi possível ' + acao + ': o arquivo não carregou ou o formato não roda neste aparelho. Já ficou registrado.';
+};
 const statusFalha = e => e.status === 401 ? 'Chave vencida' : e.limite ? 'GitHub segurou a conexão · volta às ' + horaDe(limiteAte) : (e.rede || navigator.onLine === false) ? 'Sem internet' : 'Sem resposta do GitHub';
 async function gh(method, body) {
   return (await apiOk(API, { method, body: body ? JSON.stringify(body) : undefined })).json();
@@ -622,7 +642,7 @@ FORMA_TROFEU['Sempre no Ar'] = ["M32 16 L44 52 L50 52 L50 58 L14 58 L14 52 L20 5
 const svgTrofeu = t => { const g = FORMA_TROFEU[t.jogo] || FORMA_TROFEU[t.nome] || [GOTA_TROFEU, '', '', []], d = g[0], fu = g[1], il = g[2], pt = g[3] || []; return '<svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="trA" x1="0" y1="0" x2=".35" y2="1"><stop offset="0" stop-color="#FBE931"/><stop offset=".22" stop-color="#FAD703"/><stop offset=".45" stop-color="#F3BA15"/><stop offset=".65" stop-color="#DE960B"/><stop offset=".82" stop-color="#CF8002"/><stop offset="1" stop-color="#995905"/></linearGradient><linearGradient id="trG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#995905"/><stop offset=".6" stop-color="#CF8002"/><stop offset="1" stop-color="#DE960B"/></linearGradient><filter id="trV" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur in="SourceAlpha" stdDeviation="1.1" result="b"/><feSpecularLighting in="b" surfaceScale="2.6" specularConstant=".9" specularExponent="26" lighting-color="#FFE98A" result="s"><feDistantLight azimuth="225" elevation="42"/></feSpecularLighting><feComposite in="s" in2="SourceAlpha" operator="in" result="s2"/><feComposite in="SourceGraphic" in2="s2" operator="arithmetic" k1="0" k2="1" k3=".5" k4="0"/></filter><linearGradient id="trF" x1="0" y1="0" x2=".2" y2="1"><stop offset="0" stop-color="#995905"/><stop offset=".3" stop-color="#CF8002"/><stop offset=".55" stop-color="#DE960B"/><stop offset=".8" stop-color="#F3BA15"/><stop offset="1" stop-color="#FAD703"/></linearGradient></defs><path d="' + d + '" fill="#1a0800" stroke="#1a0800" stroke-width="9" stroke-linejoin="round"/><path d="' + d + '" fill="url(#trF)"/><path d="' + d + '" fill="none" stroke="url(#trA)" stroke-width="6" stroke-linejoin="round" filter="url(#trV)"/>' + (fu ? '<path d="' + fu + '" fill="url(#trG)" stroke="#995905" stroke-width="1.4"/><path d="' + fu + '" fill="none" stroke="#FBE931" stroke-opacity=".55" stroke-width=".8" transform="translate(0 .7)"/>' : '') + '' + (il ? '<path d="' + il + '" fill="url(#trA)" fill-rule="evenodd" stroke="#2b0e00" stroke-width="1.2"/>' : '') + '' + pt.map(([x, y]) => '<circle cx="' + x + '" cy="' + y + '" r=".5" fill="#995905"/><circle cx="' + x + '" cy="' + (y + .25) + '" r=".28" fill="#FBE931" fill-opacity=".5"/>').join('') + '<mask id="trC' + t.icone + '" maskUnits="userSpaceOnUse" x="-8" y="-8" width="80" height="80"><path d="' + d + '" fill="#fff" stroke="#000" stroke-width="9" stroke-linejoin="round"/></mask><g mask="url(#trC' + t.icone + ')"><rect class="tr-brilho" x="-30" y="-10" width="16" height="90" fill="#fff" opacity=".35" transform="rotate(20 32 32)"/></g></svg>'; };
 const svgInsignia = (it, ouro) => { if (!(it && ICO_INSIGNIA[it.icone])) return INSIGNIA; const d = MOLDURA_PATH[it.moldura] || MOLDURA_PATH.hexagono; return '<svg viewBox="0 0 40 40" aria-hidden="true">' + DEFS_INSIG + '<path class="a" d="' + d + '"/><path d="' + d + '" fill="url(#insFundo)"/><path d="' + d + '" fill="none" stroke="#000" stroke-opacity=".45" stroke-width="1" transform="translate(20 20) scale(.8) translate(-20 -20)"/><path d="' + d + '" fill="none" stroke="url(#' + (ouro ? 'insOuro' : 'insPrata') + ')" stroke-width="3.2" stroke-linejoin="round"/><g transform="translate(10.5 11.2) scale(.79)" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" style="filter:drop-shadow(0 -1px 0 rgba(0,0,0,.45))">' + ICO_INSIGNIA[it.icone] + '</g></svg>'; };
 async function abreCracha(chave) {
-  if (!FICHA) { try { FICHA = JSON.parse(await lerArquivo('casa/fichas.json')); } catch (e) { showNote('Não foi possível abrir a ficha. Confere a internet.', true); return; } }
+  if (!FICHA) { try { FICHA = JSON.parse(await lerArquivo('casa/fichas.json')); } catch (e) { showNote(msgCatch('ficha', e, 'abrir a ficha'), true); return; } }
   const k = ALIAS_FICHA[chave] || chave;
   if (k !== 'may' && !GRUPO[k]) await garanteGrupoTrab();   // quem é da casa mas vem do grupo-casa (ex.: o Gabriel)
   const g = k === 'may' ? EU : GRUPO[k], f = FICHA[k];
@@ -1202,7 +1222,7 @@ async function abreModelo(path) {
     cen.onclick = e => { e.stopPropagation(); enquadra(); };
   } catch (e) {
     if (!vivo) return;
-    st.textContent = e.lib3d ? (e.rede ? 'Sem internet e o visualizador 3D ainda não foi guardado neste aparelho. Conecta e abre de novo.' : 'O visualizador 3D do app não carregou. Já ficou registrado; fecha e abre o app e toca no modelo de novo.') : e.status === 404 ? 'Esse modelo não está mais no repositório.' : e.status ? msgErro(e, 'abrir o modelo') : /import|module|fetch/i.test(String(e && e.message)) ? 'Não deu pra baixar o visualizador 3D. Confere a internet e tenta de novo.' : 'Não consegui ler esse arquivo 3D.';
+    st.textContent = e.lib3d ? (e.rede ? 'Sem internet e o visualizador 3D ainda não foi guardado neste aparelho. Conecta e abre de novo.' : 'O visualizador 3D do app não carregou. Já ficou registrado; fecha e abre o app e toca no modelo de novo.') : e.status === 404 ? 'Esse modelo não está mais no repositório.' : e.status ? msgErro(e, 'abrir o modelo') : /import|module|fetch/i.test(String(e && e.message)) ? (registraErro('visualizador 3D', e), 'Não deu pra baixar o visualizador 3D' + (navigator.onLine === false ? ': o aparelho está sem internet.' : ': o endereço dele não respondeu. Já ficou registrado; tenta de novo daqui a pouco.')) : 'Não consegui ler esse arquivo 3D.';
     st.classList.add('erro');
   }
 }
@@ -1472,7 +1492,13 @@ function idbAudios(modo, fn, ms) {
     } catch (e) { erro(e); }
   });
 }
-async function guardaAudio(id, blob) { try { const buf = await blob.arrayBuffer(); await idbAudios('readwrite', st => st.put({ buf, tipo: blob.type }, id)); return true; } catch (e) { return false; } }
+let erroGuardaAudio = null;
+async function guardaAudio(id, blob) { try { const buf = await blob.arrayBuffer(); await idbAudios('readwrite', st => st.put({ buf, tipo: blob.type }, id)); erroGuardaAudio = null; return true; } catch (e) { erroGuardaAudio = e || new Error('falhou'); try { registraErro('guardar áudio no aparelho', e || 'falhou'); } catch (x) {} return false; } }
+// v833: o áudio que não ficou guardado no aparelho avisa a causa e o que fazer (cota cheia, modo privado ou bloqueio do navegador), como a foto e o vídeo já avisavam
+function avisoGuardaAudio() {
+  const e = erroGuardaAudio || {}, nm = String(e.name || ''), cheio = nm === 'QuotaExceededError' || /quota|storage.*full/i.test(String(e.message || ''));
+  return (cheio ? 'O aparelho está sem espaço para guardar o áudio' : 'O navegador não deixou guardar o áudio no aparelho (modo privado ou armazenamento bloqueado)') + '; se fechar o app antes de subir, ele se perde. ' + (cheio ? 'Libera espaço no celular e grava de novo se o envio falhar.' : 'Abre o app pelo ícone da tela de início e, se o envio falhar, grava de novo.');
+}
 async function audioGuardado(id) { try { const r = await idbAudios('readonly', st => st.get(id)); return r && r.buf ? new Blob([r.buf], { type: r.tipo || 'audio/mp4' }) : null; } catch (e) { return null; } }
 function tiraAudio(id) { idbAudios('readwrite', st => st.delete(id)).catch(() => {}); }
 // v828: foto, vídeo e arquivo pendentes no MESMO IndexedDB do áudio (mesma loja, chave "<id>/f<k>"): vídeo = { buf, tipo }, foto/arquivo = { b64 }.
@@ -2390,6 +2416,7 @@ async function enviaAudio(blob) {
   const guardou = await guardaAudio(id, blob);   // antes do balão: o pendente nasce com o arquivo já no aparelho
   const nome = nomeArq('recados-audios', new Date(), 0, /webm/.test(blob.type) ? 'webm' : 'm4a');
   const { p, el } = novoPendente('🎤 ' + nome, [], arq, { id, audio: { nome, blob, guardou } }); responder(null);
+  if (!guardou) { const av = avisoGuardaAudio(); p.avisoGuarda = av; if (el) poeAvisoGuarda(el, av); showNote(av, true); }
   ocupado = false; syncBtn();
   await enfileira(p, el);
 }
@@ -2483,8 +2510,9 @@ async function mandaFixa(it, on, comOk) {   // comOk = texto da resposta ("✅ s
   const k = chaveDe(it);
   marcaFixa(k, on); render(lastItems, true);
   fixaInsegura = false; let foi = await gravaFixa(k, on);
-  if (foi && comOk) { const antes = respondendo; respondendo = { nome: nomeCita(it), trecho: trechoDe(it) }; const x = novoPendente(comOk === true ? '✅ ok' : comOk, [], FILE); respondendo = antes; foi = await enviar(x.p, x.el); }
-  if (!foi) { marcaFixa(k, null); render(lastItems, true); showNote(fixaInsegura ? AVISO_INSEGURO : on ? 'Não deu pra fixar: toca de novo quando a internet voltar.' : 'Não foi: a mensagem continua fixada até dar certo.', true); }
+  if (!foi && !fixaInsegura) { try { const r = await api(apiDe(ARQ_FIXAS)); if (r.ok) { const j = await r.json(), a = JSON.parse(conteudoSeguro(j) || '{}'); if (a[k] && !!a[k].on === !!on) { FIXAS = a; foi = true; } } } catch (e) {} }   // v833: o "ok" da gravação pode ter se perdido na volta: relê e confere o estado real antes de dizer que não deu
+  if (!foi) { marcaFixa(k, null); render(lastItems, true); showNote(fixaInsegura ? AVISO_INSEGURO : on ? 'Não deu pra fixar: toca de novo quando a internet voltar.' : 'Não foi: a mensagem continua fixada até dar certo.', true); return; }
+  if (comOk) { const antes = respondendo; respondendo = { nome: nomeCita(it), trecho: trechoDe(it) }; const x = novoPendente(comOk === true ? '✅ ok' : comOk, [], FILE); respondendo = antes; const enviou = await enviar(x.p, x.el); if (!enviou) showNote('A mensagem já ' + (on ? 'está fixada' : 'saiu da fixação') + ', mas a resposta "' + (comOk === true ? '✅ ok' : comOk) + '" não foi. Ela ficou no balão com "não foi": toca nele para tentar de novo.', true); }   // v833: a fixação já tinha gravado; só a resposta falhou, e a mensagem diz isso
 }
 let fixaVer = 0, pergsNaFila = []; const fixaPopVista = new Set();   // pergunta que já saltou como popup nesta abertura do app   // qual da fila ela está vendo (0 = a mais recente)
 function alternativasDe(txt) {   // "a) uma coisa b) outra" -> [['a','uma coisa'], ['b','outra']]; só letras a-d (número costuma ser lista de perguntas)
@@ -2960,10 +2988,8 @@ btnNotif.onclick = async () => {
     const reg = await swPronto; if (!reg) throw new Error('sw');
     const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: chave(VAPID_PUBLICA) });
     const url = 'https://api.github.com/repos/' + REPO + '/contents/recados-push/iphone.json';
-    const atual = await api(url);
     const corpo = { message: 'assinatura de notificação do iPhone', content: b64encode(JSON.stringify(sub)) };
-    if (atual.ok) corpo.sha = (await atual.json()).sha;
-    await apiOk(url, { method: 'PUT', body: JSON.stringify(corpo) });
+    await gravaComSha(url, corpo, txt => txt.trim() === JSON.stringify(sub), 'notificações: gravar assinatura');   // v833: pela escada (409/5xx/rede repetem; 401/403/404 não)
     marcaNotif(); showNote('Notificações ligadas');
   } catch (e) { showNote(e && (e.status || e.rede || e.timeout) ? msgCatch('notificações', e, 'ligar as notificações') : (registraErro('notificações', e), 'Não foi possível ligar as notificações. Tenta de novo pelo ícone da tela de início.'), true); }
 };
@@ -3443,7 +3469,7 @@ function abreInfoConversa() {
           try {
             if (EXT_TEXTO.test(a.valor)) { const pre = document.createElement('pre'); pre.style.cssText = 'white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; font-size: 13px;'; pre.textContent = await lerArquivo(a.valor); abreFicha({ titulo: nomeArq, corpo: pre, contexto: 'Documento ' + a.valor }); }
             else { const u = await fotoUrl(a.valor, true); baixaArquivo(await (await fetch(u)).blob(), nomeArq); }
-          } catch (e) { showNote(e && e.status === 404 ? 'Esse arquivo não existe mais (ou mudou de lugar).' : 'Não foi possível abrir. Confere a internet.', true); }
+          } catch (e) { showNote(e && e.status === 404 ? 'Esse arquivo não existe mais (ou mudou de lugar).' : msgCatch('menu: abrir arquivo', e, 'abrir o arquivo'), true); }
         }));
       });
     };
@@ -3483,7 +3509,7 @@ abreMenu.onclick = () => {
     // #524 (Sigma 23:09): menu que não carrega cai no reserva; no Trabalho o reserva é vazio com aviso (nada da casa no Trabalho)
     menuComTrabalho().catch(() => [{ tipo: 'catalogo', icone: 'bag', nome: 'Catálogo', sub: 'Piscina, piso, borda, churrasqueira…' }])
       .then(itens => {   // ordem: a que ela arrumou arrastando (fica neste aparelho); sem isso, a do menu.json (mão direita)
-        if (!itens.length) { lista.replaceChildren(elD('p', 'p-menu-falha', 'Não consegui ler o menu. Confere a internet e abre de novo.')); return; }
+        if (!itens.length) { lista.replaceChildren(elD('p', 'p-menu-falha', 'O menu veio sem itens (arquivo com defeito); já ficou registrado. Abre de novo; se continuar, o menu precisa ser regravado.')); return; }
         let ordem = []; try { ordem = JSON.parse(store.get(FILE === TRAB.arq ? 'menu-ordem-trab' : 'menu-ordem') || '[]').map(n => n === 'Ideias' ? 'Tarefas' : n); } catch (e) {}   // Ideias virou Tarefas (May 16:16): a ordem que ela arrumou continua valendo
         lista.querySelectorAll('.sk-bt').forEach(x => x.remove());
         const pos = n => { const i = ordem.indexOf(n); return i < 0 ? 999 : i; };
@@ -3508,8 +3534,7 @@ function horaBrasilia() {
 async function pedeReligar(pc, robo) {
   const h = horaBrasilia(), letras = 'abcdefghijklmnopqrstuvwxyz'; let suf = ''; for (let i = 0; i < 4; i++) suf += letras[Math.floor(Math.random() * 26)];
   const id = h.id + suf, arq = 'casa/pcs/remoto/comando-' + pc + '.txt', corpo = { message: 'Reiniciar robo pelo app', content: b64encode(id + '|religar-robo|' + h.texto + (ROBOS_VIGIA.includes(robo) ? '|' + robo : '') + '\n') };
-  try { const r = await api(apiDe(arq)); if (r.ok) corpo.sha = (await r.json()).sha; else if (r.status !== 404) return null; } catch (e) { return null; }
-  try { const w = await api(apiDe(arq), { method: 'PUT', body: JSON.stringify(corpo) }); if (!w.ok) return null; } catch (e) { return null; }
+  try { await gravaComSha(apiDe(arq), corpo, txt => txt.includes(id + '|religar-robo'), 'reiniciar robô: pedido'); } catch (e) { return null; }   // v833: pela escada; se o pedido já chegou e só a resposta se perdeu, não grava de novo
   store.set('religar-id-' + pc, id); return id;
 }
 function esperaReligar(pc, id, robo, msg, reenvia, fim) {   // v726 04/12/2026: o vigia recusa o 1º pedido com o robô vivo; o app lê resultado-<PC>.txt a cada 15 s por até 3 min e pergunta antes de forçar
@@ -3542,7 +3567,7 @@ function chamaRobo(av, k, nome) {
   clearTimeout(av._t); av._t = setTimeout(async () => {
     const tot = +av.dataset.n; av.dataset.n = 0; av.style.setProperty('--n', 0); av.classList.remove('chama', 'brava');
     if (!pc || tot < 3) { if (pc) msg.textContent = ''; return; }
-    const R = k.charAt(0).toUpperCase() + k.slice(1), manda = async () => { const id = await pedeReligar(pc, R); if (id) esperaReligar(pc, id, nome, msg, manda); else { msg.textContent = 'Não deu pra chamar. Veja a internet e tente de novo.'; msg.classList.add('err'); } };
+    const R = k.charAt(0).toUpperCase() + k.slice(1), manda = async () => { const id = await pedeReligar(pc, R); if (id) esperaReligar(pc, id, nome, msg, manda); else { msg.textContent = msgGrava('chamar o PC'); msg.classList.add('err'); } };
     manda();
   }, 1400);
 }
@@ -3565,7 +3590,7 @@ function botaoReligar(p, d) {
     b.disabled = true; msg.classList.remove('err'); msg.textContent = 'Enviando o pedido...';
     const id = await pedeReligar(p.pc);
     if (id) { esperaReligar(p.pc, id, robo, msg, religa, () => { b.disabled = false; }); return; }
-    msg.textContent = 'Não deu para enviar o pedido. Veja a internet e tente de novo.'; msg.classList.add('err');
+    msg.textContent = msgGrava('enviar o pedido ao PC'); msg.classList.add('err');
     setTimeout(() => { b.disabled = false; }, 15000);
   };
 }
@@ -5391,6 +5416,31 @@ async function gravaJson(arq, muda, msg, inicial) {   // lê o JSON mais novo co
   }
   return null;
 }
+// v833: dois caminhos de gravação que faltavam na escada (mesma escada, mesmo "repete": só 409, 5xx, rede e demora repetem; 401/403/404 e pedido recusado param na hora).
+// criaArquivo: arquivo NOVO (foto, anexo, conversa). Repetir é seguro: se a 1ª tentativa chegou e só a resposta se perdeu, o 422 "já existe" da repetição vale como feito. Lança o último erro.
+async function criaArquivo(url, corpo, tela) {
+  ultimaFalhaGrava = null;
+  for (let t = 0; t < TENTATIVAS; t++) {
+    try { const w = await api(url, { method: 'PUT', body: JSON.stringify(corpo) }); if (w.ok || (w.status === 422 && t > 0)) return w; throw erroDe(w.status); }
+    catch (e) { ultimaFalhaGrava = e; if (!repete(e) || t === TENTATIVAS - 1) { registraErro(tela || 'criar arquivo', e, e.status); throw e; } }
+    await espera(t);
+  }
+}
+// gravaComSha: arquivo que já pode existir. Relê o sha antes de cada tentativa; confere(textoAtual) = true quando o conteúdo já é o que se queria gravar (a gravação anterior chegou), e aí não grava de novo. Lança o último erro.
+async function gravaComSha(url, corpo, confere, tela) {
+  ultimaFalhaGrava = null;
+  for (let t = 0; t < TENTATIVAS; t++) {
+    try {
+      const r = await api(url); let sha;
+      if (r.ok) { const j = await r.json(); sha = j.sha; if (confere && confere(b64decode(j.content || ''))) return true; } else if (r.status !== 404) throw erroDe(r.status);
+      const c = Object.assign({}, corpo); if (sha) c.sha = sha; else delete c.sha;
+      const w = await api(url, { method: 'PUT', body: JSON.stringify(c) });
+      if (w.ok) return true;
+      throw erroDe(w.status === 422 && !sha ? 409 : w.status);
+    } catch (e) { ultimaFalhaGrava = e; if (!repete(e) || t === TENTATIVAS - 1) { registraErro(tela || 'gravar arquivo', e, e.status); throw e; } }
+    await espera(t);
+  }
+}
 // ===== Editor único (May, 09/11/2026): o app funciona sem Claude. Guiado pelos "campos" do JSON de cada tela.
 // Formato simples pra Claude escrever direto: { campos: [{ nome, rotulo, tipo, obrigatorio, opcoes }], itens: [{ id, ...campos, criado, feito, valor_feito, apagado }] }
 // tipos de campo: texto, texto_longo, numero, valor, data, escolha (opcoes), url_imagem (cola um link; o app mostra direto), oculto (o editor guarda e não mostra, ex.: capa_tratada).
@@ -5471,7 +5521,7 @@ function edPedeValor(titulo, sugestao) {
   });
 }
 // foto escolhida no celular: reduz, sobe pra recados-fotos/ (o mesmo envio da conversa) e devolve o caminho
-async function edSobeFoto(file, pronta) { const rd = pronta || await reduzir(file), nome = comTirada(nomeArq('recados-fotos', new Date(), 0, rd.ext || 'jpg'), await horaTirada(file)); await apiOk(apiDe(nome), { method: 'PUT', body: JSON.stringify({ message: 'foto pelo app', content: rd.b64 }) }); return nome; }
+async function edSobeFoto(file, pronta) { const rd = pronta || await reduzir(file), nome = comTirada(nomeArq('recados-fotos', new Date(), 0, rd.ext || 'jpg'), await horaTirada(file)); await criaArquivo(apiDe(nome), { message: 'foto pelo app', content: rd.b64 }, 'foto do formulário'); return nome; }
 // formulário pelos campos: v = valores atuais (editar) ou {} (lançar); aoSalvar(valores); aoApagar opcional
 const VALIDA = { data: t => { const m = t.match(/^(\d{2})\/(\d{2})\/(\d{4})$/); if (!m) return false; const d = new Date(+m[3], +m[2] - 1, +m[1]); return d.getFullYear() === +m[3] && d.getMonth() === +m[2] - 1 && d.getDate() === +m[1] && +m[3] > 1900 && +m[3] < 2100; }, numero: t => /^-?\d+([.,]\d+)?$/.test(t) };
 function apagaNome(t) { t = String(t || '').trim().split('\n')[0]; return t ? 'Apagar ' + (t.length > 26 ? t.slice(0, 25).trim() + '…' : t) : 'Apagar item'; }   // #471: o botão diz o que apaga pelo nome do item
@@ -5930,7 +5980,7 @@ function abreMusica(m) {
       det.open = gravAbertas.has('anx-' + x.id); det.ontoggle = () => { if (det.open) gravAbertas.add('anx-' + x.id); else gravAbertas.delete('anx-' + x.id); }; det.append(elD('summary', '', av.length ? 'Anexos (' + av.length + ') · Toca pra ver' : 'Anexos · Toca pra anexar'));
       inp.onchange = async () => { const f = inp.files && inp.files[0]; inp.value = ''; if (!f) return; if (f.size > 20971520) { showNote('Arquivo grande demais (' + tam(f.size) + '); o limite é 20 MB.', true); return; }
         const ext = ((f.name.match(/\.([a-z0-9]{2,4})$/i) || [])[1] || (/pdf/.test(f.type) ? 'pdf' : /audio/.test(f.type) ? 'm4a' : 'jpg')).toLowerCase(), arq = nomeArq('musica/anexos', new Date(), 0, ext); add.disabled = true; add.textContent = 'Subindo… ' + tam(f.size);
-        try { const b64 = await new Promise((ok, erro) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1] || ''); fr.onerror = erro; fr.readAsDataURL(f); }); await apiOk(apiDe(arq), { method: 'PUT', body: JSON.stringify({ message: 'Música: anexo pelo app', content: b64 }) }); } catch (e) { add.disabled = false; add.textContent = '+ Anexar foto, PDF ou áudio'; showNote(msgCatch('anexo da música', e, 'subir o anexo'), true); return; }
+        try { const b64 = await new Promise((ok, erro) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1] || ''); fr.onerror = erro; fr.readAsDataURL(f); }); await criaArquivo(apiDe(arq), { message: 'Música: anexo pelo app', content: b64 }, 'anexo da música'); } catch (e) { add.disabled = false; add.textContent = '+ Anexar foto, PDF ou áudio'; showNote(msgCatch('anexo da música', e, 'subir o anexo'), true); return; }
         gravAbertas.add('anx-' + x.id); await grava(l => { const y = l.find(z => z.id === x.id); if (y) { (y.anexos = y.anexos || []).push({ arquivo: arq, nome: f.name, quando: edAgora() }); y.atualizado = edAgora(); } }, 'Música: anexo na música pelo app'); };
       av.forEach(z => { const li = elD('div', 'tm-grav'), ab = elD('button', 'tm-grav-pl tm-anx-ic', /\.pdf$/i.test(z.arquivo) ? 'PDF' : /\.(m4a|mp3|wav|webm|ogg|aac)$/i.test(z.arquivo) ? '' : 'Foto'), tx = elD('div'); ab.type = 'button'; if (!ab.textContent) mi(ab, 'play'); ab.setAttribute('aria-label', 'Abrir ' + z.nome); tx.append(elD('b', '', z.nome), elD('small', '', z.quando || ''));
         ab.onclick = async () => { const au = /\.(m4a|mp3|wav|webm|ogg|aac)$/i.test(z.arquivo), era = tocando && tocando.dono === ab; if (au && tocando) { tocando.pause(); if (tocando.dono) mi(tocando.dono, 'play'); tocando = null; } if (era) return; const jan = au ? null : window.open('', '_blank'); try { const u = await fotoUrl(z.arquivo, true); if (au) { tocando = new Audio(u); tocando.dono = ab; tocando.onended = () => { tocando = null; mi(ab, 'play'); }; await tocando.play(); mi(ab, 'para'); } else if (jan) jan.location.href = u; else location.assign(u); } catch (e) { if (jan) jan.close(); tocando = null; if (au) mi(ab, 'play'); showNote(msgCatch('abrir anexo', e, 'abrir o arquivo'), true); } };
@@ -6043,7 +6093,7 @@ function abreMusica(m) {
       const F = leL(FILA_K), NS = leL(NSUB_K);
       if (NS.length) bloco('Não subiu (' + NS.length + ')', 'Mudou no git depois que você editou sem internet. Ficou o do git; escolha se quer o seu.', ...NS.map(e => pend(e, bt('Usar o meu', async () => { if (await grava(its => poeItem(its, e), 'Música: usou a edição feita sem internet pelo app')) { poeL(NSUB_K, leL(NSUB_K).filter(f => f.id !== e.id)); reabre(); } }), bt('Descartar', () => confirma('Descartar a sua edição?', nomeE(e) + ' fica como está no git.', 'Descartar', () => { poeL(NSUB_K, leL(NSUB_K).filter(f => f.id !== e.id)); reabre(); })))));
       if (F.length) bloco('Esperando internet (' + F.length + ')', 'Editado sem internet. Sobe sozinho quando ela voltar.', ...F.map(e => pend(e, bt('Descartar', () => confirma('Descartar esta edição?', nomeE(e) + ' volta como está no git.', 'Descartar', () => { poeL(FILA_K, leL(FILA_K).filter(f => f.id !== e.id)); poeItem(d.itens, { id: e.id, item: e.base }); pinta(); reabre(); })))));
-      bloco('Baixar cópia', 'Tudo do estúdio num arquivo .json, pra guardar onde quiser.', ops(bt('Baixar cópia', async () => { try { baixaArquivo(new Blob([await lerArquivo(m.arq)], { type: 'application/json' }), 'estudio-' + hojeN() + '.json'); showNote('Cópia baixada.'); } catch (e) { showNote('Não baixou. Confere a internet.', true); } })));
+      bloco('Baixar cópia', 'Tudo do estúdio num arquivo .json, pra guardar onde quiser.', ops(bt('Baixar cópia', async () => { try { baixaArquivo(new Blob([await lerArquivo(m.arq)], { type: 'application/json' }), 'estudio-' + hojeN() + '.json'); showNote('Cópia baixada.'); } catch (e) { showNote(msgCatch('estúdio: baixar cópia', e, 'baixar a cópia'), true); } })));
       const troca = nv => { Object.keys(d).forEach(k => delete d[k]); Object.assign(d, nv); pinta(); };
       const T = { musica: ['música', 'músicas'], ideia: ['ideia', 'ideias'], setup: ['aparelho', 'aparelhos'], serie: ['série', 'séries'], pratica: ['prática', 'práticas'], manut: ['cuidado', 'cuidados'] };
       const muda = (de, pra) => { const vivo = x => x && !x.apagado, some = {}, volta = {}; let mu = 0; new Set(de.concat(pra).map(x => x.id)).forEach(id => { const a = de.find(x => x.id === id), b = pra.find(x => x.id === id), sc = (a || b).secao; if (vivo(a) && !vivo(b)) some[sc] = (some[sc] || 0) + 1; else if (!vivo(a) && vivo(b)) volta[sc] = (volta[sc] || 0) + 1; else if (vivo(a) && !igual(a, b)) mu++; });
@@ -6051,14 +6101,14 @@ function abreMusica(m) {
         return L ? L[0].toUpperCase() + L.slice(1) : 'Nenhum item muda'; };
       const volta = async (novo, rot) => { if (navigator.onLine === false) { showNote('Sem internet. Voltar no tempo precisa dela.', true); return; } let atual; try { atual = JSON.parse(await lerArquivo(m.arq)); } catch (e) { showNote(msgCatch('versão atual', e, 'abrir a versão atual'), true); return; }
         confirma('Voltar pra ' + rot + '?', muda(atual.itens || [], novo.itens || []) + '. A atual fica guardada no histórico e tem Desfazer.', 'Voltar', async () => { const nv = await gravaJson(m.arq, dd => { Object.keys(dd).forEach(k => delete dd[k]); Object.assign(dd, JSON.parse(JSON.stringify(novo))); }, 'Música: voltou pra versão de ' + rot + ' pelo app', null); if (!nv) { showNote(msgGrava('voltar a versão'), true); return; } troca(nv); fecha();
-          edFaixaDesfazer('Voltou pra ' + rot, async () => { const v = await gravaJson(m.arq, dd => { Object.keys(dd).forEach(k => delete dd[k]); Object.assign(dd, JSON.parse(JSON.stringify(atual))); }, 'Música: desfez a volta pra ' + rot + ' pelo app', null); if (v) { troca(v); showNote('Voltou como estava.'); } else showNote('Não desfez. Confere a internet.', true); }, 20000); }); };
+          edFaixaDesfazer('Voltou pra ' + rot, async () => { const v = await gravaJson(m.arq, dd => { Object.keys(dd).forEach(k => delete dd[k]); Object.assign(dd, JSON.parse(JSON.stringify(atual))); }, 'Música: desfez a volta pra ' + rot + ' pelo app', null); if (v) { troca(v); showNote('Voltou como estava.'); } else showNote(msgGrava('desfazer a volta'), true); }, 20000); }); };
       const vers = elD('div', 'tm-dd-vers'), arqIn = elD('input'); arqIn.type = 'file'; arqIn.accept = '.json,application/json'; arqIn.hidden = true;
       arqIn.onchange = async () => { const f = arqIn.files[0]; arqIn.value = ''; if (!f) return; let x; try { x = JSON.parse(await f.text()); } catch (e) { x = null; } if (!x || !Array.isArray(x.itens)) { showNote('Esse arquivo não é uma cópia do estúdio.', true); return; } volta(x, 'a cópia ' + f.name); };
       const verVers = async () => { vers.replaceChildren(elD('small', 'tm-dd-carga', 'Procurando versões...')); try { const r = await api('https://api.github.com/repos/' + REPO + '/commits?path=' + encodeURIComponent(m.arq) + '&per_page=11'); if (!r.ok) throw erroDe(r.status); const L = (await r.json()).slice(1); vers.replaceChildren();
           if (!L.length) vers.append(elD('small', 'tm-dd-carga', 'Nenhuma versão antiga ainda.'));
           L.forEach(c => { const q = new Date(c.commit.author.date), rot = pad(q.getDate()) + '/' + pad(q.getMonth() + 1) + ' ' + pad(q.getHours()) + ':' + pad(q.getMinutes()), b = elD('button', 'tm-sug'), tx = elD('div'); b.type = 'button'; tx.append(elD('b', '', rot), elD('small', '', (c.commit.message || '').split('\n')[0].replace(/^Música: /, '').replace(/ pelo app$/, ''))); b.append(tx); b.insertAdjacentHTML('beforeend', SETA);
-            b.onclick = async () => { try { const j = await (await apiOk(apiDe(m.arq) + '?ref=' + c.sha)).json(); volta(JSON.parse(b64decode(j.content)), rot); } catch (e) { showNote('Não abriu essa versão. Confere a internet.', true); } }; vers.append(b); });
-        } catch (e) { vers.replaceChildren(elD('small', 'tm-dd-carga', 'Não achou as versões. Confere a internet.')); } };
+            b.onclick = async () => { try { const j = await (await apiOk(apiDe(m.arq) + '?ref=' + c.sha)).json(); volta(JSON.parse(b64decode(j.content)), rot); } catch (e) { showNote(msgCatch('estúdio: abrir versão', e, 'abrir essa versão'), true); } }; vers.append(b); });
+        } catch (e) { vers.replaceChildren(elD('small', 'tm-dd-carga', msgCatch('estúdio: versões', e, 'achar as versões'))); } };
       bloco('Voltar no tempo', 'Escolhe uma versão antiga; antes de voltar mostra o que muda.', ops(bt('Ver versões', verVers), bt('De um arquivo', () => arqIn.click())), vers, arqIn);
       const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"', csv = (nome, cab, L) => { baixaArquivo(new Blob(['\ufeff' + [cab.join(';')].concat(L.map(l => l.map(q).join(';'))).join('\r\n')], { type: 'text/csv;charset=utf-8' }), nome); showNote('Planilha baixada.'); };   // ; igual à de Finanças: abre certo no Excel em português
       const nomeId = id => (d.itens.find(y => y.id === id) || {}).nome || '';
@@ -6437,7 +6487,7 @@ function abreContraste(m) {
     painel.classList.add('tema-contraste'); painel.style.setProperty('--c', '#EC008C'); c.classList.add('ct-tela');
     cabecalho({ icone: 'sparkle', sub: 'O balcão da Contraste' });
     { const ic = pTopo.querySelector('.p-ic'); if (ic) { ic.classList.add('ctb-logo'); fotoUrl('marca/contraste/logos/logo-contraste-circular-colorida.png').then(u => { ic.innerHTML = ''; const im = elD('img'); im.src = u; im.alt = 'Contraste Artes Gráficas'; ic.append(im); }).catch(() => {}); } }   // o logo da Contraste no lugar do ícone (May 13/11 11:47)
-    let E; try { E = await edAbre({ arq: m.arq, lista: 'pedidos' }); } catch (e) { c.append(elD('p', 'p-nota', 'Não abriu. Confere a internet.')); return; }
+    let E; try { E = await edAbre({ arq: m.arq, lista: 'pedidos' }); } catch (e) { c.append(elD('p', 'p-nota', msgCatch('pedidos: abrir', e, 'abrir a tela'))); return; }
     const d = E.base, ETAPAS = d.etapas || ['briefing', 'fazendo', 'aprovação', 'entregue'];   // Artes = balcão da Contraste (#209, May 11/11 e 12/11 22:09-22:11: útil, topo preto e fundo branco com detalhe preto): pedido anda nas etapas, pago = feito com valor
     const gotas = elD('div', 'ctb-gotas');   // escorrido de tinta como no logo da Contraste (May 13/11 11:46): cada cor é uma camada com a borda ondulada que escorre em gotas de grossura e comprimento diferentes, ponta redonda e respingos, sem contorno
     gotas.innerHTML = '<svg viewBox="0 0 390 70" preserveAspectRatio="none" aria-hidden="true">'
@@ -6725,7 +6775,7 @@ function abreObra(m) {
             if (dir !== 0 && !matchMedia('(prefers-reduced-motion: reduce)').matches && f.animate) f.animate([{ transform: 'translateY(-26px) rotate(' + (gr * 4) + 'deg)', opacity: 0 }, { transform: 'translateY(3px) rotate(' + gr + 'deg)', opacity: 1, offset: .7 }, { transform: 'rotate(' + gr + 'deg)', opacity: 1 }], { duration: 380, delay: k * 60, easing: 'cubic-bezier(.3,.7,.3,1)', fill: 'backwards' });
           });
         };
-        if (cacheFonte[a.fonte]) monta(cacheFonte[a.fonte]); else { g.append(elD('p', 'p-nota', 'Carregando o diário…')); lerArquivo(a.fonte).then(t => { cacheFonte[a.fonte] = JSON.parse(t); if (aba === a.id) monta(cacheFonte[a.fonte]); }).catch(() => { g.replaceChildren(elD('p', 'p-nota', 'Não foi possível abrir o diário. Confere a internet.')); }); }
+        if (cacheFonte[a.fonte]) monta(cacheFonte[a.fonte]); else { g.append(elD('p', 'p-nota', 'Carregando o diário…')); lerArquivo(a.fonte).then(t => { cacheFonte[a.fonte] = JSON.parse(t); if (aba === a.id) monta(cacheFonte[a.fonte]); }).catch(e => { g.replaceChildren(elD('p', 'p-nota', msgCatch('diário: abrir', e, 'abrir o diário'))); }); }
         if (dir) entraDoLado(parede, dir);
         return;
       }
@@ -6958,7 +7008,7 @@ function abrePlanta(m) {   // planta com cara de AutoCAD (May 15:50); metade de 
     let d; try { d = objetoDe(JSON.parse(await lerArquivo(m.arq))); } catch (e) { nota.textContent = msgErro(e, 'abrir a planta'); return; }
     nota.remove(); faltaLista(d, m.arq, ['comodos'], c); d.comodos = soObjetos(d.comodos);   // v822
     // Edição pelo app (May, 09/11/2026): coisa de cômodo editada/apagada/nova mora em casa/edicoes/planta.json (chave = cômodo|nome original), somada por cima da planta
-    let OP = null; try { OP = await ovAbre('casa/edicoes/planta.json'); } catch (e) {}
+    let OP = null, opErro = null; try { OP = await ovAbre('casa/edicoes/planta.json'); } catch (e) { opErro = e; registraErro('planta: abrir edições', e, e && e.status); }
     if (OP) { const por = {}; OP.itens.forEach(x => { por[x.id] = x; });
       OP.itens.filter(x => x.tipo === 'comodo' && x.novo && !x.apagado && !d.comodos.some(z => z.nome === x.nome)).forEach(x => { d.comodos.push({ nome: x.nome, x: +x.x, y: +x.y, w: +x.w, h: +x.h, itens: [], obs: x.obs || '', _novo: true }); d.altura = Math.max(d.altura, +x.y + +x.h + 0.15); });   // v811: cômodo novo pelo app
       d.comodos.forEach(k => { const ch = it => k.nome + '|' + (typeof it === 'string' ? it : it.nome);
@@ -6974,11 +7024,11 @@ function abrePlanta(m) {   // planta com cara de AutoCAD (May 15:50); metade de 
       throw { avisa: motivo };
     };
     const CAMPOS_NV = (nivel, ini) => [{ nome: 'comodo', rotulo: 'Cômodo', tipo: 'escolha', opcoes: [['', 'Escolhe o cômodo']].concat(d.comodos.map(z => z.nome)), padrao: ini || '', precisa: true }, { nome: 'nome', rotulo: nivel === 3 ? 'Nome do item' : 'Nome do móvel', tipo: 'texto', precisa: true }, { nome: 'medida', rotulo: 'Medida', tipo: 'texto' }, { nome: 'onde', rotulo: 'Onde fica', tipo: 'texto' }];
-    const novaCoisa = (nivel, k0) => { if (!OP) { showNote('Sem conexão com o GitHub agora: não dá para guardar. Confere a internet.', true); return; } edFormulario({ titulo: nivel === 3 ? 'Item novo' : 'Móvel novo', campos: CAMPOS_NV(nivel, (k0 || {}).nome), aoSalvar: async v => {
+    const novaCoisa = (nivel, k0) => { if (!OP) { showNote(msgErro(opErro || {}, 'guardar agora') + ' Abre a tela de novo.', true); return; } edFormulario({ titulo: nivel === 3 ? 'Item novo' : 'Móvel novo', campos: CAMPOS_NV(nivel, (k0 || {}).nome), aoSalvar: async v => {
       const k = d.comodos.find(z => z.nome === v.comodo), nome = String(v.nome || '').trim(); if (!k) throw { avisa: 'Esse cômodo não existe mais na planta. Escolhe outro.' };
       if (!nome) throw { avisa: 'Falta preencher o nome.' }; if ((k.itens || []).some(it => String(typeof it === 'string' ? it : it.nome).toLowerCase() === nome.toLowerCase())) throw { avisa: 'Já tem "' + nome + '" em ' + k.nome + '. Muda o nome ou edita o que já existe.' };
       await casaGrava({ tipo: 'lanca', item: { id: k.nome + '|' + nome + '|' + Date.now().toString(36), novo: true, comodo: k.nome, nome, medida: String(v.medida || '').trim(), onde: String(v.onde || '').trim(), nivel, criado: edAgora() } }, (nivel === 3 ? 'Item' : 'Móvel') + ' novo na planta pelo app'); recarrega(k); } }); };
-    const novoComodo = () => { if (!OP) { showNote('Sem conexão com o GitHub agora: não dá para guardar. Confere a internet.', true); return; }
+    const novoComodo = () => { if (!OP) { showNote(msgErro(opErro || {}, 'guardar agora') + ' Abre a tela de novo.', true); return; }
       const fim = Math.max(...d.comodos.map(z => z.y + z.h)), num2 = v => parseFloat(String(v).replace(',', '.')), fmt = v => String(Math.round(v * 100) / 100).replace('.', ',');
       edFormulario({ titulo: 'Cômodo novo', campos: [{ nome: 'nome', rotulo: 'Nome do cômodo', tipo: 'texto', precisa: true }, { nome: 'w', rotulo: 'Largura (m)', tipo: 'numero', precisa: true, valida: 'numero', erro: 'A largura é um número em metros, por exemplo 2,5.', meia: true }, { nome: 'h', rotulo: 'Comprimento (m)', tipo: 'numero', precisa: true, valida: 'numero', erro: 'O comprimento é um número em metros, por exemplo 3.', meia: true }, { nome: 'x', rotulo: 'Posição X (m)', tipo: 'numero', padrao: '0,15', valida: 'numero', erro: 'A posição X é um número em metros.', meia: true }, { nome: 'y', rotulo: 'Posição Y (m)', tipo: 'numero', padrao: fmt(fim + 0.3), valida: 'numero', erro: 'A posição Y é um número em metros.', meia: true }], aoSalvar: async v => {
         const nome = String(v.nome || '').trim(), w = num2(v.w), h = num2(v.h), x = v.x === '' ? 0.15 : num2(v.x), y = v.y === '' ? fim + 0.3 : num2(v.y);
@@ -7644,7 +7694,7 @@ function abreFinancas(m) {
       cp.append(bar, lista); pintaH(); pop('Histórico de movimentações', cp);
     };
     const baixa = (nome, txt, tipo) => { const u = URL.createObjectURL(new Blob([txt], { type: tipo })), a = elD('a'); a.href = u; a.download = nome; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); };
-    const backup = async () => { const d = new Date(); try { baixa('financas-' + pad(d.getDate()) + '-' + pad(d.getMonth() + 1) + '-' + d.getFullYear() + '.json', await lerArquivo(FIN_ARQ), 'application/json'); showNote('Cópia baixada.'); } catch (e) { showNote('Não baixou. Confere a internet e tenta de novo.', true); } };
+    const backup = async () => { const d = new Date(); try { baixa('financas-' + pad(d.getDate()) + '-' + pad(d.getMonth() + 1) + '-' + d.getFullYear() + '.json', await lerArquivo(FIN_ARQ), 'application/json'); showNote('Cópia baixada.'); } catch (e) { showNote(msgCatch('finanças: baixar cópia', e, 'baixar a cópia'), true); } };
     const csvDe = meses => { const num = v => String(Math.round(finNum(v) * 100) / 100).replace('.', ','), q = s => '"' + String(s == null ? '' : s).replace(/"/g, '""') + '"', L = ['Mês;Conta;Tipo;Vencimento;Valor;Pago em;Valor pago;Forma'];
       meses.forEach(M => finLista(S, M, hoje).its.forEach(it => L.push([q(mesNome(finChave(M))), q(it.nome), it.lado === 'receber' ? 'Entrada' : 'Saída', dataBr(it.quando), num(it.valor), it.pago ? (it.pago.data || '') : '', it.pago && it.pago.valor !== '' ? num(it.pago.valor) : '', q(it.pago ? it.pago.forma : '')].join(';'))));
       return '\ufeff' + L.join('\r\n'); };   // ; e vírgula decimal: abre certo no Excel e no Numbers em português
@@ -7930,7 +7980,7 @@ function trLancaSerie(l, nome, serDia, completo) {
     if (completo) delete h.parcial;
   };
   if (trD) { trD.historico = trD.historico || []; aplica(trD.historico); }
-  trFila = trFila.then(() => gravaJson('menu/treino.json', d => { d.historico = d.historico || []; aplica(d.historico); }, 'Série lançada pelo app: ' + nome, null)).then(ok => { if (!ok) showNote('Esta série não foi guardada no GitHub. Confere a internet: a próxima série grava junto.', true); }, () => {});
+  trFila = trFila.then(() => gravaJson('menu/treino.json', d => { d.historico = d.historico || []; aplica(d.historico); }, 'Série lançada pelo app: ' + nome, null)).then(ok => { if (!ok) showNote('Esta série não foi guardada. ' + msgGrava('guardar a série') + ' A próxima série grava junto.', true); }, () => {});
 }
 // valor que já vem preenchido: a série anterior de hoje; senão a mesma série da última vez (ou a última); senão a repetição da ficha
 function trSugere(hist, ch, hojeSer, cur, serieTxt) {
@@ -8439,7 +8489,7 @@ function mapaBrasil(box, o = {}) {
     base.querySelectorAll('defs path').forEach(p => { const uf = p.id.slice(3), aneis = p.getAttribute('d').split('M').filter(Boolean).map(sub => sub.replace('Z', '').trim().split(/\s+/).map(Number)), xs = aneis.flatMap(r => r.filter((_, i) => i % 2 === 0)), ys = aneis.flatMap(r => r.filter((_, i) => i % 2)); terra.push({ uf, aneis, bx0: Math.min(...xs), bx1: Math.max(...xs), by0: Math.min(...ys), by1: Math.max(...ys) }); });
     base.querySelectorAll('#estados use').forEach(u => siglas.push({ uf: u.dataset.uf, nome: u.querySelector('title')?.textContent || u.dataset.uf, x: +u.dataset.lx, y: +u.dataset.ly, destaque: u.classList.contains('destaque') }));
     if (W && !isFinite(v.s)) Object.assign(v, inicial()); prende(); pinta();
-  }).catch(() => { box.append(elD('p', 'mp-erro', 'O mapa não abriu. Confere a internet.')); });
+  }).catch(e => { box.append(elD('p', 'mp-erro', msgCatch('mapa: abrir', e, 'abrir o mapa'))); });
   return { pinta, perto: () => vai(pertoDeCasa()), brasil: () => vai(brasil()), ponto: () => marca };
 }
 function mapaEscolhe(nome, inicio) {   // marcar o lugar no mapa (cidade que o app não conhece, ou lugar fora da cidade): toca onde fica, Guardar devolve { x, y }
@@ -8458,7 +8508,7 @@ function abrePlanos(m) {   // Planos desenhado (#211, May 11/11 e 12/11 22:07-22
     cabecalho({ icone: 'pin', sub: 'Viagens e passeios' });
     const cena = elD('div', 'pl2-cena'), ci = elD('img'); ci.alt = ''; cena.append(ci);
     const nav = elD('nav', 'pl2-abas'), corpo = elD('div', 'pl2-corpo'); c.append(cena, nav, corpo);
-    let E, V; try { [E, V] = await Promise.all([edAbre({ arq: m.arq }), lerArquivo(m.viagens || 'menu/viagens.json').then(t => JSON.parse(t)).catch(() => ({ viagens: [] }))]); } catch (e) { corpo.append(elD('p', 'p-nota', 'Não abriu. Confere a internet.')); return; }
+    let E, V; try { [E, V] = await Promise.all([edAbre({ arq: m.arq }), lerArquivo(m.viagens || 'menu/viagens.json').then(t => JSON.parse(t)).catch(() => ({ viagens: [] }))]); } catch (e) { corpo.append(elD('p', 'p-nota', msgCatch('viagens: abrir', e, 'abrir a tela'))); return; }
     ci.src = (E.base.cena || 'arte/planos/planos.svg') + '?v=' + encodeURIComponent(VERSAO);   // a cena do topo é a do plano em destaque (planos.json: cena)
     const VARQ = m.viagens || 'menu/viagens.json'; V.feitos = V.feitos || {}; const novos = {};
     (V.viagens || []).forEach(v => { v._arq = VARQ; if (!V.feito_no_json) return; v._json = true; v._feitos = V.feitos; v.listas.forEach(l => { const ant = store.get('viagem:' + v.id + ':' + l.id); if (!ant) return; try { JSON.parse(ant).forEach(id => { const k = v.id + ':' + l.id + ':' + id; if (!V.feitos[k]) { V.feitos[k] = edAgora(); novos[k] = V.feitos[k]; } }); } catch (e) {} }); });
@@ -9024,7 +9074,7 @@ function abreVideo(v) {
 function carregaVersao(el) {
   const x = el._v, st = el._st, nota = [x.duracao, x.nota].filter(Boolean).join(' · ');
   if (el.tagName === 'VIDEO' && x.capa) fotoUrl(x.capa).then(u => { el.poster = u; }).catch(() => {});
-  fotoUrl(x.arq, true).then(u => { el.src = u; st.textContent = nota; if (!nota) st.remove(); }).catch(e => { st.textContent = e && e.status === 404 ? 'Esse vídeo ainda não subiu.' : 'Não foi possível abrir o vídeo. Confere a internet.'; });
+  fotoUrl(x.arq, true).then(u => { el.src = u; st.textContent = nota; if (!nota) st.remove(); }).catch(e => { st.textContent = e && e.status === 404 ? 'Esse vídeo ainda não subiu.' : msgCatch('vídeo: abrir', e, 'abrir o vídeo'); });
 }
 function abreAlbum(g, m) {
   tela(g.nome, async c => {
@@ -9807,7 +9857,7 @@ function abrePassagem(its, i0) {
     if (it.localizador) inf.append(par('Loc.', it.localizador)); if (it.bilhete) inf.append(par('Bilhete', it.bilhete)); if (it.passageira) inf.append(par('', it.passageira)); pe.append(inf);
     if (it.pdf) {
       const pb = elD('button', 'pass-pdf'); pb.type = 'button'; pb.setAttribute('aria-label', 'Abrir para imprimir'); pb.title = 'Abrir para imprimir'; pb.append(iconePdf());
-      pb.onclick = async () => { if (pb.classList.contains('ocupado')) return; pb.classList.add('ocupado'); try { const f = await pdfArquivo(it.pdf); if (await entregaPdfs([f]) === 'cancelou') showNote('Toque de novo para compartilhar.'); } catch (e) { showNote('Não baixou. Confere a internet.', true); } pb.classList.remove('ocupado'); };
+      pb.onclick = async () => { if (pb.classList.contains('ocupado')) return; pb.classList.add('ocupado'); try { const f = await pdfArquivo(it.pdf); if (await entregaPdfs([f]) === 'cancelou') showNote('Toque de novo para compartilhar.'); } catch (e) { showNote(msgCatch('PDF: baixar', e, 'baixar o PDF'), true); } pb.classList.remove('ocupado'); };
       pe.append(pb);
     }
     corpo.append(pe);
@@ -9956,13 +10006,13 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
             const dir = x['.tag'] === 'folder', b = elD('button', 'dbx-it'), tx = elD('div'), tipo = dir ? 'pasta' : /\.(mp4|mov|m4v|avi|mkv|webm)$/i.test(x.name) ? 'video' : /\.(jpe?g|png|heic|gif|webp)$/i.test(x.name) ? 'foto' : 'arq'; b.type = 'button';
             b.innerHTML = svg(tipo); tx.append(elD('b', 'sem-maiusc', x.name), elD('small', '', dir ? 'Pasta · toca pra abrir' : dbxTam(x.size) + ' · ' + new Date(x.server_modified).toLocaleDateString('pt-BR'))); b.append(tx);
             if (dir) { b.insertAdjacentHTML('beforeend', '<svg class="sta" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>'); b.onclick = () => { pasta = x.path_display; store.set('dbx-pasta', pasta); pintaEnvio(); carrega(); }; }
-            else b.onclick = async () => { const w = window.open('', '_blank'); try { const r2 = await dbxApi('files/get_temporary_link', { path: x.path_lower }); if (w) w.location = r2.link; else location.href = r2.link; } catch (e) { if (w) w.close(); showNote('Não abriu. Confere a internet.', true); } };   // a janela abre já no toque, senão o iPhone bloqueia
+            else b.onclick = async () => { const w = window.open('', '_blank'); try { const r2 = await dbxApi('files/get_temporary_link', { path: x.path_lower }); if (w) w.location = r2.link; else location.href = r2.link; } catch (e) { if (w) w.close(); showNote(dbxMsg('abrir arquivo', e, 'abrir o arquivo'), true); } };   // a janela abre já no toque, senão o iPhone bloqueia
             lista.append(b);
           });
         } catch (e) {
           if (e.message === 'sem login') { pinta(); return; }
           if (/not_found/.test(e.message) && pasta) { pasta = pasta === DBX_RAIZ ? '' : DBX_RAIZ; store.set('dbx-pasta', pasta || '/'); pintaEnvio(); return carrega(); }
-          lista.replaceChildren(elD('p', 'dbx-vazio', 'Não abriu. Confere a internet.'), bt('dbx-bt', 'Tentar de novo', carrega));
+          lista.replaceChildren(elD('p', 'dbx-vazio', dbxMsg('listar pasta', e, 'abrir a pasta')), bt('dbx-bt', 'Tentar de novo', carrega));
         }
       };
       dbxUi = { envio: pintaEnvio, pinta, feito: async e => { try { esp = await dbxApi('users/get_space_usage'); } catch (x) {} pintaEspaco(); pintaEnvio(); if (e.pasta === pasta) carrega(); } };   // o envio segue em segundo plano e sempre pinta na tela que está aberta (o app redesenha a tela no meio)
@@ -10023,7 +10073,7 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
         sim.disabled = true; sim.textContent = 'Criando...';
         const d = new Date(), hoje = pad(d.getDate()) + '/' + pad(d.getMonth() + 1) + '/' + d.getFullYear();
         const nv = await gravaJson(RM_ARQ, dd => { dd.projetos = dd.projetos || []; if (!dd.projetos.some(x => x.id === id)) dd.projetos.push({ id, titulo: nome, data: hoje, criado: edAgora(), ...(RL_TIPO[rlAbaAt()] !== 'reel' ? { tipo: RL_TIPO[rlAbaAt()] } : {}) }); }, 'Reels: projeto novo ' + id + ' pelo app', { decisoes: {} });
-        if (!nv) { sim.disabled = false; sim.textContent = 'Criar'; showNote('Não guardou. Confere a internet.', true); return; }
+        if (!nv) { sim.disabled = false; sim.textContent = 'Criar'; showNote(msgGrava('criar o projeto'), true); return; }
         RM = nv; ov.remove(); rlMonta();
         gravaLinha(GERAL.arq, '- [' + stamp(new Date()) + '] @Hermes Projeto novo no Estúdio de criação: "' + nome + '" (id ' + id + '), ainda sem vídeo. Quando tiver o vídeo, cria no reels.json com esse MESMO id que o app junta os dois.');
         const pn = rlProjetos().find(x => x.id === id); if (pn) rlAbre(pn);
@@ -10098,7 +10148,7 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
     const rlPinta = async () => {
       grade.replaceChildren(skCarga());
       try { const [a, b] = await Promise.all([lerArquivo(RL_ARQ), lerArquivo(RM_ARQ).catch(e => { if (e.status === 404) return '{}'; throw e; })]); RL = JSON.parse(a); RM = JSON.parse(b || '{}'); }
-      catch (e) { grade.replaceChildren(elD('p', 'dbx-vazio', 'Não abriu. Confere a internet.'), bt('dbx-bt', 'Tentar de novo', rlPinta)); return; }
+      catch (e) { grade.replaceChildren(elD('p', 'dbx-vazio', msgCatch('reels: abrir', e, 'abrir a tela')), bt('dbx-bt', 'Tentar de novo', rlPinta)); return; }
       if (!RM.vistos) { const base = { itens: {}, proj: {} }, h = edAgora(); rlProjetos().forEach(p => { const ks = rlChaves(p); ks.forEach(k => { base.itens[k] = h; }); base.proj[p.id] = ks; }); const nv = await gravaJson(RM_ARQ, dd => { if (!dd.vistos) dd.vistos = base; }, 'Reels: vistos começam (tudo que já existia conta como visto)', { decisoes: {} }); if (nv) RM = nv; }   // #557: 1ª vez não acende tudo
       if (Object.keys(rlPend.itens).length || Object.keys(rlPend.proj).length) rlPendT = rlPendT || setTimeout(rlGravaVistos, 3000);   // ficou guardado sem rede: manda agora
       rlAbas();   // #557: redesenha as abas também (o número de NOVO só existe depois de ler os JSON); rlAbas chama o rlMonta
@@ -10106,7 +10156,7 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
     const rlGrava = async (p, t, novo, repinta, desfazendo) => {
       const k = rlChave(p, t), ant = rlDec(p, t), ver = (t || p.video).versao || 1, nome = (t ? (t.id === 'legenda' ? 'legenda' : 'trilha "' + t.nome + '"') : 'vídeo') + ' de ' + p.titulo + ' (versão ' + ver + ')', dono = t ? (t.dono || 'Orfeu') : (p.video.dono || 'Hermes');
       const nv = await gravaJson(RM_ARQ, dd => { dd.decisoes = dd.decisoes || {}; if (novo) dd.decisoes[k] = novo; else delete dd.decisoes[k]; }, 'Reels: ' + (desfazendo ? 'desfez ' : novo.status === 'aprovado' ? 'aprovou ' : 'pediu ajuste em ') + k + ' pelo app', { decisoes: {} });
-      if (!nv) { showNote('Não guardou. Confere a internet.', true); return; }
+      if (!nv) { showNote(msgGrava('guardar a decisão'), true); return; }
       RM = nv; repinta(); rlMonta();
       const lin = desfazendo ? ' Desfeito no Estúdio de criação: ' + nome + ' (vale o de antes, ignora a linha anterior).' : novo.status === 'aprovado' ? ' Aprovado no Estúdio de criação: ' + nome + '.' : ' Ajuste pedido no Estúdio de criação, ' + nome + ': ' + novo.nota;
       gravaLinha(GERAL.arq, '- [' + stamp(new Date()) + '] @' + dono + lin);
@@ -10123,7 +10173,7 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
       const sim = bt('pp-op rec', 'Salvar', async () => {
         const n = ta.value.trim(); if (!n) { ta.focus(); return; } ov.remove(); if (n === rlLegTx(p)) return;
         const nv = await gravaJson(RM_ARQ, dd => { dd.legendas = dd.legendas || {}; dd.legendas[p.id] = { texto: n, quando: edAgora(), versao: p.legenda.versao || 1 }; }, 'Reels: editou a legenda de ' + p.id + ' pelo app', { decisoes: {} });
-        if (!nv) { showNote('Não guardou. Confere a internet.', true); return; }
+        if (!nv) { showNote(msgGrava('guardar a legenda'), true); return; }
         RM = nv; repinta(); gravaLinha(GERAL.arq, '- [' + stamp(new Date()) + '] @' + (p.legenda.dono || 'Orfeu') + ' Legenda editada no Estúdio de criação (' + p.titulo + '): ' + n.replace(/\s+/g, ' '));
       });
       ops.style.marginTop = '16px'; ops.append(bt('pp-op', 'Agora não', () => ov.remove()), sim); card.append(elD('div', 'pp-perg', 'Editar a legenda'), ta, ops); ov.append(card); ov.onclick = e => { if (e.target === ov) ov.remove(); }; document.body.append(ov); ta.focus();
@@ -10135,7 +10185,7 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
         tocaEm = async (s, quem) => {
           const era = rlTocando && rlTocando.dono === pl && rlTocando.quem === quem; rlPara(); if (era) return;
           const au = new Audio(); au.dono = pl; au.quem = quem; rlTocando = au; pl.classList.add('on'); pl.innerHTML = svg('pausa'); au.onended = () => { if (rlTocando === au) rlPara(); };
-          try { au.src = await fotoUrl(t.audio, true); if (rlTocando !== au) return; if (s) { au.muted = true; await au.play(); au.currentTime = Math.max(0, s - 0.5); au.muted = false; } else await au.play(); if (mostra) { const passo = () => { if (rlTocando !== au) { mostra(-1); return; } mostra(au.currentTime, au.duration); requestAnimationFrame(passo); }; passo(); } } catch (e) { if (rlTocando === au) rlPara(); showNote('Não tocou. Confere a internet.', true); }
+          try { au.src = await fotoUrl(t.audio, true); if (rlTocando !== au) return; if (s) { au.muted = true; await au.play(); au.currentTime = Math.max(0, s - 0.5); au.muted = false; } else await au.play(); if (mostra) { const passo = () => { if (rlTocando !== au) { mostra(-1); return; } mostra(au.currentTime, au.duration); requestAnimationFrame(passo); }; passo(); } } catch (e) { if (rlTocando === au) rlPara(); showNote(msgMidia('reels: tocar áudio', e, 'tocar o áudio'), true); }
         };
         const pl = bt('rl-play', '', () => tocaEm(0, 'tudo'));
         pl.innerHTML = svg('play'); pl.setAttribute('aria-label', 'Ouvir ' + t.nome); top.append(pl);
@@ -10222,6 +10272,7 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
           const ext = /webm/.test(tm.blob.type) ? 'webm' : 'm4a', nome = nomeArq('recados-audios', new Date(), i + 1, ext), id = grupo + '-' + (i + 1) + Math.random().toString(36).slice(2, 5);
           const guardou = await guardaAudio(id, tm.blob), r0 = respondendo; respondendo = null;   // não cita a mensagem que ela estava respondendo na Geral
           const x = novoPendente('🎤 ' + nome, [], GERAL.arq, { id, audio: { nome, blob: tm.blob, guardou } }); respondendo = r0;
+          if (!guardou) { const av = avisoGuardaAudio(); x.p.avisoGuarda = av; if (x.el) poeAvisoGuarda(x.el, av); showNote(av, true); }
           if (!await enviar(x.p, x.el)) { showNote('A tomada ' + (i + 1) + ' não foi: ficou na Geral pra reenviar (toca nela).', true); b.disabled = false; b.textContent = 'Tentar de novo'; return; }
           tm.nome = nome; feitas.push(tm);
         }
@@ -10233,7 +10284,7 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
         avisoCurto('Mandado pro Hermes'); fecha(); repinta();
       };
       baixo.append(est, tomadasEl, fone, ops); ov.append(topo, midia, baixo); document.body.append(ov);
-      if (!p.video) pinta('pronto'); else rlUrlVideo(p, (n, tot) => { est.textContent = 'Baixando o vídeo ' + Math.round(n / 1e6) + (tot ? ' de ' + Math.round(tot / 1e6) : '') + ' MB'; }).then(u => { if (!vivo) return; v.src = u; pinta('pronto'); }).catch(() => { est.textContent = 'Não baixou o vídeo. Confere a internet e abre de novo.'; });
+      if (!p.video) pinta('pronto'); else rlUrlVideo(p, (n, tot) => { est.textContent = 'Baixando o vídeo ' + Math.round(n / 1e6) + (tot ? ' de ' + Math.round(tot / 1e6) : '') + ' MB'; }).then(u => { if (!vivo) return; v.src = u; pinta('pronto'); }).catch(e => { est.textContent = msgMidia('reels: baixar vídeo', e, 'baixar o vídeo'); });
     };
     const RL_COR_TOMADA = ['#38BDF8', '#C084FC', '#F9A8D4'];   // #495: azul, lilás, rosa claro; nunca o verde de Aprovado nem o amarelo de Ajuste (Sigma 07:27); AA no fundo escuro
     const rlNarracoes = p => {   // #487: o que ela já gravou, do mais novo pro mais velho
@@ -10324,12 +10375,12 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
           if (p.nota) info.append(elD('p', 'rl-nota', p.nota));
           if (p.tipo !== 'recurso') { const pj = p._pai || p, ja = rlPost(pj), apr = rlItens(pj).length && rlItens(pj).every(([q, t]) => (rlDec(q, t) || {}).status === 'aprovado'), pb = bt('rl-bt rl-nar-bt' + (ja || !apr ? '' : ' rec'), '', async () => {   // Sigma 23:30: rosa cheio só depois de aprovado; antes fica contornado   // #552: Postei marca dia e hora (reels-may.json), tem desfazer; postado volta pra Editando pelo mesmo botão
             const marca = v => gravaJson(RM_ARQ, dd => { dd.postados = dd.postados || {}; dd.postados[pj.id] = v; }, 'Reels: ' + (v ? 'postou ' : 'voltou pra edição ') + pj.id + ' pelo app', { decisoes: {} });
-            pb.disabled = true; const nv = await marca(ja ? false : edAgora()); if (!nv) { pb.disabled = false; showNote('Não guardou. Confere a internet.', true); return; } RM = nv; fecha(); rlMonta();
+            pb.disabled = true; const nv = await marca(ja ? false : edAgora()); if (!nv) { pb.disabled = false; showNote(msgGrava('guardar'), true); return; } RM = nv; fecha(); rlMonta();
             edFaixaDesfazer(ja ? pj.titulo + ' voltou pra Editando' : pj.titulo + ' foi pra Postado', async () => { const n2 = await marca(ja); if (n2) { RM = n2; rlMonta(); } }); });
             pb.innerHTML = icone(ja ? 'back' : 'check'); pb.append(elD('span', '', ja ? 'Voltar pra Editando' : 'Postei')); if (ja) info.append(elD('p', 'rl-nota', ja === 'sem data' ? 'Postado (sem data)' : 'Postado em ' + ja)); info.append(pb); }
           if (p._dela) { const ap = bt('rl-apaga', 'Apagar projeto', async () => { if (!ap.dataset.conf) { ap.dataset.conf = '1'; ap.textContent = 'Toca de novo pra apagar'; ap.classList.add('confirma'); return; }   // nada se apaga: marca apagado c/ data e tem desfazer (Sigma 00:06)
             const marca = desf => gravaJson(RM_ARQ, dd => { const x = (dd.projetos || []).find(y => y.id === p.id); if (x) { if (desf) delete x.apagado; else x.apagado = edAgora(); } }, 'Reels: ' + (desf ? 'desfez apagar ' : 'apagou ') + p.id + ' pelo app', { decisoes: {} });
-            const nv = await marca(false); if (!nv) { showNote('Não apagou. Confere a internet.', true); return; } RM = nv; fecha(); rlMonta();
+            const nv = await marca(false); if (!nv) { showNote(msgGrava('apagar'), true); return; } RM = nv; fecha(); rlMonta();
             edFaixaDesfazer('Projeto apagado', async () => { const n2 = await marca(true); if (n2) { RM = n2; rlMonta(); } }); }); info.append(ap); } }
         if (aba === 'legenda') { const cb = bt('rl-bt rec rl-hd', '', () => rlCopia(rlLegTx(p))), card = rlLinha(p, rlLeg(p), pintaInfo); cb.innerHTML = icone('clipboard'); cb.append(elD('span', '', 'Copiar legenda')); [...card.querySelectorAll('.rl-bt')].filter(b => b.textContent === 'Copiar' || (p._dela && /^(Pedir ajuste|Aprovar|Aprovado)$/.test(b.textContent))).forEach(b => b.remove()); info.append(cb, card); }
         if (aba === 'narracoes') info.append(...rlNarracoes(p).slice(1));
@@ -10365,7 +10416,7 @@ async function abreCarteirinha(arq) {   // May 11/11: abre direto o CARTÃO DA F
   ov.addEventListener('touchstart', e => { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; }, { passive: true });
   ov.addEventListener('touchend', e => { if (x0 == null) return; const dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0; x0 = null; if (Math.max(Math.abs(dx), Math.abs(dy)) > 40) vira(); });
   ov.vira = vira;
-  let c; try { c = await carregaCarteirinha(arq); } catch (e) { return aviso('Não abriu. Confere a internet.'); }
+  let c; try { c = await carregaCarteirinha(arq); } catch (e) { return aviso(msgCatch('carteirinha: abrir', e, 'abrir a carteirinha')); }
   const frente = c.frente || c.imagem; if (!frente) return aviso('Sem foto da carteirinha.');
   try { lados = [await fotoUrl(frente, true)]; im.src = lados[0]; } catch (e) { return aviso('Sem foto da carteirinha.'); }
   if (c.verso) { pontos.hidden = false; fotoUrl(c.verso, true).then(u => lados.push(u)).catch(() => { pontos.hidden = true; }); }
@@ -10421,7 +10472,7 @@ function cartoesDoc(b, tit, tx) {   // cartões de documento com as páginas em 
     tt.append(elD('h4', '', x.nome), elD('span', 'vs-data', (x.data && x.data !== 'sem data' ? x.data + ' · ' : '') + (pgs.length === 0 ? 'sem imagem' : pgs.length === 1 ? '1 página' : pgs.length + ' páginas'))); h.append(tt);
     if (x.pdf) {
       const pb = elD('button', 'vs-pdf'); pb.type = 'button'; pb.setAttribute('aria-label', 'Abrir para imprimir'); pb.title = 'Abrir para imprimir'; pb.append(iconePdf());
-      pb.onclick = async () => { if (pb.classList.contains('ocupado')) return; pb.classList.add('ocupado'); try { const f = await pdfArquivo(x.pdf); if (await entregaPdfs([f]) === 'cancelou') showNote('Toque no ícone de novo para compartilhar.'); } catch (e) { showNote('Não baixou. Confere a internet.', true); } pb.classList.remove('ocupado'); };
+      pb.onclick = async () => { if (pb.classList.contains('ocupado')) return; pb.classList.add('ocupado'); try { const f = await pdfArquivo(x.pdf); if (await entregaPdfs([f]) === 'cancelou') showNote('Toque no ícone de novo para compartilhar.'); } catch (e) { showNote(msgCatch('PDF: baixar', e, 'baixar o PDF'), true); } pb.classList.remove('ocupado'); };
       h.append(pb);
     }
     k.append(h);
@@ -10431,7 +10482,7 @@ function cartoesDoc(b, tit, tx) {   // cartões de documento com as páginas em 
       pgs.forEach((arq, i) => {
         const t = elD('button', 'vs-laudo-pg'); t.type = 'button'; t.setAttribute('aria-label', x.nome + ', página ' + (i + 1)); t.append(elD('span', 'vs-laudo-n', String(i + 1))); const im = elD('img'); im.alt = ''; im.decoding = 'async'; t.append(im);
         t.carrega = () => fotoUrl(arq).then(u => { im.src = u; t.classList.add('ok'); t.dataset.url = u; }).catch(() => t.classList.add('erro'));
-        t.onclick = async () => { try { const u = t.dataset.url || await fotoUrl(arq); abreZoom(u, arq, pgs); } catch (e) { showNote('Não abriu. Confere a internet.', true); } };
+        t.onclick = async () => { try { const u = t.dataset.url || await fotoUrl(arq); abreZoom(u, arq, pgs); } catch (e) { showNote(msgCatch('foto: ampliar', e, 'abrir a foto'), true); } };
         fl.append(t); if (io) io.observe(t); else t.carrega();
       });
       k.append(fl);
@@ -10486,7 +10537,7 @@ function blocoPerguntasDia(b, tit, tx) {
       dt.append(sm); corpo.append(dt); alvo = dt; sub = null; card = null; lista(outras, true);
     }
   };
-  evcAbre(b.arq).then(e => { E = e; E.aoMudar = pinta; pinta(); }).catch(() => { corpo.replaceChildren(elD('p', 'p-nota', 'Não abriu. Confere a internet.')); });
+  evcAbre(b.arq).then(e => { E = e; E.aoMudar = pinta; pinta(); }).catch(e => { corpo.replaceChildren(elD('p', 'p-nota', msgCatch('evc: abrir', e, 'abrir a tela'))); });
   return w;
 }
 // Anotações da consulta: áudio (grava, ouve, sobe pro Inst) e texto curto. Sem internet vai pra uma fila no aparelho (áudio no IndexedDB) e sobe sozinho quando a rede volta.
@@ -10586,7 +10637,7 @@ function blocoNaMao(b, tit, tx) {   // "Na mão": números para copiar com um to
     if (x.pdf) {
       const bt = elD('button', 'vs-nm-it'); bt.type = 'button'; bt.setAttribute('aria-label', 'Abrir para imprimir: ' + x.nome);
       const t = elD('span', 'vs-nm-tx'); t.append(elD('small', '', x.nome), elD('b', '', x.valor || 'Abrir para imprimir')); bt.append(t, iconePdf());
-      bt.onclick = async () => { if (bt.classList.contains('ocupado')) return; bt.classList.add('ocupado'); try { const f = await pdfArquivo(x.pdf); if (await entregaPdfs([f]) === 'cancelou') showNote('Toque de novo para abrir.'); } catch (e) { showNote('Não abriu. Confere a internet.', true); } bt.classList.remove('ocupado'); };
+      bt.onclick = async () => { if (bt.classList.contains('ocupado')) return; bt.classList.add('ocupado'); try { const f = await pdfArquivo(x.pdf); if (await entregaPdfs([f]) === 'cancelou') showNote('Toque de novo para abrir.'); } catch (e) { showNote(msgCatch('PDF: abrir', e, 'abrir o PDF'), true); } bt.classList.remove('ocupado'); };
       w.append(bt); return;
     }
     const bt = elD('button', 'vs-nm-it'); bt.type = 'button'; bt.setAttribute('aria-label', 'Copiar ' + x.nome + ': ' + x.valor);
@@ -10672,12 +10723,12 @@ function abreVisual(m) {
       for (const x of bl.itens) {
         if (!x || typeof x !== 'object' || !x.ref) { novos.push(x); continue; }
         const [tl, rid] = String(x.ref).split(':');
-        if (!(tl in refTelas)) { try { refTelas[tl] = JSON.parse(await lerArquivo(refDir + tl + '.json')); } catch (e) { refTelas[tl] = null; } }
+        if (!(tl in refTelas)) { try { refTelas[tl] = JSON.parse(await lerArquivo(refDir + tl + '.json')); } catch (e) { refTelas[tl] = null; registraErro('tela de referência ' + tl, e, e && e.status); } }
         let o = null; ((refTelas[tl] || {}).abas || []).forEach(a2 => (a2.blocos || []).forEach(b2 => (b2.itens || []).forEach(y => { if (y && y.id === rid && !o) o = y; })));
         if (o) { const { ref, ...resto } = x; novos.push(Object.assign({}, o, resto)); } else falhou = true;
       }
       bl.itens = novos;
-      if (falhou && !ab.refAviso) { ab.refAviso = true; ab.blocos.splice(ab.blocos.indexOf(bl), 0, { t: 'aviso', tom: 'atencao', titulo: 'Faltam alguns itens', texto: 'Os exames que vêm da tela "O plano" não puderam ser carregados agora. O resto desta tela está completo. Confere a internet e abre de novo para eles aparecerem.' }); }
+      if (falhou && !ab.refAviso) { ab.refAviso = true; ab.blocos.splice(ab.blocos.indexOf(bl), 0, { t: 'aviso', tom: 'atencao', titulo: 'Faltam alguns itens', texto: 'Os exames que vêm da tela "O plano" não puderam ser carregados agora (' + (navigator.onLine === false ? 'o aparelho está sem internet' : 'a tela de origem não abriu ou não tem esses itens; já ficou registrado') + '). O resto desta tela está completo. Abre de novo para eles aparecerem.' }); }
     }
     // Fonte única (#162, frases): texto com {{<tela>:<id>}} vira a frase <id> do campo "frases" de <tela>.json (mesma pasta, ou {{saude/o-que-levar:<id>}} com caminho a partir da raiz de dados: lê o texto do item de mesmo id em itens[] daquele JSON, que é o dono e continua editável pelo app); a tela dona também usa o marcador e lê a si mesma. Frase que não abrir: o trecho sai e a 1ª aba mostra um aviso, o resto da tela segue
     {
@@ -10685,7 +10736,7 @@ function abreVisual(m) {
       const tls = new Set([...JSON.stringify(d).matchAll(tk)].map(r => r[1]));
       if (tls.size) {
         const fr = {};
-        for (const tl of tls) { if (tl === eu) fr[tl] = d.frases || {}; else { if (!(tl in refTelas)) { try { refTelas[tl] = JSON.parse(await lerArquivo((tl.includes('/') ? tl : refDir + tl) + '.json')); } catch (e) { refTelas[tl] = null; } } const rj = refTelas[tl] || {}; fr[tl] = Object.assign(tl.includes('/') ? Object.fromEntries((rj.itens || []).filter(x => x && x.id && typeof x.texto === 'string').map(x => [x.id, x.texto])) : {}, rj.frases || {}); } }
+        for (const tl of tls) { if (tl === eu) fr[tl] = d.frases || {}; else { if (!(tl in refTelas)) { try { refTelas[tl] = JSON.parse(await lerArquivo((tl.includes('/') ? tl : refDir + tl) + '.json')); } catch (e) { refTelas[tl] = null; registraErro('tela de referência ' + tl, e, e && e.status); } } const rj = refTelas[tl] || {}; fr[tl] = Object.assign(tl.includes('/') ? Object.fromEntries((rj.itens || []).filter(x => x && x.id && typeof x.texto === 'string').map(x => [x.id, x.texto])) : {}, rj.frases || {}); } }
         let faltou = false;
         const troca = o => {
           if (typeof o === 'string') return o.replace(tk, (_, tl, id) => { if (typeof fr[tl][id] === 'string') return fr[tl][id]; faltou = true; return ''; });
@@ -10694,7 +10745,7 @@ function abreVisual(m) {
           return o;
         };
         d = troca(d);
-        if (faltou && (d.abas || [])[0]) d.abas[0].blocos = [{ t: 'aviso', tom: 'atencao', titulo: 'Faltam alguns trechos', texto: 'Algumas frases desta tela vêm de outra tela e não puderam ser carregadas agora. O resto está completo. Confere a internet e abre de novo para elas aparecerem.' }].concat(d.abas[0].blocos || []);
+        if (faltou && (d.abas || [])[0]) d.abas[0].blocos = [{ t: 'aviso', tom: 'atencao', titulo: 'Faltam alguns trechos', texto: 'Algumas frases desta tela vêm de outra tela e não puderam ser carregadas agora (' + (navigator.onLine === false ? 'o aparelho está sem internet' : 'a tela de origem não abriu ou não tem essas frases; já ficou registrado') + '). O resto está completo. Abre de novo para elas aparecerem.' }].concat(d.abas[0].blocos || []);
       }
     }
     p.remove();
@@ -10769,7 +10820,7 @@ function abreVisual(m) {
           if (prontos) { fim(await entregaPdfs(prontos)); return; }
           bt.disabled = true; const fs = [];
           try { for (let i = 0; i < lista.length; i++) { st.textContent = 'Baixando ' + (i + 1) + ' de ' + lista.length + '...'; fs.push(await pdfArquivo(lista[i].pdf)); } }
-          catch (e) { bt.disabled = false; st.textContent = 'Não deu para baixar tudo. Confere a internet e toque de novo.'; return; }
+          catch (e) { bt.disabled = false; st.textContent = msgCatch('PDFs: baixar tudo', e, 'baixar tudo') + ' Toca de novo.'; return; }
           bt.disabled = false; prontos = fs; const r = await entregaPdfs(fs);
           if (r === 'cancelou') { bt.lastChild.textContent = 'Compartilhar os ' + fs.length + ' PDFs'; st.textContent = 'Tudo baixado. Toque no botão para compartilhar ou guardar.'; } else fim(r);
         };
@@ -11167,7 +11218,7 @@ async function abreCatalogo() {
     catch (e) { p.textContent = msgErro(e, 'abrir o catálogo'); return; }
     catalogo = objetoDe(catalogo); faltaLista(catalogo, 'catalogo/catalogo.json', ['categorias'], c);   // v822
     p.textContent = 'Atualizado em ' + catalogo.atualizado + ' · sempre do mais barato pro mais caro.';
-    try { CAT_OV = await ovAbre('catalogo/edicoes.json'); } catch (e) { CAT_OV = null; }   // v811 (#565): itens novos feitos pelo app moram em catalogo/edicoes.json, somados por cima
+    try { CAT_OV = await ovAbre('catalogo/edicoes.json'); catOvErro = null; } catch (e) { CAT_OV = null; catOvErro = e; registraErro('catálogo: abrir edições', e, e && e.status); }   // v811 (#565): itens novos feitos pelo app moram em catalogo/edicoes.json, somados por cima
     if (CAT_OV) CAT_OV.itens.filter(x => x.novo && !x.apagado).forEach(x => { const cat = catalogo.categorias.find(z => z.nome === x.categoria); if (!cat || cat.itens.some(i => i._id === x.id)) return; const it = { _id: x.id, nome: x.nome, preco: +x.preco || 0, unidade: x.unidade || '', medidas: x.medidas || '', detalhe: x.detalhe || '', links: x.link ? [['Ver na loja', x.link]] : [] }; const k = cat.itens.findIndex(i => it.preco > 0 && i.preco > it.preco); if (k < 0) cat.itens.push(it); else cat.itens.splice(k, 0, it); });
     c.classList.add('cat-tela'); const grade = document.createElement('div'); grade.className = 'cat-grade'; c.append(grade);   // Catálogo com cara própria (May 08/11 12:18): prateleira em grade, cada categoria um bloco com o menor preço em destaque
     catalogo.categorias.forEach(cat => {
@@ -11186,9 +11237,9 @@ async function abreCatalogo() {
     c.append(botaoNovo('Item', () => novoItemCatalogo(null)));
   });
 }
-let CAT_OV = null;
+let CAT_OV = null, catOvErro = null;
 function novoItemCatalogo(cat0) {   // v811 (#565): + Item no Catálogo, na categoria da tela ou escolhendo uma
-  if (!CAT_OV) { showNote('Sem conexão com o GitHub agora: não dá para guardar. Confere a internet.', true); return; }
+  if (!CAT_OV) { showNote(msgErro(catOvErro || {}, 'guardar agora') + ' Abre a tela de novo.', true); return; }
   const cats = catalogo.categorias, num2 = v => parseFloat(String(v).replace(/\./g, '').replace(',', '.'));
   edFormulario({ titulo: 'Item novo', campos: [{ nome: 'categoria', rotulo: 'Categoria', tipo: 'escolha', opcoes: [['', 'Escolhe a categoria']].concat(cats.map(z => z.nome)), padrao: cat0 ? cat0.nome : '', precisa: true }, { nome: 'nome', rotulo: 'Nome do item', tipo: 'texto', precisa: true }, { nome: 'preco', rotulo: 'Preço (R$)', tipo: 'valor', valida: 'numero', erro: 'O preço é um número, por exemplo 349,90.', meia: true }, { nome: 'unidade', rotulo: 'Unidade', tipo: 'texto', meia: true }, { nome: 'medidas', rotulo: 'Medidas', tipo: 'texto' }, { nome: 'link', rotulo: 'Link da loja', tipo: 'texto' }, { nome: 'detalhe', rotulo: 'Detalhe', tipo: 'texto_longo' }], aoSalvar: async v => {
     const cat = cats.find(z => z.nome === v.categoria), nome = String(v.nome || '').trim(), link = String(v.link || '').trim(), preco = v.preco === '' ? 0 : typeof v.preco === 'number' ? v.preco : num2(v.preco);   // o campo valor ja devolve numero
@@ -11476,12 +11527,10 @@ novaBtn.onclick = () => {
       let fotoLinha = '';
       if (fotoB64) {
         const caminho = 'recados-fotos/grupo-' + slug + '.' + fotoExt;
-        const rf = await api(apiDe(caminho), { method: 'PUT', body: JSON.stringify({ message: 'foto da conversa ' + nome, content: fotoB64 }) });
-        if (rf.ok || rf.status === 422) fotoLinha = '<!-- foto: ' + caminho + ' -->\n';
+        try { await criaArquivo(apiDe(caminho), { message: 'foto da conversa ' + nome, content: fotoB64 }, 'nova conversa: foto'); fotoLinha = '<!-- foto: ' + caminho + ' -->\n'; } catch (e) { if (e.status === 422) fotoLinha = '<!-- foto: ' + caminho + ' -->\n'; }   // v833: pela escada; 422 = já existe vale como feito
       }
-      const r = await api(apiDe(arq), { method: 'PUT',
-        body: JSON.stringify({ message: 'nova conversa: ' + nome, content: b64encode('# ' + nome.replace(/[\r\n]+/g, ' ') + '\n' + fotoLinha + '\n## Recados\n') }) });
-      if (!r.ok && r.status !== 422) throw erroDe(r.status);   // 422 = já existe: só abre
+      const corpoConv = { message: 'nova conversa: ' + nome, content: b64encode('# ' + nome.replace(/[\r\n]+/g, ' ') + '\n' + fotoLinha + '\n## Recados\n') };
+      try { await criaArquivo(apiDe(arq), corpoConv, 'nova conversa'); } catch (e) { if (e.status !== 422) throw e; }   // v833: pela escada, sem duplicar; 422 = já existe: só abre
       pop.remove(); overlay.hidden = true;
       await carregaLista().catch(() => {});
       abrir({ arq, nome }).catch(() => {});
