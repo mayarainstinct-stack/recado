@@ -44,7 +44,16 @@ if (!window.ESCADA_GRAVACAO) { window.ESCADA_GRAVACAO = [600, 1200, 2500, 5000, 
   window.registraErro = registraErro; window.erroAnel = erroAnel;
   let motivo = '';
   // v834: marca da TENTATIVA (a propria linha, gerada uma vez antes da escada), guardada so aqui no aparelho: so uma tentativa que pode ter chegado (PUT enviado sem resposta, ou item da fila) confere se a linha ja esta na caixa. Duas mensagens iguais mandadas de proposito no mesmo minuto gravam as duas. O formato da linha no .md nao muda.
-  const incertas = window.linhasIncertas = window.linhasIncertas || new Set();
+  // v836: a marca tambem sobrevive a recarga/fechamento do app (localStorage 'linhas-incertas': chave = hash de arquivo+linha, valida por 24 h, no maximo 40). Sem localStorage (modo privado) segue so na memoria, como na v834. Sai no sucesso ou na recusa definitiva.
+  const INC = 'linhas-incertas', INC_VALE = 864e5, INC_MAX = 40, naMemoria = new Map();
+  const chaveInc = (linha, arq) => { const t = (arq || ARQ) + '\n' + String(linha); let h = 5381; for (let i = 0; i < t.length; i++) h = ((h * 33) ^ t.charCodeAt(i)) >>> 0; return h.toString(36) + '.' + t.length; };
+  const lerInc = () => { let o = {}; try { o = JSON.parse(ler(INC) || '{}'); } catch (e) { o = {}; } if (!o || typeof o !== 'object' || Array.isArray(o)) o = {}; const agora = Date.now(); Object.keys(o).forEach(k => { if (typeof o[k] !== 'number' || agora - o[k] > INC_VALE || o[k] > agora + 6e4) delete o[k]; }); return o; };
+  const gravaInc = o => { const ks = Object.keys(o).sort((a, b) => o[a] - o[b]); while (ks.length > INC_MAX) delete o[ks.shift()]; grava(INC, ks.length ? JSON.stringify(o) : ''); };
+  const incertas = window.linhasIncertas = window.linhasIncertas || {
+    has(linha, arq) { const k = chaveInc(linha, arq), m = naMemoria.get(k); return (m != null && Date.now() - m <= INC_VALE) || k in lerInc(); },
+    add(linha, arq) { const k = chaveInc(linha, arq), agora = Date.now(); naMemoria.set(k, agora); if (naMemoria.size > INC_MAX) naMemoria.delete(naMemoria.keys().next().value); const o = lerInc(); o[k] = agora; gravaInc(o); return this; },
+    delete(linha, arq) { const k = chaveInc(linha, arq); naMemoria.delete(k); const o = lerInc(); if (k in o) { delete o[k]; gravaInc(o); } return true; }
+  };
   // v826: todo fetch daqui tem tempo limite, o mesmo do app (20 s pra ler, 90 s pra enviar); estourou = demora, que repete pela escada
   const tf = (url, op) => { const ctl = new AbortController(), envio = op && op.method && op.method !== 'GET', ms = envio ? 90000 : 20000, tm = setTimeout(() => ctl.abort(), window.socorroTempo || ms);
     return fetch(url, Object.assign({}, op, { signal: ctl.signal })).finally(() => clearTimeout(tm)); };
@@ -71,16 +80,16 @@ if (!window.ESCADA_GRAVACAO) { window.ESCADA_GRAVACAO = [600, 1200, 2500, 5000, 
         if (!(j && j.encoding === 'base64' && j.content && j.size > 0 && j.size <= 950000)) { motivo = 'a caixa veio vazia ou grande demais (precisa arquivar), não gravei nada pra não apagar as mensagens'; return false; }
         const atual = b64d(j.content);
         if (!atual.trim()) { motivo = 'a caixa veio vazia ou grande demais (precisa arquivar), não gravei nada pra não apagar as mensagens'; return false; }
-        { const ls = String(linha).split(/\r?\n/), fim = atual.split(/\r?\n/).map(x => x.trimEnd()).slice(-15 - ls.length); if ((incertas.has(linha) || enviou) && ls.every(x => fim.includes(x.trimEnd()))) { incertas.delete(linha); return true; } }   // v818: a gravação anterior chegou mas a resposta se perdeu: já está lá, não grava de novo
-        enviou = true; incertas.add(linha);
+        { const ls = String(linha).split(/\r?\n/), fim = atual.split(/\r?\n/).map(x => x.trimEnd()).slice(-15 - ls.length); if ((incertas.has(linha, arq) || enviou) && ls.every(x => fim.includes(x.trimEnd()))) { incertas.delete(linha, arq); return true; } }   // v818: a gravação anterior chegou mas a resposta se perdeu: já está lá, não grava de novo
+        enviou = true; incertas.add(linha, arq);
         const w = await tf(url, { method: 'PUT', headers: h, body: JSON.stringify({ message: msg || 'Pedido de ajuda (chacoalhou o celular)', content: b64e(atual.replace(/\s*$/, '\n') + linha + '\n'), sha: j.sha }) });
-        if (w.ok) { incertas.delete(linha); return true; }
-        if (w.status === 404) { motivo = 'a caixa não está no repositório'; regSoc('PUT recusado', 404); incertas.delete(linha); return false; }
+        if (w.ok) { incertas.delete(linha, arq); return true; }
+        if (w.status === 404) { motivo = 'a caixa não está no repositório'; regSoc('PUT recusado', 404); incertas.delete(linha, arq); return false; }
         if (w.status === 401) { motivo = 'a chave do app foi recusada: abre o menu e cola a chave de novo'; return false; }
         if (w.status === 403) { motivo = 'a chave não tem permissão pra gravar'; return false; }
         if (w.status === 409) { motivo = 'outra gravação aconteceu ao mesmo tempo (tentei ' + N + ' vezes)'; repete = true; }
         else if (w.status >= 500) { motivo = 'o GitHub está instável agora'; repete = true; }
-        else { motivo = 'o GitHub não aceitou o pedido'; regSoc('PUT recusado', w.status); incertas.delete(linha); return false; }
+        else { motivo = 'o GitHub não aceitou o pedido'; regSoc('PUT recusado', w.status); incertas.delete(linha, arq); return false; }
       } catch (e) { if (!repete) { if (e && e.name === 'AbortError') { motivo = 'a internet demorou demais'; registraErro('socorro: gravar na caixa', 'tempo esgotado (tentativa ' + (t + 1) + ')', 'tempo'); repete = true; } else { motivo = 'a conexão caiu'; repete = navigator.onLine !== false; } } }
       if (!repete || t === N - 1) return false;
       await window.esperaGravacao(t);
@@ -111,7 +120,7 @@ if (!window.ESCADA_GRAVACAO) { window.ESCADA_GRAVACAO = [600, 1200, 2500, 5000, 
   async function reenvia() { if (reenviando) return; reenviando = true; try { await reenvia0(); } finally { reenviando = false; } }
   async function reenvia0() {
     const f = fila(); if (!f.length) return;
-    const resto = []; for (const l of f) { incertas.add(l); if (!(await gravaLinha(l))) resto.push(l); }   // v834: item da fila pode ter chegado antes de a resposta se perder: confere
+    const resto = []; for (const l of f) { incertas.add(l, undefined); if (!(await gravaLinha(l))) resto.push(l); }   // v834: item da fila pode ter chegado antes de a resposta se perder: confere
    
     grava(FILA, resto.length ? JSON.stringify(resto) : ''); if (!resto.length) mostra(true, true);
   }

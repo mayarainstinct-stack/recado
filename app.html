@@ -1,14 +1,14 @@
 <!doctype html>
 <html lang="pt-BR">
 <head>
-<meta charset="utf-8"><script src="socorro.js?v=13"></script>
+<meta charset="utf-8"><script src="socorro.js?v=14"></script>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Recados">
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-14.835">
+<meta name="app-versao" content="2026-12-14.836">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <title>Recados</title>
@@ -21,7 +21,7 @@
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap" media="print" onload="this.media='all'">
 <script>if (location.hash === '#diagnostico') document.documentElement.classList.add('abre-diag');</script><!-- #469: veio da Máquinas: pinta escuro desde o 1º quadro, sem o fundo claro do app enquanto o script carrega -->
-<link rel="stylesheet" href="base.css?v=2026-12-14.835"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-14.836"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -5386,15 +5386,15 @@ async function gravaLinha(arq, linha) {   // acrescenta 1 linha no fim do arquiv
     try {
       const r = await api(apiDe(arq)); let atual = '', sha;
       if (r.ok) { const j = await r.json(); sha = j.sha; atual = conteudoSeguro(j); } else if (r.status !== 404) throw erroDe(r.status);   // v816: leitura insegura (arquivo > 1 MB vem sem conteúdo) = não grava
-      if ((enviou || incertas().has(linha)) && jaGravado(atual, [linha], 15)) { incertas().delete(linha); return true; }   // v818/v834: só confere se ESTA tentativa já mandou o PUT (resposta perdida, 4G fraco); duas mensagens iguais mandadas de propósito no mesmo minuto gravam as duas
+      if ((enviou || incertas().has(linha, arq)) && jaGravado(atual, [linha], 15)) { incertas().delete(linha, arq); return true; }   // v818/v834: só confere se ESTA tentativa já mandou o PUT (resposta perdida, 4G fraco); duas mensagens iguais mandadas de propósito no mesmo minuto gravam as duas
       const corpo = { message: 'Ideia nova pelo app', content: b64encode(atual.replace(/\s*$/, '\n') + linha + '\n') }; if (sha) corpo.sha = sha;
-      enviou = true; incertas().add(linha);
+      enviou = true; incertas().add(linha, arq);
       const w = await api(apiDe(arq), { method: 'PUT', body: JSON.stringify(corpo) });
-      if (w.ok) { incertas().delete(linha); return true; }
+      if (w.ok) { incertas().delete(linha, arq); return true; }
       throw erroDe(w.status === 422 && !sha ? 409 : w.status);   // 422 sem sha = o arquivo foi criado no meio: conflito; 422 com sha = pedido recusado, não repete
     } catch (e) {
       if (e.inseguro) { registraErro('gravaLinha ' + arq, AVISO_INSEGURO, 'inseguro'); showNote(AVISO_INSEGURO, true); return false; }
-      ultimaFalhaGrava = e; if (!repete(e) || t === TENTATIVAS - 1) { registraErro('gravaLinha ' + arq, e, e.status); if (e.status && e.status < 500 && e.status !== 409) incertas().delete(linha); return false; }
+      ultimaFalhaGrava = e; if (!repete(e) || t === TENTATIVAS - 1) { registraErro('gravaLinha ' + arq, e, e.status); if (e.status && e.status < 500 && e.status !== 409) incertas().delete(linha, arq); return false; }
     }
     await espera(t);
   }
@@ -9643,18 +9643,18 @@ async function mandaPraLyra(txt, btn) {   // manda direto pra caixa da Geral, se
     try {
       const f = await (await apiOk(url)).json();   // escrita lê o JSON (precisa do sha)
       const atual = conteudoSeguro(f);
-      if ((pus || incertas().has(linha)) && jaGravado(atual, [linha], 15)) { btn.classList.remove('enviando'); btn.innerHTML = icone('check') + ' Mandado'; return true; }
+      if ((pus || incertas().has(linha, GERAL.arq)) && jaGravado(atual, [linha], 15)) { btn.classList.remove('enviando'); btn.innerHTML = icone('check') + ' Mandado'; return true; }
       let md = atual.replace(/\n- \s*$/, '\n');
-      md = md.replace(/\s*$/, '') + '\n' + linha + '\n'; pus = true; incertas().add(linha);
+      md = md.replace(/\s*$/, '') + '\n' + linha + '\n'; pus = true; incertas().add(linha, GERAL.arq);
       await apiOk(url, { method: 'PUT', body: JSON.stringify({ message: 'recado do iPhone', content: b64encode(md), sha: f.sha }) });
-      incertas().delete(linha);
+      incertas().delete(linha, GERAL.arq);
       btn.classList.remove('enviando'); btn.innerHTML = icone('check') + ' Mandado'; return true;
     } catch (err) {
       if (repete(err) && tentativa < TENTATIVAS - 1) { if (pus && err.status !== 409) { try { if (jaGravado(conteudoSeguro(await (await apiOk(url)).json()), [linha], 15)) { btn.classList.remove('enviando'); btn.innerHTML = icone('check') + ' Mandado'; return true; } } catch (e2) {} } await espera(tentativa); continue; }
       if (pus && !err.inseguro && (!err.status || err.status >= 500)) {   // v818: sem resposta depois do PUT: confere se gravou antes de dizer que não foi
         try { if (jaGravado(conteudoSeguro(await (await apiOk(url)).json()), [linha], 15)) { btn.classList.remove('enviando'); btn.innerHTML = icone('check') + ' Mandado'; return true; } } catch (e2) {}
       }
-      registraErro('mandaPraLyra', err, err.status); if (err.status && err.status < 500 && err.status !== 409) incertas().delete(linha);
+      registraErro('mandaPraLyra', err, err.status); if (err.status && err.status < 500 && err.status !== 409) incertas().delete(linha, GERAL.arq);
       btn.innerHTML = icone('warn') + (err.inseguro ? ' Caixa vazia ou cheia demais, não gravei' : err.status === 401 ? ' Chave vencida (menu → Trocar chave)' : err.limite ? ' Limite do GitHub, tenta às ' + horaDe(limiteAte) : (err.rede || navigator.onLine === false) ? ' Sem internet, toca de novo' : err.status === 409 ? ' Gravação ao mesmo tempo, toca de novo' : err.status === 403 ? ' Chave sem permissão (menu → Trocar chave)' : err.status === 404 ? ' Caixa não encontrada no repositório' : err.status >= 500 ? ' GitHub instável, toca de novo' : err.timeout ? ' GitHub demorou, toca de novo' : ' O GitHub não aceitou, toca de novo');
       btn.classList.remove('enviando'); btn.disabled = false; setTimeout(() => { if (!btn.disabled) btn.innerHTML = antes; }, 4000); return false;
     }
