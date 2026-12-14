@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-14.816">
+<meta name="app-versao" content="2026-12-14.817">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <title>Recados</title>
@@ -21,7 +21,7 @@
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap" media="print" onload="this.media='all'">
 <script>if (location.hash === '#diagnostico') document.documentElement.classList.add('abre-diag');</script><!-- #469: veio da Máquinas: pinta escuro desde o 1º quadro, sem o fundo claro do app enquanto o script carrega -->
-<link rel="stylesheet" href="base.css?v=2026-12-14.816"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-14.817"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -1572,7 +1572,7 @@ function recolocaPendentes() {
   const vazio = feed.querySelector('.empty'); if (vazio) vazio.remove();
   feed.append(...ps.map(x => x.el));
 }
-function largaPendente(id) { const x = pendentes[id]; if (!x) return; delete pendentes[id]; tiraPendente(id); x.el.remove(); }
+function largaPendente(id) { const x = pendentes[id]; if (!x) return; apagaDaFila(x.p); delete pendentes[id]; tiraPendente(id); x.el.remove(); }
 async function reenviar(id) {   // tocou numa que não foi: reenvia TODAS as que não foram, na ordem em que ela escreveu (May, 06/11/2026 20:4x)
   if (sending || !pendentes[id]) return;
   const fila = Object.values(pendentes).filter(x => x.p.id === id || x.el.classList.contains('falhou')).sort((a, b) => a.p.em - b.p.em);
@@ -1600,9 +1600,21 @@ function adotaEscrita(arq, md, sha, linhas) {
   return items;
 }
 function desenhaEscrita(arq, items) { if (FILE !== arq) return; if (items.length < shown) shown = items.length; lastItems = items; render(items); }
+// Formato ÚNICO da linha gravada na conversa (envio normal e fila do app fechando): "\n" escrito, nunca quebra de linha real (v817)
+function linhasDoRecado(p, s) {
+  const cita = p.re ? ' ⟪re: ' + p.re.nome + ': ' + p.re.trecho + '⟫' : '', txt = (p.text || '').replace(/\r?\n/g, '\\n');
+  const nomes = (p.fotos || []).map(x => x.rot !== undefined ? '📎 ' + x.nome + (x.rot ? ' [' + x.rot.replace(/[\[\]\r\n]/g, '') + ']' : '') : '📷 ' + x.nome);
+  return nomes.length ? nomes.map((n, k) => '- [' + s + '] ' + n + (k === 0 && txt ? ' ' + txt : '') + (k === 0 ? cita : '')) : ['- [' + s + '] ' + txt + cita];
+}
+// tira da fila (_geral/recados/fila) o arquivinho deste recado: descartou ou já gravou pelo envio normal (v817)
+async function apagaDaFila(p) {
+  if (!p || !p.filaEnviada || !token) return;
+  const u = apiDe('_geral/recados/fila/' + p.id + '.json');
+  try { const r = await api(u); if (!r.ok) return; const f = await r.json(); await api(u, { method: 'DELETE', body: JSON.stringify({ message: 'recado saiu da fila', sha: f.sha }) }); } catch (e) {}
+}
 async function enviar(p, el) {
   sending = true; syncBtn(); showNote(''); marcaPend(el, p, false);
-  const url = apiDe(p.arq), cita = p.re ? ' ⟪re: ' + p.re.nome + ': ' + p.re.trecho + '⟫' : '', txt = p.text.replace(/\r?\n/g, '\\n');
+  const url = apiDe(p.arq);
   let ok = null, erro = null;   // ok = itens da caixa depois de gravar
   try {
     for (let tentativa = 0; tentativa < 5; tentativa++) {
@@ -1639,8 +1651,7 @@ async function enviar(p, el) {
         const f = tentativa === 0 && ultimaLeitura && ultimaLeitura.arq === p.arq ? ultimaLeitura.f : await (await apiOk(url)).json();
         let md = conteudoSeguro(f);
         if (jaGravado(md, p.linhas)) { ok = adotaEscrita(p.arq, md, f.sha, null); break; }   // reenvio de uma que tinha ido sim
-        const s = stamp(new Date()), nomes = p.fotos.map(x => x.rot !== undefined ? '📎 ' + x.nome + (x.rot ? ' [' + x.rot.replace(/[\[\]\r\n]/g, '') + ']' : '') : '📷 ' + x.nome);
-        p.linhas = nomes.length ? nomes.map((n, k) => '- [' + s + '] ' + n + (k === 0 && txt ? ' ' + txt : '') + (k === 0 ? cita : '')) : ['- [' + s + '] ' + txt + cita];
+        p.linhas = linhasDoRecado(p, stamp(new Date()));
         guardaPendente(p);   // linhas no aparelho antes do PUT: morreu no meio, o jaGravado da próxima abertura evita a duplicata
         md = md.replace(/\n- \s*$/, '\n');
         md = md.replace(/\s*$/, '') + '\n' + p.linhas.join('\n') + '\n';
@@ -1658,7 +1669,7 @@ async function enviar(p, el) {
       }
     }
   } finally {
-    if (ok) { delete pendentes[p.id]; tiraPendente(p.id); el.remove(); desenhaEscrita(p.arq, ok); Som.foi(); relataFalhas(); }
+    if (ok) { apagaDaFila(p); delete pendentes[p.id]; tiraPendente(p.id); el.remove(); desenhaEscrita(p.arq, ok); Som.foi(); relataFalhas(); }
     else { registraFalha(p, erro); guardaPendente(p); marcaPend(el, p, true); if (FILE === p.arq && !el.isConnected) recolocaPendentes(); showNote(erro && erro.audioPerdido ? 'O áudio não ficou guardado no aparelho. Descarta e grava de novo.' : msgErro(erro || {}, p.audio && !p.audio.subiu ? 'mandar o áudio' : 'salvar'), true); }
     sending = false; syncBtn(); irProFim();
   }
@@ -2240,8 +2251,7 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden || !token) return;
   Object.values(pendentes).forEach(({ p }) => {
     if (!p || p.filaEnviada || p.audio || (p.fotos || []).length || !p.text) return;
-    const txt = p.text.replace(/\r?\n/g, '\n'), cita = p.re ? ' ⟪re: ' + p.re.nome + ': ' + p.re.trecho + '⟫' : '';
-    if (!p.linhas || !p.linhas.length) p.linhas = ['- [' + stamp(new Date(p.em || Date.now())) + '] ' + txt + cita];
+    if (!p.linhas || !p.linhas.length) p.linhas = linhasDoRecado(p, stamp(new Date(p.em || Date.now())));
     p.filaEnviada = true; try { guardaPendente(p); } catch (e) {}
     const corpo = JSON.stringify({ message: 'recado do iPhone (fila, app fechando)', content: b64encode(JSON.stringify({ arq: p.arq, linhas: p.linhas })) });
     try { fetch(apiDe('_geral/recados/fila/' + p.id + '.json'), { method: 'PUT', keepalive: true, headers: { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json' }, body: corpo }).catch(() => {}); } catch (e) {}
