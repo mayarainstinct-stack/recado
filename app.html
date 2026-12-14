@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-14.810">
+<meta name="app-versao" content="2026-12-14.811">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <title>Recados</title>
@@ -21,7 +21,7 @@
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap" media="print" onload="this.media='all'">
 <script>if (location.hash === '#diagnostico') document.documentElement.classList.add('abre-diag');</script><!-- #469: veio da Máquinas: pinta escuro desde o 1º quadro, sem o fundo claro do app enquanto o script carrega -->
-<link rel="stylesheet" href="base.css?v=2026-12-14.810"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-14.811"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -5353,7 +5353,8 @@ function edFormulario({ titulo, campos, v = {}, aoSalvar, aoApagar, rodape, apag
     for (const c of campos) { if (!els[c.nome]) continue; if (c.tipo === 'chips' || c.tipo === 'audios') { out[c.nome] = els[c.nome].lista(); continue; } if (c.tipo === 'fotos') { fotosDepois.push(c); continue; } if (c.tipo === 'foto') { const f = els[c.nome].files && els[c.nome].files[0]; if (!f && c.obrigatorio && !els[c.nome].dataset.atual) { erro.textContent = 'Falta escolher a foto.'; erro.hidden = false; return; } out[c.nome] = els[c.nome].dataset.atual || ''; if (f) { try { ok.disabled = true; ok.textContent = 'Subindo a foto…'; out[c.nome] = await edSobeFoto(f); } catch (er) { ok.disabled = false; ok.textContent = 'Guardar'; erro.textContent = 'A foto não subiu. Confere a internet e tenta de novo.'; erro.hidden = false; return; } } continue; } let val = els[c.nome].value.trim(); if (c.tipo === 'numero' || c.tipo === 'valor') { const n = +val.replace(/\./g, '').replace(',', '.'); val = val === '' ? '' : (isNaN(n) ? val : n); } if (c.obrigatorio && val === '') { erro.textContent = 'Falta preencher: ' + edRotulo(c); erro.hidden = false; return; } out[c.nome] = val; }
     for (const c of campos) if (c.valida && out[c.nome] && !VALIDA[c.valida](String(out[c.nome]).trim())) { marcaErro(c); erro.textContent = c.erro || ('Confere o campo ' + edRotulo(c) + '.'); erro.hidden = false; return; }   // campo com valida (data DD/MM/AAAA de verdade, número); "padrao" é o valor inicial, nunca regra (Sigma #151 rodada 2)
     for (const c of fotosDepois) { const l = els[c.nome].lista(), nov = l.filter(f => f.rd); try { ok.disabled = true; for (let k = 0; k < nov.length; k++) { ok.textContent = 'Subindo foto ' + (k + 1) + ' de ' + nov.length + '…'; nov[k].arq = await edSobeFoto(nov[k].file, nov[k].rd); delete nov[k].rd; } } catch (er) { ok.disabled = false; ok.textContent = 'Guardar'; erro.textContent = 'Uma foto não subiu. Confere a internet e tenta de novo (as que subiram ficam).'; erro.hidden = false; return; } ok.textContent = 'Guardar'; const arqs = l.map(f => f.arq); if (c.capa) { out[c.capa] = arqs[0] || ''; out[c.nome] = arqs.slice(1); } else out[c.nome] = arqs; }   // as fotos sobem só depois de tudo validado (4a)
-    ok.disabled = true; await aoSalvar(out); fecha();
+    ok.disabled = true; try { await aoSalvar(out); } catch (er) { ok.disabled = false; erro.textContent = er && er.avisa ? er.avisa : msgErro(er || {}, 'guardar'); erro.hidden = false; return; }   // v811: falha de gravação fica no formulário, com o motivo (sem internet, chave vencida...), e os dados digitados não se perdem
+    fecha();
   };
   card.append(form); ov.append(card); document.body.append(ov);
   if (pe) pe.style.background = 'linear-gradient(180deg, transparent, ' + getComputedStyle(card).backgroundColor + ' 22px)';   // o rodapé some por cima dos campos com a cor do próprio cartão
@@ -6763,12 +6764,34 @@ function abrePlanta(m) {   // planta com cara de AutoCAD (May 15:50); metade de 
     // Edição pelo app (May, 09/11/2026): coisa de cômodo editada/apagada/nova mora em casa/edicoes/planta.json (chave = cômodo|nome original), somada por cima da planta
     let OP = null; try { OP = await ovAbre('casa/edicoes/planta.json'); } catch (e) {}
     if (OP) { const por = {}; OP.itens.forEach(x => { por[x.id] = x; });
+      OP.itens.filter(x => x.tipo === 'comodo' && x.novo && !x.apagado && !d.comodos.some(z => z.nome === x.nome)).forEach(x => { d.comodos.push({ nome: x.nome, x: +x.x, y: +x.y, w: +x.w, h: +x.h, itens: [], obs: x.obs || '', _novo: true }); d.altura = Math.max(d.altura, +x.y + +x.h + 0.15); });   // v811: cômodo novo pelo app
       d.comodos.forEach(k => { const ch = it => k.nome + '|' + (typeof it === 'string' ? it : it.nome);
         k.itens = (k.itens || []).map(it => { const ob = typeof it === 'string' ? { nome: it } : { ...it }; ob._chave = ch(it); const o = por[ob._chave]; if (o && o.apagado) return null; if (o) ['nome', 'medida', 'onde'].forEach(f => { if (o[f] != null) ob[f] = o[f]; }); return ob; }).filter(Boolean);
-        OP.itens.filter(x => x.novo && !x.apagado && x.comodo === k.nome).forEach(x => k.itens.push({ nome: x.nome, medida: x.medida || '', onde: x.onde || '', _chave: x.id })); }); }
+        OP.itens.filter(x => x.novo && !x.apagado && x.comodo === k.nome).forEach(x => k.itens.push({ nome: x.nome, medida: x.medida || '', onde: x.onde || '', ...(x.nivel ? { nivel: +x.nivel } : {}), _chave: x.id })); }); }
     const CAMPOS_CO = [{ nome: 'nome', rotulo: 'Nome', tipo: 'texto', obrigatorio: true }, { nome: 'medida', rotulo: 'Medida', tipo: 'texto' }, { nome: 'onde', rotulo: 'Onde fica', tipo: 'texto' }];
     const recarrega = k => { plantaSel = k.nome; desenhaTela(); };
-    const lancaCoisa = k => edFormulario({ titulo: 'Coisa nova em ' + k.nome, campos: CAMPOS_CO, aoSalvar: async v => { const id = k.nome + '|' + v.nome; if (OP) await OP.op({ tipo: 'lanca', item: { id: id + '|' + Date.now().toString(36), novo: true, comodo: k.nome, ...v, criado: edAgora() } }, 'Coisa nova na planta pelo app'); recarrega(k); } });
+    const casaGrava = async (op, msg) => {   // v811: grava e espera; se nao guardou, volta como estava e diz o motivo
+      const antes = JSON.parse(JSON.stringify(OP.itens)); edAplica(OP.itens, op, true);
+      const ok = await gravaJson('casa/edicoes/planta.json', dd => { dd.itens = dd.itens || []; edAplica(dd.itens, op, true); }, msg, { itens: [] });
+      if (ok) return; OP.itens.splice(0, OP.itens.length, ...antes);
+      let motivo; try { const r = await api(apiDe('casa/edicoes/planta.json')); if (r.ok || r.status === 404) motivo = 'O GitHub recusou a gravação porque o arquivo mudou ao mesmo tempo. Toca em Guardar de novo.'; else throw erroDe(r.status); } catch (e) { motivo = msgErro(e, 'guardar na planta'); }
+      throw { avisa: motivo };
+    };
+    const CAMPOS_NV = (nivel, ini) => [{ nome: 'comodo', rotulo: 'Cômodo', tipo: 'escolha', opcoes: [['', 'Escolhe o cômodo']].concat(d.comodos.map(z => z.nome)), padrao: ini || '', precisa: true }, { nome: 'nome', rotulo: nivel === 3 ? 'Nome do item' : 'Nome do móvel', tipo: 'texto', precisa: true }, { nome: 'medida', rotulo: 'Medida', tipo: 'texto' }, { nome: 'onde', rotulo: 'Onde fica', tipo: 'texto' }];
+    const novaCoisa = (nivel, k0) => { if (!OP) { showNote('Sem conexão com o GitHub agora: não dá para guardar. Confere a internet.', true); return; } edFormulario({ titulo: nivel === 3 ? 'Item novo' : 'Móvel novo', campos: CAMPOS_NV(nivel, (k0 || {}).nome), aoSalvar: async v => {
+      const k = d.comodos.find(z => z.nome === v.comodo), nome = String(v.nome || '').trim(); if (!k) throw { avisa: 'Esse cômodo não existe mais na planta. Escolhe outro.' };
+      if (!nome) throw { avisa: 'Falta preencher o nome.' }; if ((k.itens || []).some(it => String(typeof it === 'string' ? it : it.nome).toLowerCase() === nome.toLowerCase())) throw { avisa: 'Já tem "' + nome + '" em ' + k.nome + '. Muda o nome ou edita o que já existe.' };
+      await casaGrava({ tipo: 'lanca', item: { id: k.nome + '|' + nome + '|' + Date.now().toString(36), novo: true, comodo: k.nome, nome, medida: String(v.medida || '').trim(), onde: String(v.onde || '').trim(), nivel, criado: edAgora() } }, (nivel === 3 ? 'Item' : 'Móvel') + ' novo na planta pelo app'); recarrega(k); } }); };
+    const novoComodo = () => { if (!OP) { showNote('Sem conexão com o GitHub agora: não dá para guardar. Confere a internet.', true); return; }
+      const fim = Math.max(...d.comodos.map(z => z.y + z.h)), num2 = v => parseFloat(String(v).replace(',', '.')), fmt = v => String(Math.round(v * 100) / 100).replace('.', ',');
+      edFormulario({ titulo: 'Cômodo novo', campos: [{ nome: 'nome', rotulo: 'Nome do cômodo', tipo: 'texto', precisa: true }, { nome: 'w', rotulo: 'Largura (m)', tipo: 'numero', precisa: true, valida: 'numero', erro: 'A largura é um número em metros, por exemplo 2,5.', meia: true }, { nome: 'h', rotulo: 'Comprimento (m)', tipo: 'numero', precisa: true, valida: 'numero', erro: 'O comprimento é um número em metros, por exemplo 3.', meia: true }, { nome: 'x', rotulo: 'Posição X (m)', tipo: 'numero', padrao: '0,15', valida: 'numero', erro: 'A posição X é um número em metros.', meia: true }, { nome: 'y', rotulo: 'Posição Y (m)', tipo: 'numero', padrao: fmt(fim + 0.3), valida: 'numero', erro: 'A posição Y é um número em metros.', meia: true }], aoSalvar: async v => {
+        const nome = String(v.nome || '').trim(), w = num2(v.w), h = num2(v.h), x = v.x === '' ? 0.15 : num2(v.x), y = v.y === '' ? fim + 0.3 : num2(v.y);
+        if (!nome) throw { avisa: 'Falta preencher o nome do cômodo.' }; if (d.comodos.some(z => z.nome.toLowerCase() === nome.toLowerCase())) throw { avisa: 'Já existe um cômodo chamado "' + nome + '". Escolhe outro nome.' };
+        if (!(w > 0 && h > 0) || w > 60 || h > 60) throw { avisa: 'Largura e comprimento precisam ser maiores que zero e em metros (até 60).' }; if (!(x >= 0 && y >= 0)) throw { avisa: 'A posição não pode ser negativa.' };
+        if (x + w > d.largura + 0.01) throw { avisa: 'Não cabe: o terreno tem ' + num0(d.largura) + ' m de largura e esse cômodo termina em ' + num0(x + w) + ' m. Diminui a largura ou a posição X.' };
+        const bate = d.comodos.find(z => x < z.x + z.w - 0.01 && x + w > z.x + 0.01 && y < z.y + z.h - 0.01 && y + h > z.y + 0.01); if (bate) throw { avisa: 'Esse espaço já é de "' + bate.nome + '". Muda a posição Y (abaixo de tudo: ' + fmt(fim + 0.3) + ').' };
+        await casaGrava({ tipo: 'lanca', item: { id: 'comodo|' + nome + '|' + Date.now().toString(36), tipo: 'comodo', novo: true, nome, x, y, w, h, criado: edAgora() } }, 'Cômodo novo na planta pelo app'); plantaSel = nome; desenhaTela(); } }); };
+    const novosBt = elD('div', 'pl-novos'); [['Cômodo', () => novoComodo()], ['Móvel', () => novaCoisa(2, sel)], ['Item', () => novaCoisa(3, sel)]].forEach(([t, fn]) => novosBt.append(botaoNovo(t, fn)));   // v811 (#565): botoes com palavra, fora da area que rola
     const editaCoisa = (k, ci) => edFormulario({ titulo: 'Editar ' + ci.nome, campos: CAMPOS_CO, v: ci, aoSalvar: async v => { if (OP) await OP.op({ tipo: 'edita', id: ci.chave, v, quando: edAgora() }, 'Coisa da planta editada pelo app'); recarrega(k); }, apagarForte: 'Apagar ' + (ci.nome.length > 26 ? ci.nome.slice(0, 25).trim() + '…' : ci.nome), aoApagar: async () => { if (OP) await OP.op({ tipo: 'apaga', id: ci.chave, on: true, quando: edAgora() }, 'Coisa da planta apagada pelo app (fica guardada)'); recarrega(k); edFaixaDesfazer((ci.nome.length > 26 ? ci.nome.slice(0, 25).trim() + '…' : ci.nome) + ' apagado', async () => { if (OP) await OP.op({ tipo: 'apaga', id: ci.chave, on: false, quando: edAgora() }, 'Apagado desfeito pelo app'); recarrega(k); }); } });
     const num0 = v => String(Math.round(v * 100) / 100).replace('.', ',');
     const NS = 'http://www.w3.org/2000/svg', ns = (t, at) => { const e = document.createElementNS(NS, t); Object.entries(at || {}).forEach(([a, v]) => e.setAttribute(a, v)); return e; };
@@ -6962,7 +6985,7 @@ function abrePlanta(m) {   // planta com cara de AutoCAD (May 15:50); metade de 
     };
     const info = elD('div', 'pl-info'), topo = elD('div', 'pl-info-topo'), nomeEl = elD('b', '', 'Casa inteira'), sub = elD('span', '', ''), m2El = elD('em', 'pl-m2', ''), nav = elD('nav', 'pl-abas'), corpo = elD('div', 'pl-corpo');
     const inteira = elD('button', 'pl-volta'); inteira.type = 'button'; inteira.innerHTML = icone('home'); inteira.setAttribute('aria-label', 'Casa inteira'); inteira.onclick = () => toca(null);
-    const tt = elD('div', 'pl-tt'); tt.append(nomeEl, sub); topo.append(tt, m2El, inteira); info.append(topo, nav, corpo);   // v795 (#451 fase 4): cartão do cômodo com m² ao lado do nome, fora do desenho (não tampa nada)
+    const tt = elD('div', 'pl-tt'); tt.append(nomeEl, sub); topo.append(tt, m2El, inteira); info.append(topo, nav, novosBt, corpo);   // v795 (#451 fase 4): cartão do cômodo com m² ao lado do nome, fora do desenho (não tampa nada)
     const surge = els => els.forEach((el, k) => { if (!semMov && el.animate) el.animate([{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], { duration: 320, delay: 60 + k * 50, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' }); });
     let abaAt = 0, abasAt = [];
     const pintaAbas = (abas, ini) => {   // embaixo as informações em abas; a de cima nunca sai (May 16:50)
@@ -7009,14 +7032,13 @@ function abrePlanta(m) {   // planta com cara de AutoCAD (May 15:50); metade de 
       enquadra(k.x, k.y, k.w, k.h, Math.max(k.w, k.h) * 0.12 + 0.3); if (nivel < 2) liga(2);
       nomeEl.textContent = k.nome; sub.textContent = num(k.w) + ' × ' + num(k.h) + ' m'; m2El.textContent = num(areaDe(k)) + ' m²'; m2El.hidden = false; coord.textContent = 'X ' + num(k.x) + '  Y ' + num(k.y); cabecalho({ icone: 'home', sub: k.nome });
       const abas = [['Coisas · ' + k.coisas.length, cp => {
-        const nvC = elD('button', 'pl-bt on', '+ Coisa'); nvC.type = 'button'; nvC.onclick = () => lancaCoisa(k);
-        if (!k.coisas.length) { cp.append(elD('p', 'p-nota', k.obs || 'Ainda não tem nada anotado daqui.'), nvC); return; }
+        if (!k.coisas.length) { cp.append(elD('p', 'p-nota', k.obs || 'Ainda não tem nada anotado daqui.')); return; }
         const ul = elD('ul', 'pl-lista'); k.coisas.forEach(ci => { const li = elD('li', 'pl-toca pl-coisa'); li.dataset.n = ci.n; const ic = ns('svg', { viewBox: '-.1 -.1 1.2 1.2', class: 'pl-ic', preserveAspectRatio: 'xMidYMid meet' }); ci.tp[3].forEach(p => ic.append(ns('path', { d: p, 'vector-effect': 'non-scaling-stroke' })));
           const cab = elD('div', 'pl-coisa-h'), campo = (r, v, vazio) => { const f = elD('div', 'pl-campo' + (v ? '' : ' vazio')); f.append(elD('small', '', r), elD('span', '', v || vazio)); return f; };   // v795 (#451 fase 4): ícone e nome em cima, Medida (com a origem) e Onde lado a lado, nº do desenho em chip
           cab.append(ic, elD('b', '', ci.nome)); if (ci.numerado) cab.append(elD('em', 'pl-chip', String(ci.n + 1))); cab.append(edMini('note', 'Editar', () => editaCoisa(k, ci)));
           const cc = elD('div', 'pl-coisa-c'); cc.append(campo('Medida', ci.medida, 'Sem medida anotada'), campo('Onde', ci.onde, 'Não anotado')); li.append(cab, cc);
           if (!ci.desenhar) li.classList.add('fora'); if (ci.projeto) li.classList.add('projeto'); li.onclick = () => tocaCoisa(ci); ul.append(li); });
-        cp.append(ul, nvC, elD('p', 'p-nota', 'O lugar no desenho é aproximado quando só se sabe a parede. Apagada = fica na parede ou em cima de outra coisa.')); marcaLista();
+        cp.append(ul, elD('p', 'p-nota', 'O lugar no desenho é aproximado quando só se sabe a parede. Apagada = fica na parede ou em cima de outra coisa.')); marcaLista();
       }], ['Medidas', cp => { const ul = elD('ul', 'pl-med'); [['Largura', num(k.w) + ' m'], ['Comprimento', num(k.h) + ' m'], ['Área', num(areaDe(k)) + ' m²'], ['Perímetro', num(2 * (k.w + k.h)) + ' m'], ['Posição', 'X ' + num(k.x) + ' · Y ' + num(k.y)]].forEach(([a, b]) => { const li = elD('li'); li.append(elD('span', '', a), elD('b', '', b)); ul.append(li); }); cp.append(ul); }]];
       abas.push(['Legenda', legenda]);
       if ((k.tomadas || []).length) abas.splice(1, 0, ['Tomadas · ' + k.tomadas.length, cp => { const ul = elD('ul', 'pl-med'); k.tomadas.forEach(t => { const li = elD('li'); li.append(elD('span', '', t)); ul.append(li); }); cp.append(ul, elD('p', 'p-nota', 'Da May em 21/10 (casa/TOMADAS-DA-CASA-21-10-2026.md).')); }]);   // tomadas de cada cômodo, do levantamento dela
@@ -10907,6 +10929,8 @@ async function abreCatalogo() {
     try { catalogo = JSON.parse(await lerArquivo('catalogo/catalogo.json')); }
     catch (e) { p.textContent = msgErro(e, 'abrir o catálogo'); return; }
     p.textContent = 'Atualizado em ' + catalogo.atualizado + ' · sempre do mais barato pro mais caro.';
+    try { CAT_OV = await ovAbre('catalogo/edicoes.json'); } catch (e) { CAT_OV = null; }   // v811 (#565): itens novos feitos pelo app moram em catalogo/edicoes.json, somados por cima
+    if (CAT_OV) CAT_OV.itens.filter(x => x.novo && !x.apagado).forEach(x => { const cat = catalogo.categorias.find(z => z.nome === x.categoria); if (!cat || cat.itens.some(i => i._id === x.id)) return; const it = { _id: x.id, nome: x.nome, preco: +x.preco || 0, unidade: x.unidade || '', medidas: x.medidas || '', detalhe: x.detalhe || '', links: x.link ? [['Ver na loja', x.link]] : [] }; const k = cat.itens.findIndex(i => it.preco > 0 && i.preco > it.preco); if (k < 0) cat.itens.push(it); else cat.itens.splice(k, 0, it); });
     c.classList.add('cat-tela'); const grade = document.createElement('div'); grade.className = 'cat-grade'; c.append(grade);   // Catálogo com cara própria (May 08/11 12:18): prateleira em grade, cada categoria um bloco com o menor preço em destaque
     catalogo.categorias.forEach(cat => {
       const com = cat.itens.filter(it => it.preco > 0), menor = com.reduce((a, b) => (!a || b.preco < a.preco) ? b : a, null), esc = cat.itens.find(it => it.escolhido);
@@ -10921,7 +10945,24 @@ async function abreCatalogo() {
       }
       grade.append(b);
     });
+    c.append(botaoNovo('Item', () => novoItemCatalogo(null)));
   });
+}
+let CAT_OV = null;
+function novoItemCatalogo(cat0) {   // v811 (#565): + Item no Catálogo, na categoria da tela ou escolhendo uma
+  if (!CAT_OV) { showNote('Sem conexão com o GitHub agora: não dá para guardar. Confere a internet.', true); return; }
+  const cats = catalogo.categorias, num2 = v => parseFloat(String(v).replace(/\./g, '').replace(',', '.'));
+  edFormulario({ titulo: 'Item novo', campos: [{ nome: 'categoria', rotulo: 'Categoria', tipo: 'escolha', opcoes: [['', 'Escolhe a categoria']].concat(cats.map(z => z.nome)), padrao: cat0 ? cat0.nome : '', precisa: true }, { nome: 'nome', rotulo: 'Nome do item', tipo: 'texto', precisa: true }, { nome: 'preco', rotulo: 'Preço (R$)', tipo: 'valor', valida: 'numero', erro: 'O preço é um número, por exemplo 349,90.', meia: true }, { nome: 'unidade', rotulo: 'Unidade', tipo: 'texto', meia: true }, { nome: 'medidas', rotulo: 'Medidas', tipo: 'texto' }, { nome: 'link', rotulo: 'Link da loja', tipo: 'texto' }, { nome: 'detalhe', rotulo: 'Detalhe', tipo: 'texto_longo' }], aoSalvar: async v => {
+    const cat = cats.find(z => z.nome === v.categoria), nome = String(v.nome || '').trim(), link = String(v.link || '').trim(), preco = v.preco === '' ? 0 : typeof v.preco === 'number' ? v.preco : num2(v.preco);   // o campo valor ja devolve numero
+    if (!cat) throw { avisa: 'Essa categoria não existe mais no catálogo. Escolhe outra.' }; if (!nome) throw { avisa: 'Falta preencher o nome do item.' };
+    if (!(preco >= 0)) throw { avisa: 'O preço precisa ser um número, por exemplo 349,90.' }; if (link && !linkSeguro(link)) throw { avisa: 'O link precisa começar com http:// ou https://.' };
+    if (cat.itens.some(i => i.nome.toLowerCase() === nome.toLowerCase())) throw { avisa: 'Já tem "' + nome + '" em ' + cat.nome + '. Muda o nome.' };
+    const item = { id: 'cat|' + edNovoId(nome), novo: true, categoria: cat.nome, nome, preco, unidade: String(v.unidade || '').trim(), medidas: String(v.medidas || '').trim(), detalhe: String(v.detalhe || '').trim(), link, criado: edAgora() };
+    const antes = JSON.parse(JSON.stringify(CAT_OV.itens)); edAplica(CAT_OV.itens, { tipo: 'lanca', item }, true);
+    const ok = await gravaJson('catalogo/edicoes.json', dd => { dd.itens = dd.itens || []; edAplica(dd.itens, { tipo: 'lanca', item }, true); }, 'Item novo no catálogo pelo app', { itens: [] });
+    if (!ok) { CAT_OV.itens.splice(0, CAT_OV.itens.length, ...antes); let motivo; try { const r = await api(apiDe('catalogo/edicoes.json')); if (r.ok || r.status === 404) motivo = 'O GitHub recusou a gravação porque o arquivo mudou ao mesmo tempo. Toca em Guardar de novo.'; else throw erroDe(r.status); } catch (e) { motivo = msgErro(e, 'guardar no catálogo'); } throw { avisa: motivo }; }
+    { const it = { _id: item.id, nome, preco, unidade: item.unidade, medidas: item.medidas, detalhe: item.detalhe, links: link ? [['Ver na loja', link]] : [] }, k = cat.itens.findIndex(i => it.preco > 0 && i.preco > it.preco); if (k < 0) cat.itens.push(it); else cat.itens.splice(k, 0, it); }
+    desenhaTela(); } });
 }
 const linkSeguro = u => /^https?:\/\//i.test(String(u || '').trim());
 const freteDe = it => /frete gr[aá]tis/i.test(it.detalhe || '') ? ['frete grátis', 1] : ['frete: consultar no app', 0];
@@ -10951,6 +10992,7 @@ function abreCategoria(cat) {
       el.onkeydown = e => { if (e.key === 'Enter') abreItem(cat, it); };
       c.append(el);
     });
+    c.append(botaoNovo('Item', () => novoItemCatalogo(cat)));
   });
 }
 function abreItem(cat, it) {   // detalhe: foto grande (toque amplia), dados, links, "Gostei" e anotação pra Lyra
