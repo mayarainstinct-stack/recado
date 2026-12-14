@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-14.822">
+<meta name="app-versao" content="2026-12-14.823">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <title>Recados</title>
@@ -21,7 +21,7 @@
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap" media="print" onload="this.media='all'">
 <script>if (location.hash === '#diagnostico') document.documentElement.classList.add('abre-diag');</script><!-- #469: veio da Máquinas: pinta escuro desde o 1º quadro, sem o fundo claro do app enquanto o script carrega -->
-<link rel="stylesheet" href="base.css?v=2026-12-14.822"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-14.823"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -47,6 +47,7 @@
   <main id="lista" hidden></main>
   <button type="button" id="nova" hidden>+ Nova conversa</button>
   <div id="fixa" hidden></div>
+  <div class="selo-velho" id="selo-geral" role="status" hidden></div>
   <main id="feed"></main>
 
   <div class="note" id="note" role="alert" hidden></div>
@@ -73,6 +74,7 @@
 
 <div class="painel" id="painel" hidden>
   <div class="p-topo"><button type="button" id="p-voltar" aria-label="Voltar" data-i="back"></button><h2 id="p-tit">Menu</h2><button type="button" id="p-anotar" aria-label="Escrever sobre esta tela" data-i="note"></button><button type="button" id="p-mais" aria-label="Mais opções" aria-haspopup="menu" data-i="more"></button></div>
+  <div class="selo-velho" id="selo-painel" role="status" hidden></div>
   <div class="p-corpo" id="p-corpo"></div>
   <button type="button" class="p-voltar-baixo" id="p-voltar-baixo" aria-label="Voltar" data-i="back"></button>
   <div id="p-extra" hidden></div>
@@ -1910,7 +1912,7 @@ async function carregar() {
     const f = await gh('GET').finally(() => syncEl.classList.remove('on'));
     if (FILE !== arq || gen !== leituraGen) return f;   // trocou de conversa, ou saiu antes de um PUT nosso (traria a caixa sem a mensagem)
     // mesmo sha da última leitura já aplicada na tela: nada mudou, pula decode + parse + comparação (o 304 só poupa a rede, o corpo vem igual)
-    if (!forcar && f.sha && shaLido === arq + '|' + f.sha) { ultimaLeituraOk = Date.now(); showNote(''); return f; }
+    if (!forcar && f.sha && shaLido === arq + '|' + f.sha) { ultimaLeituraOk = Date.now(); marcaCaixaFresca(arq); showNote(''); return f; }
     let md = ''; try { md = b64decode(f.content); } catch (e2) {}
     if (gravado && gravado.arq === arq && Date.now() < gravado.ate && md && !jaGravado(md, gravado.linhas)) return f;   // API ainda com a versão de antes do PUT
     if (md) ultimaLeitura = { arq, f };
@@ -1918,14 +1920,15 @@ async function carregar() {
     let items; try { if (!md) throw 0; items = parse(md, arq); } catch (e2) { items = lastItems; }   // md malformado não trava a conversa já carregada
     // _raw cobre nome, carimbo, foto, áudio, citação e opções da linha; _linha = posição (Excluir); day = dia herdado/virada
     const same = items.length === lastItems.length && items.every((it, i) => { const o = lastItems[i]; return it._raw === o._raw && it._linha === o._linha && it.text === o.text && it.day === o.day && it.lida === o.lida && it.transcricao === o.transcricao; });
-    ultimaLeituraOk = Date.now();
+    ultimaLeituraOk = Date.now(); marcaCaixaFresca(arq);
     if (!forcar && tocando()) { showNote(''); return f; }   // áudio tocando: redesenhar recriava o <audio> e cortava; ao pausar ele busca de novo
     if (!same || forcar) { forcar = false; if (items.length < shown) shown = items.length; lastItems = items; render(items); if (md) store.set('caixa-' + arq, md); if (!same) ultimaMudanca = Date.now(); }   // guarda a cópia no aparelho
     shaLido = md ? arq + '|' + f.sha : null;   // só depois de aplicar: com áudio tocando (return acima) a próxima leitura ainda redesenha
     showNote(''); return f;
   }
-  catch (e) { if (FILE === arq) showNote(msgErro(e, 'ler a caixa'), true); throw e; }
+  catch (e) { if (FILE === arq) { showNote(msgErro(e, 'ler a caixa'), true); if (lastItems.length) pintaSelo(document.getElementById('selo-geral'), +store.get('caixa-hora-' + arq) || 1); } throw e; }   // v823: a conversa na tela é a cópia guardada: diz de que hora
 }
+function marcaCaixaFresca(arq) { store.set('caixa-hora-' + arq, String(Date.now())); pintaSelo(document.getElementById('selo-geral'), 0); }
 
 // ---- Fotos: ficam no repo privado em recados-fotos/; a página baixa com a chave e mostra.
 const fotos = {};
@@ -2887,15 +2890,35 @@ let conversas = [], sigLista = '', ultimaLista = 0, carregandoLista = null;
 const CACHE_DADOS = 'recados-dados-v1', DADOS_OK = /^(menu|casa|contas|categorias|saude)\/.+\.(json|md)$/i, dadosAntigos = {};
 const chaveDado = arq => new Request('https://dados.local/' + encodeURI(arq));
 const DADOS_LS = /^(menu\/(menu|pos-cirurgia|agenda|checklist|planos|edicoes\/checklist)\.json|saude\/)/i;   // o que é importante sem internet também vai pro localStorage (May, 10/11/2026)
-async function dadoGuarda(arq, t) { if (DADOS_LS.test(arq)) { try { localStorage.setItem('dado:' + arq, t); } catch (e) {} } try { const c = await caches.open(CACHE_DADOS); await c.put(chaveDado(arq), new Response(t)); } catch (e) {} }
-async function dadoLe(arq) { try { const r = await (await caches.open(CACHE_DADOS)).match(chaveDado(arq)); if (r) return await r.text(); } catch (e) {} try { return localStorage.getItem('dado:' + arq); } catch (e) { return null; } }
+async function dadoGuarda(arq, t) {
+  const q = Date.now();   // v823: a hora em que a cópia foi guardada, pro selo "Sem conexão: mostrando a versão de HH:MM"
+  if (DADOS_LS.test(arq)) { try { localStorage.setItem('dado:' + arq, t); localStorage.setItem('dadoq:' + arq, String(q)); } catch (e) { registraErro('cópia ' + arq, e); } }
+  try { const c = await caches.open(CACHE_DADOS); await c.put(chaveDado(arq), new Response(t, { headers: { 'x-quando': String(q) } })); } catch (e) { registraErro('cópia ' + arq, e); }
+}
+async function dadoLe(arq) {   // { t, q }: o texto guardado e a hora em que foi guardado (q = 1 quando a cópia é de antes do selo e não tem hora)
+  try { const r = await (await caches.open(CACHE_DADOS)).match(chaveDado(arq)); if (r) return { t: await r.text(), q: +r.headers.get('x-quando') || 1 }; } catch (e) { registraErro('ler cópia ' + arq, e); }
+  try { const t = localStorage.getItem('dado:' + arq); return t === null ? null : { t, q: +localStorage.getItem('dadoq:' + arq) || 1 }; } catch (e) { registraErro('ler cópia ' + arq, e); return null; }
+}
+// Selo de dado velho (v823): um só mecanismo. Quem desenha pergunta aqui; some sozinho quando a leitura fresca chega.
+const horaSelo = q => { if (!(q > 1)) return 'a última guardada neste aparelho'; const d = new Date(q), hj = new Date(); return 'a versão de ' + (d.toDateString() === hj.toDateString() ? '' : pad(d.getDate()) + '/' + pad(d.getMonth() + 1) + ' ') + horaDe(q); };
+function pintaSelo(el, q) { if (!q) { el.hidden = true; el.textContent = ''; return; } el.textContent = 'Sem conexão: mostrando ' + horaSelo(q); el.hidden = false; }
+let leituraTela = {};   // arquivos lidos desde que a tela do painel foi desenhada
+function atualizaSeloPainel() {
+  const selo = document.getElementById('selo-painel'); if (!selo) return;
+  const qs = document.getElementById('painel').hidden ? [] : Object.keys(leituraTela).map(a => dadosAntigos[a]).filter(Boolean);
+  pintaSelo(selo, qs.length ? Math.min(...qs) : 0);
+}
 async function lerArquivo(arq) {
   if (!DADOS_OK.test(arq)) return (await apiOk(apiDe(arq), RAW)).text();
+  leituraTela[arq] = 1;
+  try { return await lerArquivoCacheavel(arq); } finally { atualizaSeloPainel(); }
+}
+async function lerArquivoCacheavel(arq) {
   let t = null, erro = null;
   try { t = await (await apiOk(apiDe(arq), RAW)).text(); if (/\.json$/i.test(arq)) JSON.parse(t); } catch (e) { erro = e; }
   if (!erro) { delete dadosAntigos[arq]; dadoGuarda(arq, t); return t; }
   const velho = await dadoLe(arq);
-  if (velho !== null) { dadosAntigos[arq] = true; return velho; }
+  if (velho !== null) { dadosAntigos[arq] = velho.q; return velho.t; }
   if (t !== null) return t;   // JSON inválido e nada guardado: devolve como veio
   throw erro;
 }
@@ -2974,7 +2997,7 @@ function desenhaLista() {
 function mostraLista() { if (!gravador) soltaMicStream();   // saiu da conversa: solta o microfone
   FILE = null; API = null; nomeConv = ''; fotoConv = ''; logoEl.style.backgroundImage = ''; convAv.style.backgroundImage = ''; convAv.hidden = true;
   voltar.hidden = true; logoEl.hidden = false; tituloEl.textContent = nomeApp();
-  feed.hidden = true; fixaEl.hidden = true; form.hidden = true; citando.hidden = true; desce.hidden = true; lista.hidden = false; novaBtn.hidden = false;
+  pintaSelo(document.getElementById('selo-geral'), 0); feed.hidden = true; fixaEl.hidden = true; form.hidden = true; citando.hidden = true; desce.hidden = true; lista.hidden = false; novaBtn.hidden = false;
   mostraFazendo(''); showNote(''); menu.hidden = true; onlineBadge.hidden = true; onlinePop.hidden = true; cancelAnimationFrame(anelQuadro); anelValor = 0; anelDesenha(0); semanaEl.hidden = false;   // troca de conversa: anel volta a 0 e enche de novo
   if (conversas.length) desenhaLista();
   carregaLista().catch(() => {});
@@ -2997,7 +3020,7 @@ function abrir(c) {
   shown = -1; lastItems = []; janela = 10; inicio = 0; forcar = true; carregando = null;
   novasLaEmCima = 0; desceQtd.hidden = true; desce.hidden = true;
   respondendo = null; citando.hidden = true; mostraFazendo(''); showNote('');
-  delete feed.dataset.jaAbriu;
+  delete feed.dataset.jaAbriu; pintaSelo(document.getElementById('selo-geral'), 0);
   lista.hidden = !largo(); novaBtn.hidden = !largo(); feed.hidden = false; feed.replaceChildren(); recolocaPendentes(); form.hidden = false;
   if (largo()) desenhaLista();
   voltar.hidden = !MODO_WEB || largo(); logoEl.hidden = !voltar.hidden ? true : false; tituloEl.textContent = c.nome;
@@ -3171,7 +3194,7 @@ function cabecalho({ icone: ic, sub, acao } = {}) {
 function botaoNovo(rotulo, fn, sec) { const b = elD('button', 'nv-mais' + (sec ? ' nv-mais-2' : ''), '+ ' + rotulo); b.type = 'button'; b.onclick = fn; return b; }   // botão de criar com palavra, junto da lista (mesmo desenho do "+ Música" da Música; Sigma #564: o "+" redondo sozinho não dizia o que fazia)
 function cabecalhoGenerico() { pTopo.classList.remove('proprio'); pTopo.querySelector('.p-ic')?.remove(); pTopo.querySelector('.p-acao')?.remove(); pSub.textContent = ''; pSub.hidden = true; pMais.hidden = false; }
 function desenhaTela() {
-  sincTrab();
+  sincTrab(); leituraTela = {}; atualizaSeloPainel();   // v823: a tela nova começa sem selo; ele volta se algo que ela ler vier da cópia
   const nAnt = desenhaTela.n || 0; desenhaTela.n = pilha.length; pCorpo.classList.remove('tela-dir', 'tela-esq');
   if (pilha.length !== nAnt && nAnt && !painel.hidden && pCorpo.firstChild && !matchMedia('(prefers-reduced-motion: reduce)').matches) {   // trocar de tela: uma empurra a outra (#110, Sigma 21:36): a velha sai pro lado oposto enquanto a nova entra
     const vai = pilha.length > nAnt ? 'tela-sai-esq' : 'tela-sai-dir', r = pCorpo.getBoundingClientRect(), g = pCorpo.cloneNode(true); g.removeAttribute('id'); g.classList.add('tela-velha', vai); g.setAttribute('aria-hidden', 'true'); g.inert = true;
@@ -6397,16 +6420,10 @@ function abreContraste(m) {
   });
 }
 // ===== Configurações (May, 09/11/2026): config/app.json no Inst; cada parâmetro tem padrão no código; sem o arquivo, vale o padrão (o app nunca para por causa da config)
-const CFG_PADRAO = { nomeApp: 'Recados', telaInicial: 'geral', trabalhaAtivo: true, diasDeTrabalho: [1, 2, 3, 4, 5], horaTrabalhoInicio: 8, horaTrabalhoFim: 18, almocoInicio: 12, almocoFim: 13, treinoAbrirSozinho: true, vibracao: true, folgas: [] };   // folgas: ['DD/MM/AAAA'] = dia sem Trabalho (viagem, férias)
+const CFG_PADRAO = { nomeApp: 'Recados', telaInicial: 'geral', treinoAbrirSozinho: true, vibracao: true };   // v823: acabou o modo Trabalho; trabalhaAtivo, dias, horas, almoço e folgas não são mais lidos nem mostrados (o config/app.json guarda o que já tinha)
 const CFG_CAMPOS = [   // o que aparece na tela de Configurações, na ordem
   { nome: 'nomeApp', rotulo: 'Nome do app', tipo: 'texto' },
   { nome: 'telaInicial', rotulo: 'Ao abrir o app, ir pra', tipo: 'escolha', opcoes: [['geral', 'A conversa'], ['menu', 'O Menu']], ajuda: 'Toque duplo no nome da conversa (ou no título do Menu) troca entre os dois.' },
-  { nome: 'trabalhaAtivo', rotulo: 'Trabalho no horário do serviço', tipo: 'sim_nao', ajuda: 'Desligado, o app não troca sozinho pro Trabalho.' },
-  { nome: 'diasDeTrabalho', rotulo: 'Dias de trabalho', tipo: 'dias' },
-  { nome: 'horaTrabalhoInicio', rotulo: 'Começa às (hora)', tipo: 'numero' },
-  { nome: 'horaTrabalhoFim', rotulo: 'Termina às (hora)', tipo: 'numero' },
-  { nome: 'almocoInicio', rotulo: 'Almoço começa às (hora)', tipo: 'numero' },
-  { nome: 'almocoFim', rotulo: 'Almoço termina às (hora)', tipo: 'numero' },
   { nome: 'treinoAbrirSozinho', rotulo: 'Abrir o Treino sozinho na hora da academia', tipo: 'sim_nao' },
   { nome: 'vibracao', rotulo: 'Vibrar ao gravar áudio', tipo: 'sim_nao' }
 ];
@@ -6430,15 +6447,15 @@ function abreConfig() {
       const ok = await gravaJson('config/app.json', d => { d[k] = v; }, 'Configuração pelo app: ' + k, { sobre: 'Configurações do app da May. O app lê e grava aqui pelas Configurações.' });
       status.textContent = ok ? 'Guardado.' : 'Não guardou no GitHub: confere a internet.';
     };
-    const ABAS = [['aparelho', 'Do aparelho'], ['trabalho', 'Trabalho'], ['horarios', 'Horários'], ['treino', 'Treino']], ABA_DE = { nomeApp: 'aparelho', telaInicial: 'aparelho', vibracao: 'aparelho', trabalhaAtivo: 'trabalho', diasDeTrabalho: 'trabalho', horaTrabalhoInicio: 'horarios', horaTrabalhoFim: 'horarios', almocoInicio: 'horarios', almocoFim: 'horarios', treinoAbrirSozinho: 'treino' };   // no celular, aba em vez de rolagem comprida (May 09/11)
-    const paginas = {}; ABAS.forEach(([id]) => { paginas[id] = elD('div', 'cf-pagina'); }); const duo = elD('div', 'cf-duo'); paginas.horarios.append(duo);
+    const ABAS = [['aparelho', 'Do aparelho'], ['treino', 'Treino']], ABA_DE = { nomeApp: 'aparelho', telaInicial: 'aparelho', vibracao: 'aparelho', treinoAbrirSozinho: 'treino' };   // no celular, aba em vez de rolagem comprida (May 09/11)
+    const paginas = {}; ABAS.forEach(([id]) => { paginas[id] = elD('div', 'cf-pagina'); }); 
     CFG_CAMPOS.forEach(f => {
       const lb = elD('div', 'cf-linha'); lb.append(elD('span', 'cf-nome', f.rotulo)); if (f.ajuda) lb.append(elD('small', '', f.ajuda));
       if (f.tipo === 'sim_nao') { const b = elD('button', 'cf-chave'); b.type = 'button'; b.setAttribute('role', 'switch'); const pinta = () => { b.setAttribute('aria-checked', atual[f.nome] ? 'true' : 'false'); b.classList.toggle('on', !!atual[f.nome]); }; pinta(); b.onclick = () => { guarda(f.nome, !atual[f.nome]); pinta(); }; lb.classList.add('lado'); lb.append(b); }
       else if (f.tipo === 'dias') { const r = elD('div', 'cf-dias'); ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'].forEach((n, i) => { const b = elD('button', '', n); b.type = 'button'; const pinta = () => b.classList.toggle('on', (atual.diasDeTrabalho || []).includes(i)); pinta(); b.onclick = () => { const s = new Set(atual.diasDeTrabalho || []); s.has(i) ? s.delete(i) : s.add(i); guarda('diasDeTrabalho', [...s].sort()); pinta(); }; r.append(b); }); lb.append(r); }
       else if (f.tipo === 'escolha') { const s = elD('select'); f.opcoes.forEach(([v, t]) => { const o = elD('option', '', t); o.value = v; s.append(o); }); s.value = atual[f.nome]; s.onchange = () => guarda(f.nome, s.value); lb.append(s); }
       else { const i = elD('input'); i.type = f.tipo === 'numero' ? 'number' : 'text'; if (f.tipo === 'numero') { i.min = 0; i.max = 24; i.inputMode = 'numeric'; } i.value = atual[f.nome]; i.onchange = () => guarda(f.nome, f.tipo === 'numero' ? (+i.value || 0) : (i.value.trim() || CFG_PADRAO[f.nome])); lb.append(i); }
-      (f.tipo === 'numero' ? duo : paginas[ABA_DE[f.nome] || 'aparelho']).append(lb);
+      paginas[ABA_DE[f.nome] || 'aparelho'].append(lb);
     });
     { const hrs = {}; const tr = (rot, k) => { const lb = elD('div', 'cf-linha'), i = elD('input'); hrs[k] = i; i.type = 'time'; lb.append(elD('span', 'cf-nome', rot), i); lerArquivo('menu/treino.json').then(t => { i.value = (JSON.parse(t).abrir || {})[k] || ''; }).catch(() => {});   // hora da academia mora no menu/treino.json, a mesma que o abrir sozinho usa (May 17/11 21:03)
       i.onchange = async () => { if (!/^\d\d:\d\d$/.test(i.value)) return; if (hrs.de && hrs.ate && hrs.de.value && hrs.ate.value && hrs.ate.value <= hrs.de.value) { status.textContent = 'O fim do treino tem que ser depois do começo.'; return; } const ok = await gravaJson('menu/treino.json', d => { d.abrir = d.abrir || {}; d.abrir[k] = i.value; }, 'Configuração pelo app: treino ' + k); status.textContent = ok ? 'Guardado.' : 'Não guardou no GitHub: confere a internet.'; }; paginas.treino.append(lb); };
