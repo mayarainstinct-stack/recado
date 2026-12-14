@@ -31,6 +31,9 @@ if (!window.ESCADA_GRAVACAO) { window.ESCADA_GRAVACAO = [600, 1200, 2500, 5000, 
   addEventListener('unhandledrejection', e => { const r = e && e.reason; registraErro(onde(), r && r.message != null ? r : 'promessa recusada: ' + limpa(r)); });
   window.registraErro = registraErro; window.erroAnel = erroAnel;
   let motivo = '';
+  // v826: todo fetch daqui tem tempo limite, o mesmo do app (20 s pra ler, 90 s pra enviar); estourou = demora, que repete pela escada
+  const tf = (url, op) => { const ctl = new AbortController(), envio = op && op.method && op.method !== 'GET', ms = envio ? 90000 : 20000, tm = setTimeout(() => ctl.abort(), window.socorroTempo || ms);
+    return fetch(url, Object.assign({}, op, { signal: ctl.signal })).finally(() => clearTimeout(tm)); };
   async function gravaLinha(linha, msg, arq) {
     const ok = await gravaLinha0(linha, msg, arq); if (!ok) registraErro('socorro: gravar na caixa', motivo || 'não gravou'); return ok;
   }
@@ -42,7 +45,7 @@ if (!window.ESCADA_GRAVACAO) { window.ESCADA_GRAVACAO = [600, 1200, 2500, 5000, 
     for (let t = 0; t < N; t++) {
       let repete = false;
       try {
-        const r = await fetch(url, { headers: h, cache: 'no-store' });
+        const r = await tf(url, { headers: h, cache: 'no-store' });
         if (r.status === 401) { motivo = 'a chave do app foi recusada: abre o menu e cola a chave de novo'; return false; }
         if (r.status === 403 || r.status === 429) { motivo = 'o GitHub segurou a conexão ou a chave não tem permissão'; return false; }
         if (r.status === 404) { motivo = 'a caixa não está no repositório'; return false; }
@@ -53,14 +56,15 @@ if (!window.ESCADA_GRAVACAO) { window.ESCADA_GRAVACAO = [600, 1200, 2500, 5000, 
         const atual = b64d(j.content);
         if (!atual.trim()) { motivo = 'a caixa veio vazia ou grande demais (precisa arquivar), não gravei nada pra não apagar as mensagens'; return false; }
         { const ls = String(linha).split(/\r?\n/), fim = atual.split(/\r?\n/).map(x => x.trimEnd()).slice(-15 - ls.length); if (ls.every(x => fim.includes(x.trimEnd()))) return true; }   // v818: a gravação anterior chegou mas a resposta se perdeu: já está lá, não grava de novo
-        const w = await fetch(url, { method: 'PUT', headers: h, body: JSON.stringify({ message: msg || 'Pedido de ajuda (chacoalhou o celular)', content: b64e(atual.replace(/\s*$/, '\n') + linha + '\n'), sha: j.sha }) });
+        const w = await tf(url, { method: 'PUT', headers: h, body: JSON.stringify({ message: msg || 'Pedido de ajuda (chacoalhou o celular)', content: b64e(atual.replace(/\s*$/, '\n') + linha + '\n'), sha: j.sha }) });
         if (w.ok) return true;
+        if (w.status === 404) { motivo = 'a caixa não está no repositório'; registraErro('socorro: gravar na caixa', 'PUT recusado', 404); return false; }
         if (w.status === 401) { motivo = 'a chave do app foi recusada: abre o menu e cola a chave de novo'; return false; }
         if (w.status === 403) { motivo = 'a chave não tem permissão pra gravar'; return false; }
         if (w.status === 409) { motivo = 'outra gravação aconteceu ao mesmo tempo (tentei ' + N + ' vezes)'; repete = true; }
         else if (w.status >= 500) { motivo = 'o GitHub está instável agora'; repete = true; }
-        else { motivo = 'o GitHub não aceitou o pedido'; return false; }
-      } catch (e) { if (!repete) { motivo = 'a conexão caiu'; repete = navigator.onLine !== false; } }
+        else { motivo = 'o GitHub não aceitou o pedido'; registraErro('socorro: gravar na caixa', 'PUT recusado', w.status); return false; }
+      } catch (e) { if (!repete) { if (e && e.name === 'AbortError') { motivo = 'a internet demorou demais'; registraErro('socorro: gravar na caixa', 'tempo esgotado (tentativa ' + (t + 1) + ')', 'tempo'); repete = true; } else { motivo = 'a conexão caiu'; repete = navigator.onLine !== false; } } }
       if (!repete || t === N - 1) return false;
       await window.esperaGravacao(t);
     }
@@ -86,7 +90,9 @@ if (!window.ESCADA_GRAVACAO) { window.ESCADA_GRAVACAO = [600, 1200, 2500, 5000, 
     if (!foi) grava(FILA, JSON.stringify(fila().concat(l).slice(-5)));
     mostra(foi); try { if (foi && window.socorroFoi) window.socorroFoi(); } catch (e) {}
   }
-  async function reenvia() {
+  let reenviando = false;
+  async function reenvia() { if (reenviando) return; reenviando = true; try { await reenvia0(); } finally { reenviando = false; } }
+  async function reenvia0() {
     const f = fila(); if (!f.length) return;
     const resto = []; for (const l of f) if (!(await gravaLinha(l))) resto.push(l);
     grava(FILA, resto.length ? JSON.stringify(resto) : ''); if (!resto.length) mostra(true, true);
@@ -107,14 +113,14 @@ if (!window.ESCADA_GRAVACAO) { window.ESCADA_GRAVACAO = [600, 1200, 2500, 5000, 
     const pra = () => { const on = quem.filter(b => b.classList.contains('on')).map(b => b.dataset.q); return on.length ? on : [robo]; }, rotOk = () => 'Mandar ' + (quem.length ? 'pra Geral' : art(robo) + robo);
     ov.className = 'sc-comp'; if (cor) ov.style.setProperty('--sc-cor', cor); f.className = 'sc-folha'; t.textContent = o.titulo || 'Escrever sobre ' + tela; ta.placeholder = 'Escreve aqui, vai ' + (quem.length ? 'pra Geral' : art(robo) + robo); ta.maxLength = 600;
     msg.className = 'sc-msg'; bts.className = 'sc-bts'; x.type = ok.type = 'button'; x.className = 'sc-x'; ok.className = 'sc-ok'; x.textContent = 'Fechar'; ok.textContent = rotOk(); ok.disabled = true;
-    let saindo = false; const fecha = () => { if (saindo) return; saindo = true; removeEventListener('keydown', esc, true); try { const an = f.animate([{ transform: getComputedStyle(f).transform === 'none' ? 'none' : getComputedStyle(f).transform }, { transform: 'translateY(100%)' }], { duration: 200, easing: 'cubic-bezier(.5,0,.8,.4)', fill: 'forwards' }); an.onfinish = () => ov.remove(); } catch (e) { ov.remove(); } }, esc = e => { if (e.key === 'Escape') { e.stopPropagation(); fecha(); } };
+    let saindo = false, voo = false; const fecha = () => { if (saindo) return; saindo = true; removeEventListener('keydown', esc, true); try { const an = f.animate([{ transform: getComputedStyle(f).transform === 'none' ? 'none' : getComputedStyle(f).transform }, { transform: 'translateY(100%)' }], { duration: 200, easing: 'cubic-bezier(.5,0,.8,.4)', fill: 'forwards' }); an.onfinish = () => ov.remove(); } catch (e) { ov.remove(); } }, esc = e => { if (e.key === 'Escape') { e.stopPropagation(); fecha(); } };
     x.onclick = fecha; ov.onclick = e => { if (e.target === ov) fecha(); }; ta.oninput = () => { ok.disabled = !ta.value.trim(); }; addEventListener('keydown', esc, true);
     ok.onclick = async () => {
-      const txt = ta.value.trim(); if (!txt) return; ok.disabled = true; ok.textContent = 'Mandando…'; msg.textContent = '';
+      if (voo) return; const txt = ta.value.trim(); if (!txt) return; voo = true; ok.disabled = true; ok.textContent = 'Mandando…'; msg.textContent = '';
       const arrob = o.semArroba ? '' : pra().map(n => '@' + n).join(' ') + ' ', linha = '- [' + stamp(new Date()) + '] ' + (tela ? '📝 ' + tela + ': ' : '') + arrob + (o.sobre ? o.sobre + ' ' : '') + txt.replace(/\s*\n+\s*/g, ' ');
-      const foi = await gravaLinha(linha, 'Recado ' + (tela ? 'da tela ' + tela : art(robo) + robo), o.arq);
+      let foi = false; try { foi = await gravaLinha(linha, 'Recado ' + (tela ? 'da tela ' + tela : art(robo) + robo), o.arq); } finally { voo = false; }
       if (foi) { fecha(); try { if (window.socorroFoi) window.socorroFoi(); if (o.depois) o.depois(); } catch (e) {} return; }
-      ok.disabled = false; ok.textContent = rotOk(); msg.textContent = 'Não foi: ' + (motivo || 'não consegui gravar') + '. O texto continua aí, toca de novo.';
+      ok.disabled = false; ok.textContent = rotOk(); msg.textContent = /demorou/.test(motivo) ? 'A internet demorou demais e o recado não saiu. O texto continua aí, toca para tentar de novo.' : 'Não foi: ' + (motivo || 'não consegui gravar') + '. O texto continua aí, toca de novo.';
     };
     const qd = document.createElement('div'); qd.className = 'sc-quem'; qd.append(...quem);
     let puxa = null; t.addEventListener('pointerdown', e => { puxa = { y: e.clientY, d: 0 }; t.setPointerCapture(e.pointerId); });   // puxar a folha pra baixo fecha, igual ao popup antigo
