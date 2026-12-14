@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-14.826">
+<meta name="app-versao" content="2026-12-14.827">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <title>Recados</title>
@@ -21,7 +21,7 @@
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap" media="print" onload="this.media='all'">
 <script>if (location.hash === '#diagnostico') document.documentElement.classList.add('abre-diag');</script><!-- #469: veio da Máquinas: pinta escuro desde o 1º quadro, sem o fundo claro do app enquanto o script carrega -->
-<link rel="stylesheet" href="base.css?v=2026-12-14.826"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-14.827"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -196,7 +196,8 @@ const box = document.getElementById('texto');
 const sendBtn = document.getElementById('enviar');
 const sair = document.getElementById('sair');
 let token = '';
-let sending = false;
+let sending = false;   // um enviar() em andamento (pausa a busca automática)
+let ocupado = false;   // v827: só os instantes em que o app grava o áudio no aparelho; NUNCA vale durante o upload (a caixa de escrever fica livre, as mensagens entram na fila)
 
 const store = {
   get(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } },
@@ -1287,7 +1288,7 @@ function render(items, manterPosicao) {
         const b = document.createElement('button'); b.type = 'button'; b.className = 'opcao'; b.textContent = op;
         if (resp && resp.text.trim().toUpperCase().startsWith(op.split(')')[0].trim().toUpperCase())) b.classList.add('escolhida');
         if (resp) b.disabled = true;
-        b.addEventListener('click', () => { if (sending) return; responder(it); box.value = op; syncBtn(); form.requestSubmit(); });
+        b.addEventListener('click', () => { if (ocupado) return; responder(it); box.value = op; syncBtn(); form.requestSubmit(); });
         ops.append(b);
       });
     }
@@ -1589,9 +1590,9 @@ function recolocaPendentes() {
 }
 function largaPendente(id) { const x = pendentes[id]; if (!x) return; apagaDaFila(x.p); delete pendentes[id]; tiraPendente(id); x.el.remove(); }
 async function reenviar(id) {   // tocou numa que não foi: reenvia TODAS as que não foram, na ordem em que ela escreveu (May, 06/11/2026 20:4x)
-  if (sending || !pendentes[id]) return;
-  const fila = Object.values(pendentes).filter(x => x.p.id === id || x.el.classList.contains('falhou')).sort((a, b) => a.p.em - b.p.em);
-  for (const x of fila) { if (!pendentes[x.p.id]) continue; const ok = await enviar(x.p, x.el); if (!ok) break; }   // parou numa: as outras ficam marcadas pra tentar de novo
+  if (!pendentes[id]) return;
+  const fila = Object.values(pendentes).filter(x => !x.p.naFila && (x.p.id === id || x.el.classList.contains('falhou'))).sort((a, b) => a.p.em - b.p.em);
+  for (const x of fila) { if (!pendentes[x.p.id]) continue; const ok = await enfileira(x.p, x.el); if (!ok) break; }   // v827: pela mesma fila do envio normal; toque duplo não repete (naFila)   // parou numa: as outras ficam marcadas pra tentar de novo
 }
 function abreMenuPend(btn, p) {
   msgMenuPop.replaceChildren();
@@ -1626,6 +1627,25 @@ async function apagaDaFila(p) {
   if (!p || !p.filaEnviada || !token) return;
   const u = apiDe('_geral/recados/fila/' + p.id + '.json');
   try { const r = await api(u); if (!r.ok) return; const f = await r.json(); await api(u, { method: 'DELETE', body: JSON.stringify({ message: 'recado saiu da fila', sha: f.sha }) }); } catch (e) {}
+}
+// v827: FILA ÚNICA de envio. Antes o botão ficava travado (sending) enquanto um vídeo subia; agora cada mensagem nasce como balão "na fila",
+// a caixa fica livre e as mensagens saem UMA POR VEZ, na ordem em que foram escritas, depois da que está subindo. Cada uma grava 1 vez só
+// (p.naFila segura toque duplo; enviar() confere jaGravado antes de gravar). Falha de uma vira o "não foi" do próprio balão e a fila segue:
+// o motivo é do item (vídeo grande demais, chave recusada...), e cada um dos seguintes falha rápido com o seu motivo se a causa for geral.
+let filaEnvio = Promise.resolve(), naFilaQtd = 0;
+function enfileira(p, el) {
+  if (p.naFila) return filaEnvio.then(() => false);   // já está na fila ou em voo: toque duplo não repete
+  p.naFila = true; marcaPend(el, p, false);
+  if (naFilaQtd > 0) { infoPend(el, 'na fila'); el.querySelector('.tick').title = 'Na fila, sai depois da anterior'; }
+  naFilaQtd++;
+  const vez = filaEnvio.then(async () => {
+    if (!pendentes[p.id]) return false;   // descartado enquanto esperava a vez
+    try { return await enviar(p, el); }
+    catch (e) { registraErro('envio: item da fila', e); p.falha = { motivo: 'não deu para enviar agora' }; try { guardaPendente(p); marcaPend(el, p, true); } catch (e2) {} return false; }
+    finally { p.naFila = false; naFilaQtd--; }
+  });
+  filaEnvio = vez.catch(() => false);
+  return vez;
 }
 async function enviar(p, el) {
   sending = true; syncBtn(); showNote(''); marcaPend(el, p, false);
@@ -1685,8 +1705,8 @@ async function enviar(p, el) {
     }
   } finally {
     if (ok) { apagaDaFila(p); delete pendentes[p.id]; tiraPendente(p.id); el.remove(); desenhaEscrita(p.arq, ok); Som.foi(); relataFalhas(); }
-    else { registraFalha(p, erro); guardaPendente(p); marcaPend(el, p, true); if (FILE === p.arq && !el.isConnected) recolocaPendentes(); showNote(erro && erro.audioPerdido ? 'O áudio não ficou guardado no aparelho. Descarta e grava de novo.' : msgErro(erro || {}, p.audio && !p.audio.subiu ? 'mandar o áudio' : 'salvar'), true); }
-    sending = false; syncBtn(); irProFim();
+    else { registraFalha(p, erro); guardaPendente(p); marcaPend(el, p, true); if (FILE === p.arq && !el.isConnected) recolocaPendentes(); if (FILE === p.arq) showNote(erro && erro.audioPerdido ? 'O áudio não ficou guardado no aparelho. Descarta e grava de novo.' : msgErro(erro || {}, p.audio && !p.audio.subiu ? 'mandar o áudio' : 'salvar'), true); }   // v827: o aviso só aparece na conversa do item (o balão dele já mostra o motivo)
+    sending = false; syncBtn(); if (FILE === p.arq) irProFim();
   }
   return !!ok;
 }
@@ -1756,7 +1776,7 @@ let onlineGrupoLista = [], ultimaOnlineGrupo = 0, onlineGrupoCarregando = null;
 const semanaEl = document.getElementById('semana');
 let semanaToque = 0;
 semanaEl.addEventListener('click', e => { const t = Date.now(); if (t - semanaToque > 400) { semanaToque = t; return; } semanaToque = 0; e.stopPropagation();
-  if (typeof fechaPainel === 'function') fechaPainel(); if (sending) return;
+  if (typeof fechaPainel === 'function') fechaPainel();
   if (FILE !== GERAL.arq) abrir(GERAL).catch(() => {}); });
 // anel aparece na hora com 0 e enche animado até o valor (May, 10/11/2026: "aparecer primeiro com 0 e depois preencher animado")
 let anelValor = 0, anelQuadro = 0;
@@ -2047,14 +2067,14 @@ const ehDocEnvio = f => /\.(zip|pdf)$/i.test(f.name || '') || EXT_MUSICA.test(f.
 const tamanhoLegivel = n => n >= 1048576 ? (n / 1048576).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
 // Colar imagem (Ctrl+V / colar) com a conversa aberta: vai como foto, igual escolher da galeria
 document.addEventListener('paste', e => {
-  if (!FILE || form.hidden || sending) return;
+  if (!FILE || form.hidden || ocupado) return;
   const img = [...(e.clipboardData ? e.clipboardData.items : [])].find(it => it.kind === 'file' && it.type.startsWith('image/'));
   if (!img) return;
   e.preventDefault();
   const dt = new DataTransfer(); dt.items.add(img.getAsFile()); arquivo.files = dt.files;
   arquivo.dispatchEvent(new Event('change'));
 });
-document.getElementById('foto').onclick = () => { if (!sending) arquivo.click(); };
+document.getElementById('foto').onclick = () => { if (!ocupado) arquivo.click(); };
 // Fotos ficam numa bandeja em cima da caixa (igual WhatsApp): dá pra pôr várias, escrever o texto e só vai ao tocar em Enviar.
 let anexos = [];   // { b64, url }; vídeo: { arq, url, video, nome, tam }, com espera (preparando) ou recusa (não coube) não vai no envio (#445)
 const b64DeBlob = b => new Promise((ok, erro) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1] || ''); fr.onerror = erro; fr.readAsDataURL(b); });
@@ -2176,7 +2196,7 @@ async function quadrosDoVideo(file, maxQ = 20) {
 let filaArq = Promise.resolve();   // #445 (May 24/11 21:53): vários vídeos de uma vez; escolheu de novo no meio = entra na fila, nunca dois diminuindo juntos
 const ehVideo = f => /^video\//.test(f.type) || /\.(mov|mp4|m4v|webm)$/i.test(f.name || '');
 arquivo.addEventListener('change', () => {
-  const files = [...arquivo.files]; arquivo.value = ''; if (!files.length || sending) return;
+  const files = [...arquivo.files]; arquivo.value = ''; if (!files.length || ocupado) return;
   const cartoes = new Map(files.filter(f => ehVideo(f) && !ehDocEnvio(f)).map(f => [f, { video: true, nome: (f.name || 'vídeo').replace(/[\[\]\r\n]/g, ' ').trim(), tam: f.size, espera: 'Na fila' }]));
   cartoes.forEach(c => anexos.push(c)); if (cartoes.size) desenhaBandeja();
   filaArq = filaArq.then(() => trataArquivos(files, cartoes)).catch(() => {});
@@ -2273,7 +2293,7 @@ document.addEventListener('visibilitychange', () => {
   });
 });
 async function comecaGravar() {
-  if (gravador || sending) return;
+  if (gravador || ocupado) return;
   pararAoIniciar = false;
   if (!navigator.mediaDevices || !window.MediaRecorder) { showNote('Este navegador não grava áudio. Abre pelo ícone da tela de início.', true); return; }
   try {
@@ -2293,14 +2313,14 @@ recX.onclick = () => { if (gravador) { cancelado = true; gravador.stop(); } };
 // de recarregar (antes a gravação ia pro lixo). Arquivo e linha sobem pelo mesmo enviar(), sem passar pela caixa de texto.
 async function enviaAudio(blob) {
   if (blob.size < 1500) { showNote('Áudio curto demais.', true); return; }
-  if (sending || !FILE) return;
-  sending = true; syncBtn();   // segura outro envio enquanto grava no IndexedDB
+  if (ocupado || !FILE) return;
+  ocupado = true; syncBtn();   // segura outro envio só enquanto grava no IndexedDB
   const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6), arq = FILE;
   const guardou = await guardaAudio(id, blob);   // antes do balão: o pendente nasce com o arquivo já no aparelho
   const nome = nomeArq('recados-audios', new Date(), 0, /webm/.test(blob.type) ? 'webm' : 'm4a');
   const { p, el } = novoPendente('🎤 ' + nome, [], arq, { id, audio: { nome, blob, guardou } }); responder(null);
-  sending = false;
-  await enviar(p, el);
+  ocupado = false; syncBtn();
+  await enfileira(p, el);
 }
 syncBtn();
 
@@ -2702,7 +2722,7 @@ const overlayTxt = document.getElementById('overlay-txt');
 function syncBtn() {
   const vazio = !box.value.trim();
   const temFoto = typeof anexos !== 'undefined' && anexos.some(anexoPronto);
-  sendBtn.disabled = sending || (vazio && !gravador && !temFoto);
+  sendBtn.disabled = ocupado || (vazio && !gravador && !temFoto);
   if (typeof micBtn !== 'undefined') { micBtn.hidden = !vazio || !!gravador || temFoto; sendBtn.hidden = vazio && !gravador && !temFoto; }
 }
 // @menção com sugestão (igual WhatsApp): digitou "@" + letras, mostra quem bate do GRUPO.
@@ -2769,14 +2789,15 @@ box.addEventListener('input', () => { box.style.height = 'auto'; box.style.heigh
 form.addEventListener('submit', async e => {
   e.preventDefault();
   if (gravador) { gravador.stop(); return; }
-  const text = box.value.trim(); if ((!text && !anexos.some(anexoPronto)) || sending) return;
-  const fotos = anexos.filter(anexoPronto);
+  const text = box.value.trim(); if ((!text && !anexos.some(anexoPronto)) || ocupado) return;
+  const prontos = anexos.filter(anexoPronto);
+  const fotos = prontos.map(a => a.video ? (({ nome, ...r }) => ({ ...r, titulo: nome }))(a) : a);   // v827: o cartão do vídeo traz o NOME DE EXIBIÇÃO em "nome", e o envio entende "nome" como "já subiu" (pulava o upload e gravava a linha com o nome do arquivo); o nome de exibição vai em "titulo"
   // Igual WhatsApp: o balão aparece na hora com o relogiozinho; vira ✓ quando o GitHub confirma, "não foi" se falhar.
   // A mensagem (texto, citação e fotos) vai com o pendente: a caixa e a bandeja já ficam livres pra próxima.
   const { p, el } = novoPendente(text, fotos, FILE);
   box.value = ''; box.style.height = 'auto'; store.set(rascKey(), ''); responder(null);
-  fotos.forEach(x => URL.revokeObjectURL(x.url)); anexos = anexos.filter(a => !fotos.includes(a)); desenhaBandeja();
-  await enviar(p, el);
+  prontos.forEach(x => URL.revokeObjectURL(x.url)); anexos = anexos.filter(a => !prontos.includes(a)); desenhaBandeja();
+  await enfileira(p, el);   // v827: não trava a caixa; vai pra fila e sai na ordem
 });
 
 const mais = document.getElementById('mais');
@@ -3043,7 +3064,7 @@ function abrir(c) {
   checaStatus(true);
   return load();
 }
-voltar.onclick = () => { if (!sending) mostraLista(); };
+voltar.onclick = () => { mostraLista(); };   // v827: pode sair da conversa com envio em andamento (o envio continua e só desenha na conversa dele)
 // Celular: abre pelo relógio (May, 22/10/2026): seg–sex 8h–18h, fora do almoço (12h–13h) = Trabalho; resto = Geral.
 // Web: abre a última conversa vista.
 function feriadoNacional(d) {
@@ -11159,7 +11180,7 @@ function abreItem(cat, it) {   // detalhe: foto grande (toque amplia), dados, li
     d.append(nb); c.append(d);
   });
 }
-irGeral.onclick = () => { menu.hidden = true; fechaPainel(); if (!sending) abrir(GERAL).catch(() => {}); };
+irGeral.onclick = () => { menu.hidden = true; fechaPainel(); abrir(GERAL).catch(() => {}); };
 // ⋮ também em toda tela do Menu (May, 26/10): navegar a qualquer minuto sem voltar tela por tela
 const menuCasa = menu.parentElement;   // o header: lá dentro o menu fica preso atrás do painel (z-index do header), então sai pro body
 let ocultosConversa = null;   // dentro do Menu mostra as 3 opções; ao voltar pro ⋮ da conversa, devolve o que ela escondia
