@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-14.818">
+<meta name="app-versao" content="2026-12-14.819">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <title>Recados</title>
@@ -21,7 +21,7 @@
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap" media="print" onload="this.media='all'">
 <script>if (location.hash === '#diagnostico') document.documentElement.classList.add('abre-diag');</script><!-- #469: veio da Máquinas: pinta escuro desde o 1º quadro, sem o fundo claro do app enquanto o script carrega -->
-<link rel="stylesheet" href="base.css?v=2026-12-14.818"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-14.819"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -2545,7 +2545,7 @@ function lemTelaLote(k, its, trab) {
   const resp = {}, pend = {}; let tm = null;
   const conta = () => { const n = Object.keys(resp).length; cont.textContent = n + ' de ' + its.length + ' respondidas'; };
   const salva = () => { clearTimeout(tm); const lote = Object.assign({}, pend); if (!Object.keys(lote).length) return Promise.resolve(true); Object.keys(lote).forEach(id => delete pend[id]); const q = edAgora();
-    return gravaJson('menu/lembretes.json', d => { (d.itens || []).forEach(x => { if (lote[x.id] != null) { x.respondido = q; x.resposta = lote[x.id]; } }); }, 'Fotos respondidas pelo app (' + Object.keys(lote).length + ')', null).then(ok => { if (ok) Object.keys(lote).forEach(id => lemResp.add(id)); else { Object.assign(pend, lote); showNote('Não guardou as respostas. Confere a internet; tento de novo ao tocar em Pronto.', true); } return ok; }); };
+    return gravaJson('menu/lembretes.json', d => { (d.itens || []).forEach(x => { if (lote[x.id] != null) { x.respondido = q; x.resposta = lote[x.id]; } }); }, 'Fotos respondidas pelo app (' + Object.keys(lote).length + ')', null).then(ok => { if (ok) Object.keys(lote).forEach(id => lemResp.add(id)); else { Object.assign(pend, lote); showNote('Não guardei as respostas (' + lemMotivo() + '). Toca em Pronto de novo.', true); } return ok; }); };
   its.forEach((x, i) => {
     const c = elD('div', 'lote-c'), fb = elD('button', 'lote-foto esq'), im = elD('img'), ops = elD('div', 'lote-ops'); fb.type = 'button'; im.alt = 'Foto ' + (i + 1); im.loading = 'lazy'; fb.append(im, elD('span', 'lote-n', String(i + 1)));
     fb.onclick = () => fotoUrl(x.foto, true).then(o => abreZoom(o, x.foto)).catch(() => {});   // tocar abre a foto inteira desde o primeiro toque (Sigma 15:02)
@@ -2555,12 +2555,14 @@ function lemTelaLote(k, its, trab) {
       ops.append(b); });
     c.append(fb, ops); grade.append(c);
   });
-  fecha.onclick = async () => { fecha.disabled = true; fecha.textContent = 'Guardando…'; const ok = await salva(); fecha.disabled = false; fecha.textContent = 'Pronto'; if (!ok) return;
-    const n = Object.keys(resp).length; tl.remove();
-    if (n) { const soma = {}; Object.values(resp).forEach(r => { const t = String(r).replace(/\s*\(.*$/, ''); soma[t] = (soma[t] || 0) + 1; }); gravaLinha(trab ? TRAB.arq : GERAL.arq, '- [' + stamp(new Date()) + '] @Lyra ' + lemLoteTitulo(its) + ' respondi ' + n + ' de ' + its.length + ' fotos no app (' + Object.entries(soma).map(([a, b]) => a + ': ' + b).join(', ') + '); as respostas estão no menu/lembretes.json'); }
-    if (n < its.length) lemLoteAdiado.add(k); setTimeout(mostraProximoLembrete, 400); };
+  fecha.onclick = async () => { if (fecha.disabled) return; fecha.disabled = true; fecha.textContent = 'Guardando…'; const ok = await salva(); if (!ok) { fecha.disabled = false; fecha.textContent = 'Pronto'; return; }   // v819: a tela só fecha depois do resumo pra Lyra gravado (gravaLinha já confere duplicado)
+    const n = Object.keys(resp).length;
+    let okR = true; if (n) { const soma = {}; Object.values(resp).forEach(r => { const t = String(r).replace(/\s*\(.*$/, ''); soma[t] = (soma[t] || 0) + 1; }); okR = await gravaLinha(trab ? TRAB.arq : GERAL.arq, '- [' + stamp(new Date()) + '] @Lyra ' + lemLoteTitulo(its) + ' respondi ' + n + ' de ' + its.length + ' fotos no app (' + Object.entries(soma).map(([a, b]) => a + ': ' + b).join(', ') + '); as respostas estão no menu/lembretes.json'); }
+    fecha.disabled = false; fecha.textContent = 'Pronto'; if (!okR) { registraErro('lote ' + k, 'não guardei o resumo pra Lyra: ' + lemMotivo()); showNote('Guardei as respostas, mas o resumo não foi (' + lemMotivo() + '). Toca em Pronto de novo.', true); return; }
+    tl.remove(); if (n < its.length) lemLoteAdiado.add(k); setTimeout(mostraProximoLembrete, 400); };
   topo.append(elD('b', '', lemLoteTitulo(its)), cont, fecha); tl.append(topo, grade); conta(); document.body.append(tl);
 }
+const lemMotivo = () => chaveVencida ? 'a chave venceu: menu, Trocar chave' : navigator.onLine === false ? 'sem internet' : 'o GitHub não respondeu agora';   // v819: motivo em português do que não gravou
 function mostraProximoLembrete() {
   if (!token || chaveVencida || document.querySelector('.lote-tela')) return;
   const trab = document.body.classList.contains('modo-trab'), aberto = document.querySelector('.lem-fundo');
@@ -2576,31 +2578,43 @@ function mostraProximoLembrete() {
   const perg = h.get('t') === 'pergunta', tela = perg ? 'Pergunta' : h.get('t') === 'fin' ? 'Finanças' : 'Checklist', cor = perg ? '#7C3AED' : h.get('t') === 'fin' ? '#16A34A' : '#1D4ED8';
   const ov = elD('div', 'fixa-pop lem-fundo'), card = elD('div', 'pp-card lem-card'); card.style.setProperty('--quem', cor); ov.dataset.qs = qs;
   const esconde = () => ov.remove(); ov.onclick = e => { if (e.target === ov && !perg) esconde(); };   // fora = só esconde, continua na fila; pergunta não fecha no toque de fora (era o toque pra baixar o teclado, Sigma #99/#113)
-  const bts = elD('div', 'lem-bts'), bt = (txt, cls, fn) => { const b = elD('button', 'pp-op ' + cls, txt); b.type = 'button'; b.onclick = fn; bts.append(b); return b; };
+  const bts = elD('div', 'lem-bts'), bt = (txt, cls, fn) => { const b = elD('button', 'pp-op ' + cls, txt); b.type = 'button'; b.dataset.t = txt; b.onclick = () => fn(b); bts.append(b); return b; };
   card.append(elD('small', 'lem-de', 'Lembrete · ' + tela), elD('div', 'pp-perg', h.get('q') || 'Lembrete'), bts);
   { const xb = elD('button', 'pp-x'); xb.type = 'button'; xb.innerHTML = icone('close'); xb.setAttribute('aria-label', 'Fechar o lembrete sem responder'); xb.onclick = esconde; card.append(xb); }   // #571: sair sem responder (não marca nada; continua na fila e volta depois)
   if (h.get('foto')) {   // pergunta com foto (Lyra 13/11, fotos de Capitólio uma por uma): a foto vem em cima da pergunta, do tamanho da tela; toque amplia
     const fb = elD('button', 'lem-foto esq'); fb.type = 'button'; fb.setAttribute('aria-label', 'Ver a foto maior'); const im = elD('img'); im.alt = 'Foto da pergunta'; fb.append(im); card.querySelector('.pp-perg').before(fb);
     fotoUrl(h.get('foto'), true).then(u => { im.src = u; im.onload = () => fb.classList.remove('esq'); fb.onclick = () => abreZoom(u, h.get('foto')); }).catch(() => { fb.replaceWith(elD('small', 'lem-de', 'A foto não carregou.')); });
   }
-  const resolvido = resp => { lemTira(qs); const lid = h.get('lid'); if (lid) { lemResp.add(lid); gravaJson('menu/lembretes.json', d => { const x = (d.itens || []).find(y => y.id === lid); if (x) { x.respondido = edAgora(); x.resposta = typeof resp === 'string' ? resp : ''; } }, 'Lembrete respondido pelo app', null); } esconde(); setTimeout(mostraProximoLembrete, 300); };
-  const ver = () => { resolvido('Ver'); lerArquivo(conv === TRAB.arq ? 'menu/menu-trabalho.json' : 'menu/menu.json').then(x => JSON.parse(x).itens).then(its => { const m = its.find(i => h.get('t') === 'fin' ? i.tipo === 'financas' : i.tipo === 'checklist'); if (m) { menu.hidden = true; painel.hidden = false; pilha = []; abreItemMenu(m); } }).catch(() => {}); };
+  // v819: o lembrete só some DEPOIS que a resposta foi gravada no lembretes.json; falhou = continua na tela, com o motivo, e dá pra tocar de novo (um toque por vez: gravando)
+  let gravando = false;
+  const libera = () => { gravando = false; card.querySelectorAll('button').forEach(x => { x.disabled = false; if (x.dataset.t) x.textContent = x.dataset.t; }); };
+  const resolvido = async (resp, btn) => {
+    if (gravando) return false; gravando = true; card.querySelectorAll('button').forEach(x => { x.disabled = true; }); if (btn && btn.dataset.t) btn.textContent = 'Guardando…';
+    const lid = h.get('lid');
+    if (lid) {
+      const ok = await gravaJson('menu/lembretes.json', d => { const x = (d.itens || []).find(y => y.id === lid); if (x) { x.respondido = edAgora(); x.resposta = typeof resp === 'string' ? resp : ''; } }, 'Lembrete respondido pelo app', null);
+      if (!ok) { const mot = lemMotivo(); registraErro('lembrete ' + lid, 'não guardei a resposta: ' + mot); libera(); showNote('Não guardei a resposta (' + mot + '). Toca de novo.', true); return false; }
+      lemResp.add(lid);
+    }
+    lemTira(qs); esconde(); setTimeout(mostraProximoLembrete, 300); return true;
+  };
+  const ver = async b => { if (!(await resolvido('Ver', b))) return; lerArquivo(conv === TRAB.arq ? 'menu/menu-trabalho.json' : 'menu/menu.json').then(x => JSON.parse(x).itens).then(its => { const m = its.find(i => h.get('t') === 'fin' ? i.tipo === 'financas' : i.tipo === 'checklist'); if (m) { menu.hidden = true; painel.hidden = false; pilha = []; abreItemMenu(m); } }).catch(() => {}); };
   if (perg) {   // pergunta com 2 a 4 alternativas (#lembrete=t=pergunta&q=texto&ops=A|B|C): tocar numa grava a resposta na conversa; "Depois" mantém na fila
     bts.classList.add('pergunta'); const q = h.get('q') || 'Pergunta', ops = (h.get('ops') || '').split('|').map(x => x.trim()).filter(Boolean).slice(0, 4);
-    ops.forEach(alt => { const b = bt(alt, 'rec', async () => { bts.querySelectorAll('button').forEach(x => { x.disabled = true; }); const linha = '- [' + stamp(new Date()) + '] @Lyra ' + alt + ' ⟪re: ' + q.replace(/[⟪⟫:\n]/g, ' ').slice(0, 60) + '⟫'; if (await gravaLinha(conv, linha)) { resolvido(alt); showNote('Resposta enviada: ' + alt); } else { bts.querySelectorAll('button').forEach(x => { x.disabled = false; }); showNote('Não enviou: confere a internet.', true); } }); });
+    ops.forEach(alt => { const b = bt(alt, 'rec', async () => { if (gravando) return; bts.querySelectorAll('button').forEach(x => { x.disabled = true; }); const linha = '- [' + stamp(new Date()) + '] @Lyra ' + alt + ' ⟪re: ' + q.replace(/[⟪⟫:\n]/g, ' ').slice(0, 60) + '⟫'; if (await gravaLinha(conv, linha)) { if (await resolvido(alt, b)) showNote('Resposta enviada: ' + alt); } else { bts.querySelectorAll('button').forEach(x => { x.disabled = false; }); showNote('Não enviei (' + lemMotivo() + '). Toca de novo.', true); } }); });
     const outra = elD('div', 'lem-outra'), ta = elD('textarea'); ta.rows = 2; ta.placeholder = 'Ou escreve a tua resposta aqui…';   // espaço pra ela digitar a própria resposta (May 13/11 11:22)
-    const manda = elD('button', 'pp-op rec', 'Mandar'); manda.type = 'button'; outra.append(ta, manda); bts.before(outra);
-    manda.onclick = async () => { const t = ta.value.trim().replace(/\s+/g, ' '); if (!t) { ta.focus(); return; } manda.disabled = true; manda.textContent = 'Mandando…'; const linha = '- [' + stamp(new Date()) + '] ' + t + ' ⟪re: ' + q.replace(/[⟪⟫:\n]/g, ' ').slice(0, 60) + '⟫'; if (await gravaLinha(conv, linha)) { resolvido(t); showNote('Resposta enviada.'); } else { manda.disabled = false; manda.textContent = 'Mandar'; showNote('Não enviou: confere a internet.', true); } };
+    const manda = elD('button', 'pp-op rec', 'Mandar'); manda.type = 'button'; manda.dataset.t = 'Mandar'; outra.append(ta, manda); bts.before(outra);
+    manda.onclick = async () => { if (gravando) return; const t = ta.value.trim().replace(/\s+/g, ' '); if (!t) { ta.focus(); return; } manda.disabled = true; manda.textContent = 'Mandando…'; const linha = '- [' + stamp(new Date()) + '] ' + t + ' ⟪re: ' + q.replace(/[⟪⟫:\n]/g, ' ').slice(0, 60) + '⟫'; if (await gravaLinha(conv, linha)) { if (await resolvido(t, manda)) showNote('Resposta enviada.'); } else { manda.disabled = false; manda.textContent = 'Mandar'; showNote('Não enviei (' + lemMotivo() + '). Toca de novo.', true); } };
     bt('Depois', 'depois', esconde); ov.append(card); document.body.append(ov); return;
   }
   const sim = bt('Sim', 'rec', async () => {
-    sim.disabled = true; sim.textContent = 'Marcando…';
+    if (gravando) return; sim.disabled = true; sim.textContent = 'Marcando…';
     if (h.get('t') === 'fin') {
       const lado = h.get('lado') || 'pagar', cid = h.get('conta') || (lado + '-' + finSlug(h.get('quem'))), vv = finNum(String(h.get('valor') || '').replace(',', '.')), q0 = edAgora();   // grava no contas/financas.json (o LANCAMENTOS.md antigo só é lido)
-      if (await gravaJson(FIN_ARQ, d => { d.pagamentos = d.pagamentos || []; edAplica(d.pagamentos, { tipo: 'lanca', item: { id: edNovoId(cid), conta: cid, mes: finChave(new Date()), feito: q0, valor_feito: vv, nota: 'marcado no lembrete', criado: q0 } }); }, 'Pagamento marcado no lembrete', FIN_MOLDE)) { resolvido('Sim'); showNote('Marcado como pago: ' + h.get('quem')); } else { sim.disabled = false; sim.textContent = 'Sim'; showNote('Não marcou: confere a internet.', true); }
-    } else { const idc = h.get('id'), q = edAgora(); if (await gravaJson(conv === TRAB.arq ? 'menu/edicoes/checklist-trabalho.json' : 'menu/edicoes/checklist.json', d => { d.itens = d.itens || []; edAplica(d.itens, { tipo: 'feito', id: idc, on: true, quando: q }, true); }, 'Lembrete marcado como feito pelo app', { itens: [] })) { resolvido('Sim'); showNote('Marcado como feito.'); } else { sim.disabled = false; sim.textContent = 'Sim'; showNote('Não marcou: confere a internet.', true); } }
+      if (await gravaJson(FIN_ARQ, d => { d.pagamentos = d.pagamentos || []; edAplica(d.pagamentos, { tipo: 'lanca', item: { id: edNovoId(cid), conta: cid, mes: finChave(new Date()), feito: q0, valor_feito: vv, nota: 'marcado no lembrete', criado: q0 } }); }, 'Pagamento marcado no lembrete', FIN_MOLDE)) { if (await resolvido('Sim', sim)) showNote('Marcado como pago: ' + h.get('quem')); } else { sim.disabled = false; sim.textContent = 'Sim'; showNote('Não marquei (' + lemMotivo() + '). Toca de novo.', true); }
+    } else { const idc = h.get('id'), q = edAgora(); if (await gravaJson(conv === TRAB.arq ? 'menu/edicoes/checklist-trabalho.json' : 'menu/edicoes/checklist.json', d => { d.itens = d.itens || []; edAplica(d.itens, { tipo: 'feito', id: idc, on: true, quando: q }, true); }, 'Lembrete marcado como feito pelo app', { itens: [] })) { if (await resolvido('Sim', sim)) showNote('Marcado como feito.'); } else { sim.disabled = false; sim.textContent = 'Sim'; showNote('Não marquei (' + lemMotivo() + '). Toca de novo.', true); } }
   });
-  bt('Não', '', () => resolvido('Não')); bt('Ver', '', ver);
+  bt('Não', '', b => resolvido('Não', b)); bt('Ver', '', ver);
   ov.append(card); document.body.append(ov);
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(() => lemCarrega().then(mostraProximoLembrete), 300); });
