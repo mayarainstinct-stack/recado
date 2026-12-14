@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-11.808">
+<meta name="app-versao" content="2026-12-14.809">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <title>Recados</title>
@@ -21,7 +21,7 @@
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap" media="print" onload="this.media='all'">
 <script>if (location.hash === '#diagnostico') document.documentElement.classList.add('abre-diag');</script><!-- #469: veio da Máquinas: pinta escuro desde o 1º quadro, sem o fundo claro do app enquanto o script carrega -->
-<link rel="stylesheet" href="base.css?v=2026-12-11.808"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-14.809"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -3139,6 +3139,7 @@ function cabecalho({ icone: ic, sub, acao } = {}) {
   pSub.textContent = subTx(sub || ''); pSub.hidden = !sub; pMais.hidden = true;
   if (acao) { const b = elD('button', 'p-acao'); b.type = 'button'; b.innerHTML = icone(acao.icone); b.setAttribute('aria-label', acao.rotulo); b.onclick = acao.fn; pMais.before(b); }
 }
+function botaoNovo(rotulo, fn, sec) { const b = elD('button', 'nv-mais' + (sec ? ' nv-mais-2' : ''), '+ ' + rotulo); b.type = 'button'; b.onclick = fn; return b; }   // botão de criar com palavra, junto da lista (mesmo desenho do "+ Música" da Música; Sigma #564: o "+" redondo sozinho não dizia o que fazia)
 function cabecalhoGenerico() { pTopo.classList.remove('proprio'); pTopo.querySelector('.p-ic')?.remove(); pTopo.querySelector('.p-acao')?.remove(); pSub.textContent = ''; pSub.hidden = true; pMais.hidden = false; }
 function desenhaTela() {
   const nAnt = desenhaTela.n || 0; desenhaTela.n = pilha.length; pCorpo.classList.remove('tela-dir', 'tela-esq');
@@ -6443,8 +6444,9 @@ function abreObra(m) {
     const paraForm = x => ({ ...x, linhas: Array.isArray(x.linhas) ? x.linhas.join('\n') : x.linhas }), deForm = v => { const o = { ...v }; if ('linhas' in o) o.linhas = String(o.linhas || '').split(/\r?\n/).map(t => t.trim()).filter(Boolean); return o; };
     const editaC = x => edFormulario({ titulo: 'Editar cartão', campos: CAMPOS_OB[x.tipo] || [], v: paraForm(x), aoSalvar: async v => { v = deForm(v); Object.assign(x, v); if (O) await O.op({ tipo: 'edita', id: chaveC(x), v, quando: edAgora() }, 'Cartão da obra editado pelo app'); pinta(0); }, apagarForte: 'Apagar cartão', aoApagar: async () => { const a = abas.find(z => (z.cartoes || []).includes(x)), i = a.cartoes.indexOf(x); a.cartoes.splice(i, 1); if (O) await O.op({ tipo: 'apaga', id: chaveC(x), on: true, quando: edAgora() }, 'Cartão da obra apagado pelo app (fica guardado)'); pinta(0); edFaixaDesfazer('Cartão apagado', async () => { a.cartoes.splice(i, 0, x); if (O) await O.op({ tipo: 'apaga', id: chaveC(x), on: false, quando: edAgora() }, 'Apagado desfeito pelo app'); pinta(0); }); } });
     const vivo = {}; Promise.all([lerArquivo('casa/fundo/maicon-dias.json').then(t => { vivo.dias = JSON.parse(t).dias || []; }).catch(() => {}), lerArquivo('contas/pendencias.json').then(t => { vivo.pago = (JSON.parse(t).pagar || []).find(x => /maicon/i.test(x.nome)); }).catch(() => {})]).then(() => { if (aba === 'agora' || aba === 'dinheiro' || parede.classList.contains('ob-pc')) pinta(0); });
-    cabecalho({ icone: 'ruler', sub: 'Piscina e fundo · mural', acao: { icone: 'plus', rotulo: 'Cartão novo', fn: async () => { const a = abas.find(z => z.id === aba); if (!a || a.fonte) { showNote('Esta aba é o diário: usa Lançar um dia.'); return; } const t = await edEscolhe('Cartão novo', [['nota', 'Nota (papel colorido)'], ['valor', 'Valor (orçamento)'], ['peca', 'Peça (com foto)']]); if (!t) return; edFormulario({ titulo: 'Cartão novo', campos: CAMPOS_OB[t], v: { cor: 'amarelo' }, aoSalvar: async v => { v = deForm(v); const item = { id: edNovoId(v.titulo), tipo: t, ...v, aba: a.id, novo: true, criado: edAgora() }; a.cartoes.push({ ...item }); if (O) await O.op({ tipo: 'lanca', item }, 'Cartão novo da obra pelo app'); pinta(0); } }); } } });
-    const nav = elD('nav', 'ob-abas'), parede = elD('div', 'ob-parede'), cacheFonte = {}; c.append(nav, parede);
+    const novoCartao = async () => { const a = abas.find(z => z.id === aba); if (!a || a.fonte) { showNote('Esta aba é o diário: usa Lançar um dia.'); return; } const t = await edEscolhe('Cartão novo', [['nota', 'Nota (papel colorido)'], ['valor', 'Valor (orçamento)'], ['peca', 'Peça (com foto)']]); if (!t) return; edFormulario({ titulo: 'Cartão novo', campos: CAMPOS_OB[t], v: { cor: 'amarelo' }, aoSalvar: async v => { v = deForm(v); const item = { id: edNovoId(v.titulo), tipo: t, ...v, aba: a.id, novo: true, criado: edAgora() }; a.cartoes.push({ ...item }); if (O) await O.op({ tipo: 'lanca', item }, 'Cartão novo da obra pelo app'); pinta(0); } }); };
+    cabecalho({ icone: 'ruler', sub: 'Piscina e fundo · mural' });
+    const nav = elD('nav', 'ob-abas'), parede = elD('div', 'ob-parede'), cacheFonte = {}; c.append(nav, parede, botaoNovo('Novo cartão', novoCartao));
     const abas = d.abas || []; let aba = (abas[0] || {}).id;
     const rs = v => 'R$ ' + Math.round(v).toLocaleString('pt-BR');
     const fonte = f => elD('small', 'ob-fonte', f ? 'fonte: ' + f : '');
@@ -6576,6 +6578,7 @@ function abreIdeias(m) {
     const caixa = elD('div', 'id-nova ie-nova'), ta = elD('textarea'); ta.rows = 1; ta.placeholder = 'Novo pedido (@Orfeu manda direto)'; ta.enterKeyHint = 'send';
     const env = elD('button'); env.type = 'button'; env.setAttribute('aria-label', 'Pregar o post-it'); env.innerHTML = icone('send'); caixa.append(ta, env);
     c.append(nav, busca, tr, caixa);
+    caixa.after(botaoNovo('Novo pedido com dono e prioridade', () => novaTarefa(), true));   // o campo acima é o pedido rápido; este abre o formulário completo
     let aba = 'quadro';
     busca.addEventListener('input', () => pinta());
     const papel = p => { const g = GRUPO[p.dono]; return g ? 'color-mix(in srgb, ' + g.cor + ' 52%, #FFF8E7)' : '#FFFDF5'; };
@@ -6669,7 +6672,7 @@ function abreIdeias(m) {
       return s;
     };
     const pinta = () => {
-      cabecalho({ icone: 'lampada', sub: abertos().length + ' planejadas · ' + daTela('revisao').length + ' na revisão', acao: { icone: 'plus', rotulo: 'Novo pedido', fn: novaTarefa } });
+      cabecalho({ icone: 'lampada', sub: abertos().length + ' planejadas · ' + daTela('revisao').length + ' na revisão', });
       nav.replaceChildren(); tr.replaceChildren();
       abas.forEach(([id, rot]) => { const n = TELAS[id] ? daTela(id).length : feitos().length, b = elD('button', aba === id ? 'on' : '', rot + ' · ' + n); b.type = 'button'; b.onclick = () => { if (aba === id) return; const dir = abas.findIndex(a => a[0] === id) > abas.findIndex(a => a[0] === aba) ? 1 : -1; aba = id; pinta(); entraDoLado(tr, dir); }; nav.append(b); });
       const termo = busca.value.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -9234,7 +9237,7 @@ function abreAgenda(m) {
     const monta = () => {
     const rolou = pCorpo.scrollTop, rolouT = c.scrollTop; c.replaceChildren(); idDe.clear(); linhasAg.length = 0;
     if (FONTE) {
-      cabecalho({ acao: { icone: 'plus', rotulo: 'Novo compromisso', fn: agLanca } });
+      cabecalho({});
       linhasAg.push('# ' + (FONTE.titulo || 'Agenda')); if (FONTE.atualizada) linhasAg.push(FONTE.atualizada);
       (FONTE.secoes || []).forEach(sec => { linhasAg.push('', '## ' + sec.titulo); (sec.itens || []).filter(i => !i.apagado).forEach(i => { let t = i.texto || ''; const hj = String(i.hora || '').match(/^(\d{1,2})(?:h|:)(\d{2})?$/), rot = i.rotulo && hj && !/\d(h|:\d)/.test(i.rotulo.replace(/\d{1,2}\/\d{1,2}(\/\d{4})?/g, '')) ? i.rotulo + ' ' + (+hj[1]) + 'h' + (hj[2] && hj[2] !== '00' ? hj[2] : '') : i.rotulo; if (rot) t = '**' + rot + ':** ' + t; (i.fotos || []).forEach(f => { t += ' 📷 ' + f; }); idDe.set(linhasAg.length, i); linhasAg.push('- ' + t); }); });
       if (FONTE.rodape) linhasAg.push('', FONTE.rodape);
@@ -9311,7 +9314,7 @@ function abreAgenda(m) {
     });
     c.querySelectorAll('.p-sec').forEach(sec => { const prox = sec.nextElementSibling; if (!prox || prox.classList.contains('p-sec')) sec.remove(); });
     if (passados.length) { const t = document.createElement('div'); t.className = 'p-sec'; t.textContent = 'Anteriores'; c.append(t); passados.reverse().forEach(e => c.append(e)); }
-    { const rola = elD('div', 'ag-rola'); [...c.children].filter(e => !e.matches('.ag-cal, .sw-exp-p, .sw-busca-lin')).forEach(e => rola.append(e)); c.append(rola); rola.scrollTop = rolou; }   // calendário congelado em cima; só a lista rola
+    { const rola = elD('div', 'ag-rola'); [...c.children].filter(e => !e.matches('.ag-cal, .sw-exp-p, .sw-busca-lin')).forEach(e => rola.append(e)); c.append(rola); rola.scrollTop = rolou; if (FONTE) c.append(botaoNovo('Novo compromisso', agLanca)); }   // calendário congelado em cima; só a lista rola
     if (FOLHA) {   // folhinha de parede: hoje grande no bloco pregado na parede, os próximos dias em folhas pequenas; tocar abre o compromisso (May 20/11 13:03, #347)
       const DSEM = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'], NM = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'], hk = hoje.getFullYear() + '-' + String(hoje.getMonth() + 1).padStart(2, '0') + '-' + String(hoje.getDate()).padStart(2, '0');
       const cartas = [...c.querySelectorAll('.ag[data-dia]')], txtDe = e => ((e.querySelector('.ag-tx') || e.querySelector('.cx') || e).textContent || '').replace(/\s+/g, ' ').trim().replace(/^([^\p{L}]*)(\p{L})/u, (_, a, l) => a + l.toUpperCase()), ok = e => !e.classList.contains('feito'), abre = e => { const h = e.hidden; e.hidden = false; e.click(); e.hidden = h; }, dHoje = cartas.filter(e => e.dataset.dia === hk);
