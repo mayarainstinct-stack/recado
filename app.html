@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-15.838">
+<meta name="app-versao" content="2026-12-15.839">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <title>Recados</title>
@@ -21,7 +21,7 @@
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap" media="print" onload="this.media='all'">
 <script>if (location.hash === '#diagnostico') document.documentElement.classList.add('abre-diag');</script><!-- #469: veio da Máquinas: pinta escuro desde o 1º quadro, sem o fundo claro do app enquanto o script carrega -->
-<link rel="stylesheet" href="base.css?v=2026-12-15.838"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-15.839"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -8700,6 +8700,20 @@ function montaViagens(c, d) {   // Viagens com cara própria (May 08/11 12:18: "
   });
   requestAnimationFrame(marca);
 }
+// v839 Treino: cada treino da lista diz há quantos dias foi feito pela última vez e mostra o quanto já fez nesta semana (barra); só leitura de historico/feitos, nada novo é gravado.
+// Casa o registro com a lista pelo id (treino novo) ou pelo nome (registro antigo: "Glúteo A (volta à academia)" é o treino "Glúteo A · quadríceps"); nome incerto não casa.
+function trMarcaUltimo(b, l, v, hist) {
+  const sa = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim(), nm = sa(l.nome), cab = sa(String(l.nome || '').split(/\s[·-]\s/)[0]);
+  const dias = hist.filter(h => h && /^\d{4}-\d{2}-\d{2}$/.test(h.dia || '') && !h.parcial && (h.lista ? h.lista === l.id : (sa(h.nome) === nm || sa(h.nome) === cab || sa(h.nome).startsWith(cab + ' (')))).map(h => h.dia).sort();
+  const tx = b.querySelector('.tx'), feitos = marcados(v, l).size, total = totalItens(l);
+  let ult = 'Ainda sem treino registrado';
+  if (dias.length) {
+    const ms = x => Date.UTC(+x.slice(0, 4), +x.slice(5, 7) - 1, +x.slice(8, 10)), n = Math.round((ms(diaLocal()) - ms(dias[dias.length - 1])) / 864e5);
+    ult = n <= 0 ? 'Feito hoje' : n === 1 ? 'Último: ontem' : 'Último: há ' + n + ' dias';
+  }
+  const chip = elD('span', 'tr-ult' + (dias.length ? '' : ' sem'), ult); tx.append(chip);
+  if (total && feitos) { const bar = elD('span', 'tr-barra trilho-prog'), i = elD('i'); i.style.width = Math.round(feitos / total * 100) + '%'; bar.append(i); tx.append(bar); }
+}
 let trAba = 'treino';   // aba aberta da tela Treino (Treino | Mural); o abrir sozinho e o menu caem na mesma tela
 function montaTreino(c, d) {
   c.classList.add('treino-tela');   // cara das artes da Corpus (May 08/11 13:00 e 13:15, Sigma 16:27, layout do Hermes)
@@ -8725,7 +8739,7 @@ function montaTreino(c, d) {
       if (v.resumo) { const r = elD('details', 'p-texto tr-regras'); r.append(elD('summary', '', 'Regras do treino'), elD('div', 'tr-regras-tx', v.resumo)); regras.push(r); }   // regras numa dobra, fechada: não empurram o treino (Sigma #374)
       const lista = document.createElement('div'); lista.className = 'p-lista'; corpo.append(lista);
       const PC = document.body.classList.contains('web') && matchMedia('(min-width: 1280px)').matches;   // no PC o cartão grande mostra os exercícios do treino, o feito riscado (Sigma 15/11 11:55)
-      [...v.listas].sort((x, y) => (y.id === hoje) - (x.id === hoje)).forEach(l => { const b = botao(l.icone, semHojeFalso(l.nome), marcados(v, l).size + ' de ' + totalItens(l) + ' feitos · ' + semHojeFalso(l.sub || ''), () => abreChecklist(v, l)); if (PC) { const ul = elD('ul', 'tr-exs'), fez = marcados(v, l); l.grupos.forEach(g => g.itens.filter(itemVivo).forEach(it => ul.append(elD('li', fez.has(it[0]) ? 'feito' : '', String(it[1]).split(/,| \(/)[0])))); b.querySelector('.tx').append(ul); } if (l.id === hoje) { b.classList.add('tr-hoje'); b.querySelector('.tx').prepend(elD('span', 'tr-tag', 'Hoje')); } lista.append(b); });
+      [...v.listas].sort((x, y) => (y.id === hoje) - (x.id === hoje)).forEach(l => { const b = botao(l.icone, semHojeFalso(l.nome), marcados(v, l).size + ' de ' + totalItens(l) + ' feitos · ' + semHojeFalso(l.sub || ''), () => abreChecklist(v, l)); if (PC) { const ul = elD('ul', 'tr-exs'), fez = marcados(v, l); l.grupos.forEach(g => g.itens.filter(itemVivo).forEach(it => ul.append(elD('li', fez.has(it[0]) ? 'feito' : '', String(it[1]).split(/,| \(/)[0])))); b.querySelector('.tx').append(ul); } if (l.id === hoje) { b.classList.add('tr-hoje'); b.querySelector('.tx').prepend(elD('span', 'tr-tag', 'Hoje')); } trMarcaUltimo(b, l, v, d.historico || []); lista.append(b); });
     });
     corpo.append(b, ...regras, bf);   // "Hoje não vou" fica lá embaixo, depois dos treinos (May, 05/11/2026)
   };
