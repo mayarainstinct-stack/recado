@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-15.844">
+<meta name="app-versao" content="2026-12-15.845">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <title>Recados</title>
@@ -21,7 +21,7 @@
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap" media="print" onload="this.media='all'">
 <script>if (location.hash === '#diagnostico') document.documentElement.classList.add('abre-diag');</script><!-- #469: veio da Máquinas: pinta escuro desde o 1º quadro, sem o fundo claro do app enquanto o script carrega -->
-<link rel="stylesheet" href="base.css?v=2026-12-15.844"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-15.845"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -5653,7 +5653,7 @@ function abreSaudeLista(m, soGrupo) {   // soGrupo: tela filha com um grupo só 
     try { E = await edAbre({ arq: m.arq }); } catch (e) { nota.textContent = msgErro(e, 'abrir esta tela'); return; }
     E.aoMudar = () => pinta();
     nota.remove();
-    const campos = E.campos, marcavel = !!E.base.marcavel, semAbas = !!E.base.sem_abas; let aba = '', filtroG = 'ordem', abertoR = '';
+    const campos = E.campos, marcavel = !!E.base.marcavel, semAbas = !!E.base.sem_abas; let aba = '', filtroG = 'ordem', abertoR = '', soFalta = false;
     const velho = E.base.migrar_marcas_de;   // marcas antigas (neste aparelho) passam uma vez pro arquivo
     if (velho && marcavel && !store.get('sl-migrado:' + m.arq)) {
       const ops = []; E.itens.forEach(x => { if (x.tipo !== 'nota' && !x.feito && !x.apagado && store.get('marca:' + velho + ':' + String(x.texto).replace(/\*\*/g, ''))) ops.push({ tipo: 'feito', id: x.id, on: true, quando: edAgora() }); });
@@ -5688,9 +5688,15 @@ function abreSaudeLista(m, soGrupo) {   // soGrupo: tela filha com um grupo só 
       if (!semAbas) grupos.forEach(g => { const b = elD('button', 'sl-aba' + (g === aba ? ' on' : ''), g); b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(g === aba)); b.onclick = () => { aba = g; pinta(); pCorpo.scrollTop = 0; }; abasEl.append(b); });
       w.replaceChildren();
       if (!vis.length) { w.append(elD('p', 'p-nota', 'Nada por aqui ainda. Toca no + pra acrescentar.')); return; }
+      // v845: lista de marcar com parte feita: "Falta N" esconde o que já foi feito, sem rolar a página toda (só exibição; o filtro não é guardado)
+      const nFeitos = itensM.filter(x => x.feito).length, nFalta = itensM.length - nFeitos; if (!marcavel || trabSl || !nFeitos || !nFalta) soFalta = false;
+      const visF = soFalta ? vis.filter(x => x.tipo !== 'nota' && !x.feito) : vis;
+      if (marcavel && !trabSl && nFeitos && nFalta) { const fl = elD('div', 'sl-filtro'); [[false, 'Todos', itensM.length], [true, 'Falta', nFalta]].forEach(([v, rot, q]) => { const f = elD('button', soFalta === v ? 'on' : ''); f.type = 'button'; f.setAttribute('aria-pressed', String(soFalta === v)); f.append(rot + ' ', elD('b', '', String(q))); f.onclick = () => { soFalta = v; pinta(); }; fl.append(f); }); w.append(fl); }
+      if (soFalta && !visF.some(x => (x.grupo || '') === aba) && !semAbas) w.append(elD('p', 'p-nota', 'Nada faltando nesta aba.'));
       (semAbas ? grupos : [aba]).forEach(gAtual => {
+      if (soFalta && !visF.some(x => (x.grupo || '') === gAtual)) return;
       if (semAbas) { const hs = elD('h3', 'sl-secao'); if (trabSl) { hs.classList.add('rt-sec'); hs.append(rtRelogio(vis.filter(x => (x.grupo || '') === gAtual).map(x => x.texto).join(' ')), elD('span', '', gAtual || 'Geral')); } else hs.textContent = gAtual || 'Geral'; w.append(hs); }
-      const subs = []; vis.filter(x => (x.grupo || '') === gAtual).forEach(x => { let s = subs.find(y => y[0] === (x.subgrupo || '')); if (!s) { s = [x.subgrupo || '', []]; subs.push(s); } s[1].push(x); });
+      const subs = []; visF.filter(x => (x.grupo || '') === gAtual).forEach(x => { let s = subs.find(y => y[0] === (x.subgrupo || '')); if (!s) { s = [x.subgrupo || '', []]; subs.push(s); } s[1].push(x); });
       subs.forEach(([nomeSub, lista]) => {
         const card = elD('section', 'sl-card'); if (nomeSub) card.append(elD('h4', 'sl-sub', nomeSub));
         lista.forEach(x => {
