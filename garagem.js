@@ -222,6 +222,12 @@ const CSS = `
 .gr-tela .gr-tit small:empty { display: none; }
 .gr-tela .gr-man-g { margin: 12px 0 6px; font: 700 13px/1 var(--gr-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--e); }
 .gr-tela .gr-man-g:first-of-type { margin-top: 0; }
+.gr-tela .gr-man-resumo { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0 0 14px; }
+.gr-tela .gr-man-chip { width: auto; height: auto; min-height: 56px; padding: 8px 6px; border-radius: 0; border: 2px solid #111; border-bottom: 4px solid var(--e); background: #15171B; color: #F3F4F6; font: inherit; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; cursor: pointer; }
+.gr-tela .gr-man-chip b { font: 700 24px/1 var(--gr-imp); font-synthesis: none; color: var(--e); }
+.gr-tela .gr-man-chip span { font: 700 11px/1 var(--gr-mono); letter-spacing: .06em; text-transform: uppercase; }
+.gr-tela .gr-man-chip.on { background: var(--e); border-color: #111; color: #111; } .gr-tela .gr-man-chip.on b { color: #111; } .gr-tela .gr-man-chip:active { transform: translateY(1px); }
+.gr-tela .gr-man-dt.velho { color: #FDBA74; }
 .gr-tela .gr-man-dt { flex: none; font: 600 11px/1.2 var(--gr-mono); color: #C9CCD2; text-align: right; }
 .gr-tela .gr-feito-bt { flex: none; width: auto; height: auto; min-width: 0; border-radius: 0; padding: 6px 8px 5px; border: 2px solid #111; background: var(--gr-am); color: #111; font: 700 12px/1 var(--gr-imp); font-synthesis: none; letter-spacing: .06em; text-transform: uppercase; }
 .gr-tela .gr-folha { position: absolute; inset: 0; z-index: 8; display: flex; flex-direction: column; justify-content: flex-end; background: rgba(0,0,0,.6); }
@@ -552,25 +558,42 @@ function observacoes(v, depois) {   // #248 (May 13/11 22:37): observação solt
   if (l.length) k.append(ul);
   return k;
 }
+// v842 Garagem > Manutencao: no alto 3 numeros (a fazer / agendado / feito) que filtram a lista (toca de novo e volta a tudo); cada item pendente diz ha quantos dias esta esperando; so exibicao, nenhum dado gravado muda
+const haDias = s => { const c = chaveData(s); if (!c) return -1; const h = new Date(); return Math.round((Date.UTC(h.getFullYear(), h.getMonth(), h.getDate()) - Date.UTC(c[0], c[1] - 1, c[2])) / 864e5); };
+const txtDias = n => n < 0 ? '' : n === 0 ? 'hoje' : n === 1 ? 'ontem' : 'há ' + n + ' dias';
 function manutencao(v, lanca, edita) {
-  const l = vivos(v.manutencao), k = cartao('Manutenção', l.length ? String(l.length) : '');
-  k.firstChild.append(botaoMais('Lançar manutenção, abastecimento ou óleo', () => lanca('manutencao')));
-  if (!l.length) k.append(elD('p', 'gr-vazio', 'nada anotado ainda'));
-  ESTMAN.forEach(([est, cor]) => {
-    const g = l.filter(x => (x.estado || 'a fazer') === est).sort((a, b) => ord({ data: b.data || b.desde }, { data: a.data || a.desde })); if (!g.length) return;
-    const h = elD('div', 'gr-man-g', est + ' · ' + g.length); h.style.setProperty('--e', cor); k.append(h);
-    const ul = elD('ul', 'gr-lista');
-    g.forEach(x => {
-      const li = elD('li', 'gr-item ' + (est === 'feito' ? 'feito' : '')); li.style.setProperty('--e', cor);
-      const cx = elD('span', 'gr-caixa'); if (est === 'feito') cx.innerHTML = CHAVE;
-      const dt = est === 'agendado' ? 'para ' + dataBr(x.data || '') : est === 'feito' ? 'feito em ' + dataBr(x.data || x.desde || '') : 'desde ' + dataBr(x.desde || '');
-      li.append(cx, elD('span', 'gr-peca', x.item), elD('span', 'gr-man-dt', dt + (x.valor ? ' · ' + moeda(x.valor) : '')));
-      if (est !== 'feito') { const bt = elD('button', 'gr-feito-bt', 'Feito'); bt.type = 'button'; bt.onclick = () => lanca('feito', x); li.append(bt); }
-      li.append(edMini('note', 'Editar', () => edita('manutencao', x))); ul.append(li);
+  const raiz = elD('div', 'gr-man'); let filtro = '';
+  const monta = () => {
+    const l = vivos(v.manutencao), k = cartao('Manutenção', l.length ? String(l.length) : '');
+    k.firstChild.append(botaoMais('Lançar manutenção, abastecimento ou óleo', () => lanca('manutencao')));
+    if (!l.length) k.append(elD('p', 'gr-vazio', 'nada anotado ainda'));
+    if (l.length) {
+      const barra = elD('div', 'gr-man-resumo');
+      ESTMAN.forEach(([est, cor]) => { const n = l.filter(x => (x.estado || 'a fazer') === est).length, b = elD('button', 'gr-man-chip' + (filtro === est ? ' on' : '')); b.type = 'button'; b.style.setProperty('--e', cor); b.setAttribute('aria-pressed', filtro === est ? 'true' : 'false'); b.append(elD('b', null, String(n)), elD('span', null, est === 'a fazer' ? 'A fazer' : est === 'agendado' ? 'Agendado' : 'Feito')); b.onclick = () => { filtro = filtro === est ? '' : est; raiz.replaceChildren(monta()); }; barra.append(b); });
+      k.append(barra);
+    }
+    if (filtro && !l.some(x => (x.estado || 'a fazer') === filtro)) k.append(elD('p', 'gr-vazio', 'Nenhum item "' + filtro + '" neste carro.'));
+    ESTMAN.forEach(([est, cor]) => {
+      if (filtro && filtro !== est) return;
+      const g = l.filter(x => (x.estado || 'a fazer') === est).sort((a, b) => ord({ data: b.data || b.desde }, { data: a.data || a.desde })); if (!g.length) return;
+      if (est === 'a fazer') g.sort((a, b) => (haDias(b.desde) - haDias(a.desde)));   // o que espera ha mais tempo fica em cima
+      const h = elD('div', 'gr-man-g', est + ' · ' + g.length); h.style.setProperty('--e', cor); k.append(h);
+      const ul = elD('ul', 'gr-lista');
+      g.forEach(x => {
+        const li = elD('li', 'gr-item ' + (est === 'feito' ? 'feito' : '')); li.style.setProperty('--e', cor);
+        const cx = elD('span', 'gr-caixa'); if (est === 'feito') cx.innerHTML = CHAVE;
+        const curto = s => { const c = chaveData(s); if (!c) return dataBr(s || ''); return String(c[2]).padStart(2, '0') + '/' + String(c[1]).padStart(2, '0') + (c[0] === new Date().getFullYear() ? '' : '/' + c[0]); };
+        const dd = haDias(x.desde || ''), dt = est === 'agendado' ? 'para ' + dataBr(x.data || '') : est === 'feito' ? 'feito em ' + dataBr(x.data || x.desde || '') : 'desde ' + curto(x.desde || '') + (dd >= 0 ? ' · ' + txtDias(dd) : '');
+        const sp = elD('span', 'gr-man-dt' + (est === 'a fazer' && dd >= 30 ? ' velho' : ''), dt + (x.valor ? ' · ' + moeda(x.valor) : ''));
+        li.append(cx, elD('span', 'gr-peca', x.item), sp);
+        if (est !== 'feito') { const bt = elD('button', 'gr-feito-bt', 'Feito'); bt.type = 'button'; bt.onclick = () => lanca('feito', x); li.append(bt); }
+        li.append(edMini('note', 'Editar', () => edita('manutencao', x))); ul.append(li);
+      });
+      k.append(ul);
     });
-    k.append(ul);
-  });
-  return k;
+    return k;
+  };
+  raiz.append(monta()); return raiz;
 }
 function diario(v, lanca, edita) {
   const k = cartao('Diário'), ab = vivos(v.abastecimentos).sort(ord);
@@ -654,8 +677,9 @@ function pagina(v, i, tot, raiz) {
   const tunar = () => { if (v.projeto && v.projeto.length) return [projeto(v)]; const k = cartao('Tunar'); k.append(elD('p', 'gr-vazio', 'nada anotado ainda')); return [k]; };
   const lanca = (t, it) => folhaLancar(raiz, v, t, it, null, tp => { bs[tp === 'manutencao' ? 2 : 3].click(); showNote('Lançado.'); });
   const edita = (lista, x) => editaGar(v, lista, x, () => { const on = bs.findIndex(b => b.classList.contains('on')); bs[on < 0 ? 0 : on].click(); });
-  const AB = [['Ficha', ficha], ['Tunar', tunar], ['Manutenção', () => [observacoes(v, () => bs[2].click()), manutencao(v, lanca, edita)]], ['Diário', () => [diario(v, lanca, edita)]]];
-  const bs = AB.map(([t, f], n) => { const b = elD('button', 'gr-aba', t); b.type = 'button'; b.onclick = () => { bs.forEach((x, q) => x.classList.toggle('on', q === n)); corpo.replaceChildren(...f()); }; abas.append(b); return b; });
+  const AB = [['Ficha', ficha], ['Tunar', tunar], ['Manutenção', () => [manutencao(v, lanca, edita), observacoes(v, () => bs[2].click())]], ['Diário', () => [diario(v, lanca, edita)]]];
+  // v842 (so toque de verdade; refresco depois de lancar nao rola): tocar numa aba leva a lista pro alto, sem precisar rolar por cima do elevador
+  const bs = AB.map(([t, f], n) => { const b = elD('button', 'gr-aba', t); b.type = 'button'; b.onclick = ev => { bs.forEach((x, q) => x.classList.toggle('on', q === n)); corpo.replaceChildren(...f()); if (n > 0 && ev && ev.isTrusted) { const topo = abas.getBoundingClientRect().top - pg.getBoundingClientRect().top; if (topo > 120) pg.scrollTo({ top: pg.scrollTop + topo - 8, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); } }; abas.append(b); return b; });
   bs[0].click(); ro.append(abas, corpo);
   pg.append(pal, ctl, nm, ro); return pg;
 }
