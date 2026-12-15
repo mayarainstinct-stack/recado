@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-15.839">
+<meta name="app-versao" content="2026-12-15.840">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <title>Recados</title>
@@ -21,7 +21,7 @@
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap" media="print" onload="this.media='all'">
 <script>if (location.hash === '#diagnostico') document.documentElement.classList.add('abre-diag');</script><!-- #469: veio da Máquinas: pinta escuro desde o 1º quadro, sem o fundo claro do app enquanto o script carrega -->
-<link rel="stylesheet" href="base.css?v=2026-12-15.839"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-15.840"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -8646,15 +8646,23 @@ function abreViagens(m) {
     d.viagens.forEach(v => { v._arq = m.arq; lista.append(botao(v.icone || 'suitcase', v.nome, v.sub, () => abreViagem(v))); });
   });
 }
+// v840 Pós-cirurgia: no alto, o total de tudo que já foi feito e o "próximo passo" (1º item que falta, toca e abre a lista); a etapa em andamento ganha destaque e o subtítulo some do cartão (uma linha só). Só leitura, nada novo é gravado.
 function montaPos(c, v) {   // Pós-cirurgia em Outubro Rosa (May 08/11 12:59: "branco, rosa e rosa-bebê"): trilha de etapas, cada lista é um passo com o quanto já foi feito. Hermes
   painel.classList.add('tema-rosa'); const w = elD('div', 'pos-tela'); c.append(w);
+  const info = v.listas.map(l => { const fe = marcados(v, l); let prox = null; l.grupos.forEach(g => g.itens.forEach(it => { if (!prox && itemVivo(it) && !fe.has(it[0])) prox = it[1]; })); return { l, feitos: fe.size, total: totalItens(l), prox }; });
+  const tF = info.reduce((n, x) => n + x.feitos, 0), tT = info.reduce((n, x) => n + x.total, 0), atual = info.find(x => x.total && x.feitos < x.total);
+  const res = elD('div', 'pos-resumo'), num = elD('div', 'pos-num'); num.append(elD('b', '', String(tF)), elD('span', '', '/' + tT + ' itens feitos'));
+  const bg = elD('span', 'pos-barra trilho-prog'), bi = elD('i'); bi.style.width = (tT ? Math.round(tF / tT * 100) : 0) + '%'; bg.append(bi); res.append(num, bg);
+  if (atual) { const pb = elD('button', 'pos-prox'); pb.type = 'button'; pb.append(elD('small', '', tF ? 'Continue por aqui' : 'Comece por aqui'), elD('b', '', semHojeFalso(atual.prox || atual.l.nome))); pb.onclick = () => abreChecklist(v, atual.l); res.append(pb); }
+  else if (tT) res.append(elD('div', 'pos-prox pos-tudo', 'Tudo feito. Que alívio!'));
+  w.append(res);
   if (v.resumo) w.append(elD('div', 'p-texto pos-intro', v.resumo));
   const trilha = elD('div', 'pos-trilha'); w.append(trilha);
-  v.listas.forEach((l, k) => {
-    const feitos = marcados(v, l).size, total = totalItens(l), b = elD('button', 'pos-etapa' + (total && feitos === total ? ' feita' : ''));
+  info.forEach(({ l, feitos, total }, k) => {
+    const b = elD('button', 'pos-etapa' + (total && feitos === total ? ' feita' : '') + (atual && atual.l === l ? ' atual' : ''));
     b.type = 'button'; b.innerHTML = '<span class="pos-no"></span><span class="pos-tx"><b></b><small></small><span class="pos-barra trilho-prog"><i></i></span></span>';
     b.querySelector('.pos-no').textContent = String(k + 1); b.querySelector('b').textContent = semHojeFalso(l.nome);
-    b.querySelector('small').textContent = feitos + ' de ' + total + ' feitos' + (l.sub ? ' · ' + semHojeFalso(l.sub) : '');
+    b.querySelector('small').textContent = total && feitos === total ? 'Tudo feito' + (l.sub ? ' · ' + semHojeFalso(l.sub) : '') : feitos + ' de ' + total + ' feitos' + (l.sub ? ' · ' + semHojeFalso(l.sub) : '');
     b.querySelector('.pos-barra i').style.width = (total ? Math.round(feitos / total * 100) : 0) + '%';
     b.onclick = () => abreChecklist(v, l); trilha.append(b);
   });
