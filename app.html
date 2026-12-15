@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-15.840">
+<meta name="app-versao" content="2026-12-15.841">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <title>Recados</title>
@@ -21,7 +21,7 @@
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap" media="print" onload="this.media='all'">
 <script>if (location.hash === '#diagnostico') document.documentElement.classList.add('abre-diag');</script><!-- #469: veio da Máquinas: pinta escuro desde o 1º quadro, sem o fundo claro do app enquanto o script carrega -->
-<link rel="stylesheet" href="base.css?v=2026-12-15.840"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-15.841"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -6689,7 +6689,7 @@ function abreObra(m) {
     const novoCartao = async () => { const a = abas.find(z => z.id === aba); if (!a || a.fonte) { showNote('Esta aba é o diário: usa Lançar um dia.'); return; } const t = await edEscolhe('Cartão novo', [['nota', 'Nota (papel colorido)'], ['valor', 'Valor (orçamento)'], ['peca', 'Peça (com foto)']]); if (!t) return; edFormulario({ titulo: 'Cartão novo', campos: CAMPOS_OB[t], v: { cor: 'amarelo' }, aoSalvar: async v => { v = deForm(v); const item = { id: edNovoId(v.titulo), tipo: t, ...v, aba: a.id, novo: true, criado: edAgora() }; a.cartoes.push({ ...item }); if (O) await O.op({ tipo: 'lanca', item }, 'Cartão novo da obra pelo app'); pinta(0); } }); };
     cabecalho({ icone: 'ruler', sub: 'Piscina e fundo · mural' });
     const nav = elD('nav', 'ob-abas'), parede = elD('div', 'ob-parede'), cacheFonte = {}; c.append(nav, parede, botaoNovo('Novo cartão', novoCartao));
-    const abas = d.abas || []; let aba = (abas[0] || {}).id; const gruposAbertos = new Set();
+    const abas = d.abas || []; let aba = (abas[0] || {}).id; const gruposAbertos = new Set(); let filtroOb = 'tudo';
     const rs = v => 'R$ ' + Math.round(v).toLocaleString('pt-BR');
     const fonte = f => elD('small', 'ob-fonte', f ? 'fonte: ' + f : '');
     const cartao = (x, k, fotos) => {
@@ -6810,7 +6810,18 @@ function abreObra(m) {
           det.addEventListener('toggle', () => { if (det.open) { gruposAbertos.add(chave); enche(); } else gruposAbertos.delete(chave); });
           g.append(det);
         });
-      } else g = grade(a.cartoes || []);
+      } else {
+        // v841 Obra > Compras: no alto, quantas peças ainda faltam comprar e quantas já foram (toca e filtra; "Tudo" volta como era); só exibição, o que foi marcado continua igual
+        const cs = a.cartoes || [], comprou = x => !!x.comprado || /^comprad/i.test(x.estado || ''), falta = x => x.tipo === 'peca' && !comprou(x) && /escolhid|cotad|a pedir|or[cç]ament|desenho|falta/i.test(x.estado || ''), feita = x => x.tipo === 'peca' && comprou(x);
+        const nF = cs.filter(falta).length, nC = cs.filter(feita).length;
+        if (nF + nC >= 4) {
+          const barra = elD('div', 'ob-filtro'), opc = [['falta', 'Falta comprar', nF], ['comprado', 'Já comprado', nC], ['tudo', 'Tudo', cs.length]];
+          opc.forEach(([id, t, n]) => { const b = elD('button', id === filtroOb ? 'on' : ''); b.type = 'button'; b.append(elD('b', '', String(n)), elD('span', '', t)); b.onclick = () => { filtroOb = id; pinta(0); }; barra.append(b); });
+          parede.append(barra);
+        }
+        const vis = filtroOb === 'falta' ? cs.filter(falta) : filtroOb === 'comprado' ? cs.filter(feita) : cs;
+        g = vis.length || nF + nC < 4 ? grade(vis) : elD('p', 'p-nota', 'Nenhuma peça nesta lista.');
+      }
       parede.append(g);
       if (dir) entraDoLado(parede, dir);
       if (dir !== 0 && !matchMedia('(prefers-reduced-motion: reduce)').matches) [...g.children].forEach((el, k) => { if (el.animate) el.animate([{ transform: 'translateY(-26px) rotate(' + (el.dataset.r * 4) + 'deg)', opacity: 0 }, { transform: 'translateY(3px) rotate(' + el.dataset.r + 'deg)', opacity: 1, offset: .7 }, { transform: 'rotate(' + el.dataset.r + 'deg)', opacity: 1 }], { duration: 380, delay: k * 45, easing: 'cubic-bezier(.3,.7,.3,1)', fill: 'backwards' }); });   // cada papel é pregado na parede, um depois do outro
