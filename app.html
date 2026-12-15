@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-15.847">
+<meta name="app-versao" content="2026-12-15.848">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <title>Recados</title>
@@ -21,7 +21,7 @@
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap" media="print" onload="this.media='all'">
 <script>if (location.hash === '#diagnostico') document.documentElement.classList.add('abre-diag');</script><!-- #469: veio da Máquinas: pinta escuro desde o 1º quadro, sem o fundo claro do app enquanto o script carrega -->
-<link rel="stylesheet" href="base.css?v=2026-12-15.847"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-15.848"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -8603,7 +8603,7 @@ function abrePlanos(m) {   // Planos desenhado (#211, May 11/11 e 12/11 22:07-22
     if (foi && fotos.length) { const capa = elD('div', 'pl2-pilha'); fotos.slice(0, 3).forEach((l, i) => { const p = elD('span', 'pl2-polaroide mini'), im = elD('img'); im.alt = ''; im.loading = 'lazy'; p.style.setProperty('--gira', [-7, 4, -1][i] + 'deg'); p.append(im); fotoUrl(l.foto).then(u => { im.src = u; }).catch(() => p.remove()); capa.append(p); }); const ab = elD('button', 'pl2-abre-album', 'Abrir o álbum · ' + fotos.length + (fotos.length === 1 ? ' foto' : ' fotos')); ab.type = 'button'; capa.append(ab); k.append(capa); }   // capa do álbum: 3 polaroides empilhadas (May 13/11 16:19: "num álbum bonito, não só jogadas")
     const lap = elD('button', 'pl2-lapis'); lap.type = 'button'; lap.innerHTML = icone('pen'); lap.setAttribute('aria-label', 'Editar viagem'); lap.onclick = e => { e.stopPropagation(); formV(v); }; k.querySelector('.pl2-top').append(lap);   // tudo editável no app: nome, quando, com quem, cidade e ponto no mapa
     k.classList.add('toca'); k.onclick = () => abreV(v); return k; };
-    const ABAS = { viagens: 'Viagens', mapa: 'Mapa' }; let aba = 'viagens';   // a tela virou Viagens (May 13/11 13:50); as abas Agora e Um dia saíram (May 16/11 14:17, #243), sem abas a barra some
+    const ABAS = { viagens: 'Viagens', mapa: 'Mapa' }; let aba = 'viagens'; let filtroV = '';   // a tela virou Viagens (May 13/11 13:50); as abas Agora e Um dia saíram (May 16/11 14:17, #243), sem abas a barra some
     const pinta = () => {
       nav.replaceChildren(...Object.entries(ABAS).map(([k, t]) => { const b = elD('button', k === aba ? 'on' : '', t); b.type = 'button'; b.onclick = () => { aba = k; pinta(); }; return b; }));
       corpo.replaceChildren();
@@ -8618,9 +8618,12 @@ function abrePlanos(m) {   // Planos desenhado (#211, May 11/11 e 12/11 22:07-22
       const vivos = E.itens.filter(p => !p.apagado && !p.viagem), vg = vivasV();   // plano ligado a uma viagem aparece como a viagem (sem repetir)
       const lista = aba === 'agora' ? vivos.filter(p => p.prioridade === 'agora' && !p.feito) : aba === 'umdia' ? vivos.filter(p => p.prioridade !== 'agora' && !p.feito) : [];
       const vAg = aba === 'viagens' ? ordemVai(vg.filter(v => !passou(v))) : [], vFoi = aba === 'viagens' ? vg.filter(passou).sort((a, b) => (fimV(b) || 0) - (fimV(a) || 0)) : [];   // as que já foram: da mais nova pra mais antiga (May 13/11 13:50)
-      vAg.forEach(v => corpo.append(cartaoViagem(v, false))); lista.forEach(p => corpo.append(cartaoPlano(p)));
+      // v848 Viagens: com viagem que vai e viagem que já foi, aparecem os chips "Todas 7 | Vai ainda 3 | Já foi 4"; tocar mostra só aquele grupo (sem rolar 2.700 px de cartões); só exibição, nada é gravado e a escolha não fica guardada
+      const temFiltro = aba === 'viagens' && vAg.length > 0 && vFoi.length > 0, fv = temFiltro ? filtroV : '';
+      if (temFiltro) { const fl = elD('div', 'pl2-filtro'); [['', 'Todas', vAg.length + vFoi.length], ['vai', 'Vai ainda', vAg.length], ['foi', 'Já foi', vFoi.length]].forEach(([id, rot, q]) => { const f = elD('button', fv === id ? 'on' : ''); f.type = 'button'; f.setAttribute('aria-pressed', String(fv === id)); f.append(elD('span', '', rot), elD('b', '', String(q))); f.onclick = () => { filtroV = id; pinta(); }; fl.append(f); }); corpo.append(fl); }
+      if (fv !== 'foi') vAg.forEach(v => corpo.append(cartaoViagem(v, false))); lista.forEach(p => corpo.append(cartaoPlano(p)));
       if (!vAg.length && !lista.length) corpo.append(elD('p', 'pl2-vazio', aba === 'viagens' ? 'Nenhuma viagem marcada.' : aba === 'agora' ? 'Nada pra agora. Toca em + Plano pra lançar o próximo.' : 'Nada guardado pra um dia.'));
-      if (vFoi.length) { corpo.append(elD('div', 'pl2-sec', 'Já foi')); vFoi.forEach(v => corpo.append(cartaoViagem(v, true))); }
+      if (vFoi.length && fv !== 'vai') { if (fv !== 'foi') corpo.append(elD('div', 'pl2-sec', 'Já foi')); vFoi.forEach(v => corpo.append(cartaoViagem(v, true))); }
       const feitos = aba !== 'viagens' ? vivos.filter(p => p.feito && (aba === 'agora' ? p.prioridade === 'agora' : p.prioridade !== 'agora')) : []; if (feitos.length) { corpo.append(elD('div', 'pl2-sec', 'Feitos')); feitos.forEach(p => corpo.append(cartaoPlano(p))); }
       if (aba === 'viagens') { const mais = elD('button', 'pl2-mais', '+ Viagem'); mais.type = 'button'; mais.onclick = () => formV(null); corpo.append(mais); }
       if (aba !== 'viagens') { const mais = elD('button', 'pl2-mais', '+ Plano'); mais.type = 'button'; mais.onclick = () => form(null); corpo.append(mais); }
