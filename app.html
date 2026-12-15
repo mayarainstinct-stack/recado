@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-15.842">
+<meta name="app-versao" content="2026-12-15.843">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <title>Recados</title>
@@ -21,7 +21,7 @@
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap" media="print" onload="this.media='all'">
 <script>if (location.hash === '#diagnostico') document.documentElement.classList.add('abre-diag');</script><!-- #469: veio da Máquinas: pinta escuro desde o 1º quadro, sem o fundo claro do app enquanto o script carrega -->
-<link rel="stylesheet" href="base.css?v=2026-12-15.842"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-15.843"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -6847,7 +6847,8 @@ function abreIdeias(m) {
     const abas = [['quadro', 'Planejado'], ['revisao', 'Revisão'], ['feitos', 'Concluído']], nav = elD('nav', 'ie-abas'), tr = elD('div', 'ie-trilho'), busca = elD('input', 'ie-busca'); busca.type = 'search'; busca.placeholder = 'Procurar em todas as tarefas (até nas concluídas)'; busca.enterKeyHint = 'search';
     const caixa = elD('div', 'id-nova ie-nova'), ta = elD('textarea'); ta.rows = 1; ta.placeholder = 'Novo pedido (@Orfeu manda direto)'; ta.enterKeyHint = 'send';
     const env = elD('button'); env.type = 'button'; env.setAttribute('aria-label', 'Pregar o post-it'); env.innerHTML = icone('send'); caixa.append(ta, env);
-    c.append(nav, busca, tr, caixa);
+    const filtro = elD('div', 'ie-filtro'); let filtroIe = 'todos';   // v843: de quem é, com a conta, na aba aberta (só exibição)
+    c.append(nav, busca, filtro, tr, caixa);
     caixa.after(botaoNovo('Novo pedido com dono e prioridade', () => novaTarefa(), true));   // o campo acima é o pedido rápido; este abre o formulário completo
     let aba = 'quadro';
     busca.addEventListener('input', () => pinta());
@@ -6946,6 +6947,15 @@ function abreIdeias(m) {
       nav.replaceChildren(); tr.replaceChildren();
       abas.forEach(([id, rot]) => { const n = TELAS[id] ? daTela(id).length : feitos().length, b = elD('button', aba === id ? 'on' : '', rot + ' · ' + n); b.type = 'button'; b.onclick = () => { if (aba === id) return; const dir = abas.findIndex(a => a[0] === id) > abas.findIndex(a => a[0] === aba) ? 1 : -1; aba = id; pinta(); entraDoLado(tr, dir); }; nav.append(b); });
       const termo = busca.value.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      filtro.replaceChildren(); filtro.hidden = !!termo;
+      const donoDe = p => GRUPO[p.dono] ? p.dono : '_', baseAba = TELAS[aba] ? daTela(aba) : feitos();   // v843: chips de dono com a conta da aba aberta; tocar filtra, tocar de novo volta a tudo
+      if (!termo && baseAba.length >= 8) {
+        const cont = {}; baseAba.forEach(p => { cont[donoDe(p)] = (cont[donoDe(p)] || 0) + 1; });
+        if (filtroIe !== 'todos' && !cont[filtroIe]) filtroIe = 'todos';
+        const nomeDe = k => k === '_' ? 'Sem dono' : GRUPO[k].nome.replace(/\s*\(.*\)$/, '');
+        [['todos', 'Todos', baseAba.length], ...Object.keys(cont).sort((a, b) => cont[b] - cont[a] || (a === '_') - (b === '_')).map(k => [k, nomeDe(k), cont[k]])].forEach(([id, rot, n]) => { const b = elD('button', id === filtroIe ? 'on' : ''); b.type = 'button'; b.append(elD('span', '', rot), elD('b', '', String(n))); b.onclick = () => { filtroIe = filtroIe === id ? 'todos' : id; pinta(); }; filtro.append(b); });
+      } else filtroIe = 'todos';
+      const dele = p => filtroIe === 'todos' || donoDe(p) === filtroIe;
       if (termo) {   // procurando: uma lista só com tudo que bate, aberto ou concluído
         const q = elD('div', 'ie-quadro'), sem = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
         const achou = d.postits.filter(p => !p.apagado).filter(p => [p.texto, p.assunto, p.categoria, p.tela, p.nota, '#' + p.id].some(t => sem(t).includes(termo))).sort((a, b) => abas.findIndex(z => z[0] === telaDe(a)) - abas.findIndex(z => z[0] === telaDe(b)) || prio(a) - prio(b) || a.ordem - b.ordem);
@@ -6956,14 +6966,14 @@ function abreIdeias(m) {
       }
       const q = elD('div', 'ie-quadro' + (TELAS[aba] ? ' ie-colunas' : ''));
       if (TELAS[aba]) TELAS[aba].forEach(([e, rot]) => {   // duas colunas lado a lado: Esperando e Fazendo (May 15:26); na Revisão, Aguardando e Revisando (May 16:48)
-        const col = elD('div', 'ie-col'), lst = elD('div', 'ie-lista'), ps = daTela(aba).filter(x => x.estado === e); col.dataset.estado = e;
+        const col = elD('div', 'ie-col'), lst = elD('div', 'ie-lista'), ps = daTela(aba).filter(x => x.estado === e && dele(x)); col.dataset.estado = e;
         const h = elD('h4'); h.append(elD('span', '', rot), elD('span', 'ie-conta', String(ps.length))); col.append(h, lst);
         ps.forEach((p, k) => lst.append(postit(p, k))); q.append(col);
       });
-      else { const lista = feitos(); if (!lista.length) q.append(elD('p', 'p-nota', 'Nada concluído ainda: tudo passa pela revisão do Sigma antes.')); lista.forEach((p, k) => q.append(postit(p, k))); }
+      else { const lista = feitos().filter(dele); if (!lista.length) q.append(elD('p', 'p-nota', 'Nada concluído ainda: tudo passa pela revisão do Sigma antes.')); lista.forEach((p, k) => q.append(postit(p, k))); }
       tr.append(q); if (aba === 'quadro') tr.append(soltas());
       q.addEventListener('click', e => { const el = e.target.closest('.ie-post'); if (!el || q.dataset.arrastou) return; const p = d.postits.find(x => x.id === el.dataset.id); if (p) detalhe(p); });
-      if (TELAS[aba]) arrastaPostits(q, (cols, movido) => { salvaOrdem(cols, movido); });
+      if (TELAS[aba] && filtroIe === 'todos') arrastaPostits(q, (cols, movido) => { salvaOrdem(cols, movido); });   // v843: com filtro ligado não arrasta (a ordem gravada seria só a dos que aparecem)
     };
     pinta();
     arrastaAbas(tr, () => abas.findIndex(a => a[0] === aba), i => { aba = abas[i][0]; pinta(); }, abas.length);
