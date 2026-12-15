@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-14.836">
+<meta name="app-versao" content="2026-12-15.837">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <title>Recados</title>
@@ -21,7 +21,7 @@
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap" media="print" onload="this.media='all'">
 <script>if (location.hash === '#diagnostico') document.documentElement.classList.add('abre-diag');</script><!-- #469: veio da Máquinas: pinta escuro desde o 1º quadro, sem o fundo claro do app enquanto o script carrega -->
-<link rel="stylesheet" href="base.css?v=2026-12-14.836"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-15.837"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -8270,7 +8270,7 @@ function abreCheck(m) {
       cabecalho({ acao: { icone: 'plus', rotulo: 'Novo item', fn: lanca } });
       w.replaceChildren(); const trabCk = document.body.classList.contains('modo-trab'); w.classList.toggle('ck-nx', trabCk); if (trabCk) { if (!c.querySelector(':scope > .nx-cab')) w.before(cabNx('Tarefas', 'Checklist', 'O que você precisa fazer no trabalho. Toque no quadrado para marcar.')); } else w.append(elD('div', 'ck-espiral'));
       const todos = E.itens.filter(x => !x.apagado).map(x => ({ ...x, data: x.data || x.quando || '', saude: !!x.saude || x.de === 'Saúde' })), itens = todos.filter(x => !x.feito), feitos = todos.filter(x => x.feito);
-      const cab = elD('div', 'ck-cab'); cab.append(elD('b', '', 'Para fazer'), elD('span', '', dataExtenso(new Date(hoje + 'T12:00'), { weekday: 'long', day: 'numeric', month: 'long' }))); w.append(cab);
+      const cab = elD('div', 'ck-cab'); cab.append(elD('b', '', 'Para fazer'), elD('span', '', dataExtenso(new Date(hoje + 'T12:00'), { weekday: 'short', day: 'numeric', month: 'short' }).replace(/\./g, '').replace(' de ', ' '))); w.append(cab);   // v837: data curta numa linha só, o título "Para fazer" não quebra mais em duas
       const amanha = soma(1), semana = soma(7), dm = s => s.slice(8, 10) + '/' + s.slice(5, 7);
       const grupos = [['Atrasado', x => x.data && x.data < hoje], ['Hoje', x => x.data === hoje], ['Amanhã', x => x.data === amanha], ['Esta semana', x => x.data > amanha && x.data <= semana], ['Mais pra frente', x => x.data > semana], ['Sem data', x => !x.data]];
       const SF = { 'Atrasado': 'v', 'Hoje': 'a', 'Amanhã': 'a', 'Esta semana': 'g', 'Mais pra frente': 'g', 'Sem data': 'g' };   // #318 3/5: semáforo do Checklist do Trabalho (vermelho atrasado, amarelo hoje e amanhã, verde o resto)
@@ -8280,11 +8280,17 @@ function abreCheck(m) {
         w.append(poste);
       }
       if (!itens.length) w.append(elD('p', 'ck-vazio', 'Nada para fazer agora.'));
+      else if (!trabCk) {   // v837: o resumo no alto (quantos atrasados, hoje, sem data); tocar numa pílula rola até aquela seção
+        const chips = elD('div', 'ck-chips'), ROT = { 'Atrasado': n => n + (n === 1 ? ' atrasado' : ' atrasados'), 'Hoje': n => n + ' hoje', 'Amanhã': n => n + ' amanhã', 'Esta semana': n => n + ' na semana', 'Mais pra frente': n => n + ' adiante', 'Sem data': n => n + ' sem data' };
+        grupos.forEach(([nome, cabe]) => { const n = itens.filter(cabe).length; if (!n) return; const bt = elD('button', 'ck-chip' + (nome === 'Atrasado' ? ' atraso' : ''), ROT[nome](n)); bt.type = 'button'; bt.onclick = () => { const alvo = w.querySelector('.ck-sec[data-g="' + nome + '"]'); if (alvo) alvo.scrollIntoView({ behavior: 'smooth', block: 'start' }); }; chips.append(bt); });
+        w.append(chips);
+      }
+      const diasAtraso = d => Math.round((new Date(hoje + 'T12:00') - new Date(d + 'T12:00')) / 864e5);
       const linha = (x, nome) => {
         const b = elD('div', 'ck-item' + (x.feito ? ' feito' : '') + (trabCk && !x.feito && SF[nome] ? ' sf-' + SF[nome] : '')); b.setAttribute('role', 'button'); b.tabIndex = 0;
         b.innerHTML = '<span class="ck-caixa"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 6.5"/></svg></span><span class="ck-tx"><span class="ck-t"></span><span class="ck-risco"><svg viewBox="0 0 100 12" preserveAspectRatio="none"><path d="M1 7 C 18 4, 30 9, 48 6 S 80 4, 99 7"/></svg></span><small></small></span>';
         b.querySelector('.ck-t').textContent = x.saude && !/ver em Saúde/i.test(x.texto || '') ? (x.texto || 'Um item de saúde') + ' · ver em Saúde' : trabCk ? simples(x.texto) : x.texto;
-        b.querySelector('small').textContent = x.feito ? edRotuloFeito(x) : [x.data && nome !== 'Hoje' && nome !== 'Amanhã' ? dm(x.data) : '', x.de].filter(Boolean).join(' · ');
+        b.querySelector('small').textContent = x.feito ? edRotuloFeito(x) : [x.data && nome !== 'Hoje' && nome !== 'Amanhã' ? dm(x.data) + (nome === 'Atrasado' && !trabCk ? ' (há ' + diasAtraso(x.data) + (diasAtraso(x.data) === 1 ? ' dia)' : ' dias)') : '') : '', x.de].filter(Boolean).join(' · ');
         if (!trabCk) b.append(edMini('note', 'Editar', () => edita(x)));
         const mede = () => { const q = b.querySelector('.ck-t').getClientRects()[0]; if (q) b.style.setProperty('--rw', Math.round(q.width + 8) + 'px'); };
         b.onclick = async e => { if (trabCk && !e.target.closest('.ck-caixa')) { edita(x); return; } mede(); await E.feito(x.id, !x.feito); pinta(); };   // Trabalho: sem lápis em cada linha; tocar no quadrado marca, tocar no texto edita
@@ -8294,7 +8300,7 @@ function abreCheck(m) {
       grupos.forEach(([nome, cabe]) => {
         const lista = itens.filter(cabe).sort((a, b) => (a.data || '').localeCompare(b.data || ''));
         if (!lista.length) return;
-        ckAlvo = elD('div', 'ck-grupo'); ckCols.append(ckAlvo); ckAlvo.append(elD('div', 'ck-sec' + (nome === 'Atrasado' ? ' atraso' : '') + (trabCk ? ' sf-' + SF[nome] : ''), nome)); lista.forEach(x => linha(x, nome)); ckAlvo = null;
+        ckAlvo = elD('div', 'ck-grupo'); ckCols.append(ckAlvo); { const sc = elD('div', 'ck-sec' + (nome === 'Atrasado' ? ' atraso' : '') + (trabCk ? ' sf-' + SF[nome] : ''), nome); sc.dataset.g = nome; ckAlvo.append(sc); } lista.forEach(x => linha(x, nome)); ckAlvo = null;
       });
       if (feitos.length) { ckAlvo = elD('div', 'ck-grupo ck-feitos'); ckCols.append(ckAlvo); ckAlvo.append(elD('div', 'ck-sec', 'Feitos')); feitos.sort((a, b) => String(b.feito).slice(6, 10).concat(String(b.feito).slice(3, 5), String(b.feito).slice(0, 2), String(b.feito).slice(11)).localeCompare(String(a.feito).slice(6, 10).concat(String(a.feito).slice(3, 5), String(a.feito).slice(0, 2), String(a.feito).slice(11)))).forEach(x => linha(x, 'Feitos')); }
     };
