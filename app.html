@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-15.848">
+<meta name="app-versao" content="2026-12-15.849">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <title>Recados</title>
@@ -21,7 +21,7 @@
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap" media="print" onload="this.media='all'">
 <script>if (location.hash === '#diagnostico') document.documentElement.classList.add('abre-diag');</script><!-- #469: veio da Máquinas: pinta escuro desde o 1º quadro, sem o fundo claro do app enquanto o script carrega -->
-<link rel="stylesheet" href="base.css?v=2026-12-15.848"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-15.849"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -10429,15 +10429,22 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
       if (p.video && p.capa) { const tb = bt('rl-thumb', '', async () => { try { const r = await api(apiDe(p.capa), { ...RAW, tempo: 120000 }); if (!r.ok) throw erroDe(r.status); const nome = p.capa.split('/').pop(), f = new File([await r.blob()], nome, { type: 'image/jpeg' }); if (navigator.canShare && navigator.canShare({ files: [f] })) { try { await navigator.share({ files: [f], title: p.titulo }); } catch (e) {} } else baixaArquivo(f, nome); } catch (e) { showNote(msgCatch('baixar arquivo', e, 'baixar o arquivo'), true); } }), ti = elD('img'), ic = elD('span');
         ti.alt = ''; ic.innerHTML = icone('download'); tb.setAttribute('aria-label', 'Salvar a thumbnail de ' + p.titulo); fotoUrl(p.capa).then(u => { ti.src = u; }).catch(() => {}); tb.append(ti, ic); midia.classList.add('dupla'); midia.append(tb); }   // May 21:18: vídeo na esquerda e thumbnail na direita; toca na thumb pra salvar
       const rlUrlHd = u => { u = String(u || '').trim(); if (!/^https?:\/\//i.test(u)) return ''; let m = u.match(/drive\.google\.com\/file\/d\/([\w-]+)/); if (m) return 'https://drive.google.com/uc?export=download&id=' + m[1]; if (/dropbox\.com/i.test(u)) return /([?&])dl=\d/.test(u) ? u.replace(/([?&])dl=\d/, '$1dl=1') : u + (u.includes('?') ? '&' : '?') + 'dl=1'; return u; };   // #501: o HD vem do dado (video.hd, link compartilhado); Dropbox dl=1, Drive uc?export=download, outro link abre como está
-      const hd = () => { const url = rlUrlHd(p.video.hd); if (!url) return null; const b = bt('rl-bt rec rl-hd', '', () => { const a = document.createElement('a'); a.href = url; a.target = '_blank'; a.rel = 'noopener'; a.download = ''; document.body.append(a); a.click(); a.remove(); });   // #501: abre/baixa o link; o player segue no arquivo leve; sem video.hd o botão nem aparece
-        b.innerHTML = icone('download'); b.append(elD('span', '', 'Salvar vídeo em HD')); b.setAttribute('aria-label', 'Salvar vídeo em HD de ' + p.titulo); return b; };
+      const rlTipoArq = n => ({ mp4: 'video/mp4', mp3: 'audio/mpeg', m4a: 'audio/mp4' })[(n.split('.').pop() || '').toLowerCase()] || 'application/octet-stream';
+      const hd = () => { const url = rlUrlHd(p.video.hd); if (!url && !p.video.arquivo) return null; const b = bt('rl-bt rec rl-hd', '', url ? () => { const a = document.createElement('a'); a.href = url; a.target = '_blank'; a.rel = 'noopener'; a.download = ''; document.body.append(a); a.click(); a.remove(); } : async () => {   // v849: sem video.hd o MESMO botão baixa o vídeo do projeto e abre a folha de compartilhar do iPhone (rolo ou WhatsApp)
+          if (b.disabled) return; const tx = b.querySelector('span'), t0 = tx.textContent; tx.textContent = 'Baixando...'; b.disabled = true;
+          try { const r = await api(apiDe(p.video.arquivo), { ...RAW, tempo: 300000 }); if (!r.ok) throw erroDe(r.status); const nome = p.video.arquivo.split('/').pop(), f = new File([await r.blob()], nome, { type: rlTipoArq(nome) });
+            if (navigator.canShare && navigator.canShare({ files: [f] })) { try { await navigator.share({ files: [f], title: p.titulo }); } catch (e) { if (e && e.name !== 'AbortError') baixaArquivo(f, nome); } } else baixaArquivo(f, nome);
+          } catch (e) { showNote(msgCatch('baixar o vídeo', e, 'baixar o vídeo para salvar'), true); }
+          tx.textContent = t0; b.disabled = false; });   // #501: abre/baixa o link; o player segue no arquivo leve; sem video.hd o botão nem aparece
+        b.innerHTML = icone('download'); b.append(elD('span', '', url ? 'Salvar vídeo em HD' : 'Salvar vídeo')); b.setAttribute('aria-label', (url ? 'Salvar vídeo em HD de ' : 'Salvar vídeo de ') + p.titulo); return b; };
+      const rlAudioProj = () => { const a = (p.video && p.video.audio) || p.audio, cam = a && (typeof a === 'string' ? a : a.arquivo); if (!cam || typeof cam !== 'string') return null; return linhaCompart(playerAudio(cam), cam, 'áudio de ' + p.titulo); };   // v849: só aparece se o projeto tem áudio no reels.json (video.audio ou audio); play · linha do tempo · Compartilhar
       let aba = 'video', abaAnt = 0; const abasV = elD('div', 'rl-ver-abas'), baixo = elD('div', 'rl-ver-baixo'); abasV.setAttribute('role', 'tablist'); baixo.append(abasV, info);   // #490 May 23:38: tela em abas; Sigma 23:48: abre sempre no Vídeo, Copiar no topo da Legenda, trilha para ao trocar
       const rlChAba = k => k === 'video' ? (p.video ? [rlChave(p, null)] : []) : k === 'legenda' ? (p.legenda ? [rlChave(p, rlLeg(p))] : []) : k === 'trilha' ? (p.trilhas || []).map(t => rlChave(p, t)) : [];   // #557: o que cada aba mostra; abriu a aba, viu
       const pintaInfo = () => { const tem = [['video', 'Vídeo', true], ['legenda', 'Legenda', !!p.legenda && !!rlLegTx(p)], ['trilha', 'Trilha', !!(p.trilhas || []).length], ['narracoes', 'Narrações', !!rlNarracoes(p).length]].filter(x => x[2]), ks = tem.map(x => x[0]); if (!ks.includes(aba)) aba = ks[0];
         abasV.replaceChildren(); abasV.hidden = ks.length < 2; tem.forEach(([k, t]) => { const b = bt('rl-aba' + (k === aba ? ' on' : ''), t, () => { if (k === aba) return; rlPara(); abaAnt = ks.indexOf(aba); aba = k; pintaInfo(); info.scrollTop = 0; }); if (k !== aba && rlVis() && rlChAba(k).some(c => !rlVisto(c))) { b.classList.add('rl-aba-novo'); b.append(elD('i', 'rl-aba-ponto')); b.setAttribute('aria-label', t + ', novo'); } b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(k === aba)); abasV.append(b); });
         info.replaceChildren(); info.dataset.dir = ks.indexOf(aba) < abaAnt ? 'esq' : 'dir'; rlMarca(rlChAba(aba));
         if (aba === 'video') { const nb = bt('rl-bt rl-nar-bt', '', () => rlNarra(p, pintaInfo)); nb.innerHTML = icone('mic'); nb.append(elD('span', '', 'Gravar narração'));
-          if (p.video) info.append(...[hd(), nb, rlLinha(p, null, pintaInfo)].filter(Boolean)); else info.append(nb);   // #492: sem vídeo também grava (só a voz)
+          if (p.video) info.append(...[hd(), rlAudioProj(), nb, rlLinha(p, null, pintaInfo)].filter(Boolean)); else info.append(nb);   // #492: sem vídeo também grava (só a voz)
           const vel = (p.historico || []).map(h => h.video || h).filter(h => h && h.versao).sort((a, b) => b.versao - a.versao);   // 01/12/2026: versões antigas do vídeo (o arquivo velho sai do repo; fica o registro)
           if (vel.length) { const hb = bt('rl-hist', '', () => { const ab = hl.hidden; hl.hidden = !ab; hb.classList.toggle('on', ab); hb.setAttribute('aria-expanded', String(ab)); }), hl = elD('div', 'rl-hist-lista'); hb.setAttribute('aria-expanded', 'false'); hb.append(elD('span', '', 'Versões antigas (' + vel.length + ')')); hb.insertAdjacentHTML('beforeend', icone('chev')); hl.hidden = true;
             vel.forEach(h => { const c = elD('div', 'rl-lin rl-vel'), nt = elD('p', 'rl-vel-nota curta', h.nota || 'Sem nota.'); nt.onclick = () => nt.classList.toggle('curta'); c.append(elD('b', '', 'Versão ' + h.versao + (rlHora(h.quando) ? ' · ' + rlHora(h.quando) : '')), nt); hl.append(c); }); info.append(hb, hl); }
