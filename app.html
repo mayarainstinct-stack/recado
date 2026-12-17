@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-17.852">
+<meta name="app-versao" content="2026-12-17.853">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <title>Recados</title>
@@ -21,7 +21,7 @@
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap" media="print" onload="this.media='all'">
 <script>if (location.hash === '#diagnostico') document.documentElement.classList.add('abre-diag');</script><!-- #469: veio da Máquinas: pinta escuro desde o 1º quadro, sem o fundo claro do app enquanto o script carrega -->
-<link rel="stylesheet" href="base.css?v=2026-12-17.852"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-17.853"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -1794,7 +1794,7 @@ async function enviar(p, el) {
       }
     }
   } finally {
-    if (ok) { apagaDaFila(p); delete pendentes[p.id]; tiraPendente(p.id); el.remove(); desenhaEscrita(p.arq, ok); Som.foi(); relataFalhas(); }
+    if (ok) { apagaDaFila(p); delete pendentes[p.id]; tiraPendente(p.id); el.remove(); desenhaEscrita(p.arq, ok); Som.foi(); relataFalhas(); if (p.arq === GERAL.arq && FILE === GERAL.arq) mostraJuntando(); }   // v853: "Juntando" só depois que o GitHub aceitou a mensagem (envio normal, áudio e reenvio); falhou = só o balão "não foi: motivo" e o aviso com o motivo
     else { registraFalha(p, erro); guardaPendente(p); marcaPend(el, p, true); if (FILE === p.arq && !el.isConnected) recolocaPendentes(); if (FILE === p.arq) showNote(erro && erro.audioPerdido ? 'O áudio não ficou guardado no aparelho. Descarta e grava de novo.' : erro && erro.arquivoPerdido ? 'A foto ou o vídeo não ficou guardado no aparelho e se perdeu. Descarta este balão e escolhe de novo.' : msgErro(erro || {}, p.audio && !p.audio.subiu ? 'mandar o áudio' : 'salvar'), true); }   // v827: o aviso só aparece na conversa do item (o balão dele já mostra o motivo)
     sending = false; syncBtn(); if (FILE === p.arq) irProFim();
   }
@@ -2887,7 +2887,8 @@ box.addEventListener('keydown', e => {
 });
 box.addEventListener('input', () => { box.style.height = 'auto'; box.style.height = Math.min(box.scrollHeight, 140) + 'px'; syncBtn(); store.set(rascKey(), box.value); });
 
-// v852: aviso discreto de que as mensagens estão sendo juntadas (janela de 45 s que reinicia a cada envio). Só some; nada é gravado.
+// v852: aviso discreto de que as mensagens estão sendo juntadas (janela de 45 s que reinicia a cada envio aceito). Só some; nada é gravado.
+// v853: quem chama é o enviar(), no ramo em que a gravação deu certo; antes era chamado antes do envio e aparecia mesmo quando a mensagem não ia.
 let juntandoT = null;
 function mostraJuntando() {
   const j = document.getElementById('juntando'); if (!j) return;
@@ -2905,7 +2906,6 @@ form.addEventListener('submit', async e => {
   box.value = ''; box.style.height = 'auto'; store.set(rascKey(), ''); responder(null);
   prontos.forEach(x => URL.revokeObjectURL(x.url)); anexos = anexos.filter(a => !prontos.includes(a)); desenhaBandeja();
   if (fotos.length) { ocupado = true; syncBtn(); try { await guardaFotos(p, el); } catch (e) { registraErro('guardar arquivos antes de subir', e); } finally { ocupado = false; syncBtn(); } }   // v828: o arquivo vai pro aparelho ANTES do upload (e antes da próxima mensagem entrar na fila, pra não furar a ordem)
-  if (FILE === GERAL.arq) mostraJuntando();   // v852: a Lyra espera ~45 s sem msg nova e lê tudo junto; o aviso diz isso pra ela poder mandar mais
   await enfileira(p, el);   // v827: não trava a caixa; vai pra fila e sai na ordem
 });
 
