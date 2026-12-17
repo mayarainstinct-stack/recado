@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-17.851">
+<meta name="app-versao" content="2026-12-17.852">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <title>Recados</title>
@@ -21,7 +21,7 @@
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap" media="print" onload="this.media='all'">
 <script>if (location.hash === '#diagnostico') document.documentElement.classList.add('abre-diag');</script><!-- #469: veio da Máquinas: pinta escuro desde o 1º quadro, sem o fundo claro do app enquanto o script carrega -->
-<link rel="stylesheet" href="base.css?v=2026-12-17.851"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-17.852"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -55,6 +55,7 @@
   <button type="button" class="desce" id="desce" aria-label="Ir pras mensagens novas" hidden><span data-i="down"></span><span class="qtd" id="desce-qtd" hidden></span></button>
   <div class="anexos" id="anexos" hidden></div>
   <div class="mencoes" id="mencoes" hidden></div>
+  <div class="juntando" id="juntando" role="status" hidden>Juntando suas mensagens… pode mandar mais, eu leio tudo de uma vez.</div>
   <form id="composer" autocomplete="off" hidden>
     <button type="button" id="foto" class="clip" aria-label="Enviar foto da galeria">
       <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M21 12.5 12.6 20.9a5.5 5.5 0 0 1-7.8-7.8l8.5-8.5a3.7 3.7 0 0 1 5.2 5.2l-8.5 8.5a1.8 1.8 0 0 1-2.6-2.6l7.8-7.8"/></svg>
@@ -2886,6 +2887,12 @@ box.addEventListener('keydown', e => {
 });
 box.addEventListener('input', () => { box.style.height = 'auto'; box.style.height = Math.min(box.scrollHeight, 140) + 'px'; syncBtn(); store.set(rascKey(), box.value); });
 
+// v852: aviso discreto de que as mensagens estão sendo juntadas (janela de 45 s que reinicia a cada envio). Só some; nada é gravado.
+let juntandoT = null;
+function mostraJuntando() {
+  const j = document.getElementById('juntando'); if (!j) return;
+  j.hidden = false; clearTimeout(juntandoT); juntandoT = setTimeout(() => { j.hidden = true; }, 45000);
+}
 form.addEventListener('submit', async e => {
   e.preventDefault();
   if (gravador) { gravador.stop(); return; }
@@ -2898,6 +2905,7 @@ form.addEventListener('submit', async e => {
   box.value = ''; box.style.height = 'auto'; store.set(rascKey(), ''); responder(null);
   prontos.forEach(x => URL.revokeObjectURL(x.url)); anexos = anexos.filter(a => !prontos.includes(a)); desenhaBandeja();
   if (fotos.length) { ocupado = true; syncBtn(); try { await guardaFotos(p, el); } catch (e) { registraErro('guardar arquivos antes de subir', e); } finally { ocupado = false; syncBtn(); } }   // v828: o arquivo vai pro aparelho ANTES do upload (e antes da próxima mensagem entrar na fila, pra não furar a ordem)
+  if (FILE === GERAL.arq) mostraJuntando();   // v852: a Lyra espera ~45 s sem msg nova e lê tudo junto; o aviso diz isso pra ela poder mandar mais
   await enfileira(p, el);   // v827: não trava a caixa; vai pra fila e sai na ordem
 });
 
