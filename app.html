@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-16.850">
+<meta name="app-versao" content="2026-12-17.851">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <title>Recados</title>
@@ -21,7 +21,7 @@
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap" media="print" onload="this.media='all'">
 <script>if (location.hash === '#diagnostico') document.documentElement.classList.add('abre-diag');</script><!-- #469: veio da Máquinas: pinta escuro desde o 1º quadro, sem o fundo claro do app enquanto o script carrega -->
-<link rel="stylesheet" href="base.css?v=2026-12-16.850"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-17.851"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -6734,6 +6734,31 @@ function abreObra(m) {
       abas.forEach((a, ia) => { const b = elD('button', a.id === aba ? 'on' : '', (ia + 1) + ' · ' + a.nome); b.type = 'button'; b.onclick = () => { if (a.id === aba) return; const i0 = abas.findIndex(z => z.id === aba), i1 = abas.indexOf(a); aba = a.id; pinta(i1 > i0 ? 1 : -1); }; nav.append(b); });
       requestAnimationFrame(() => { const on = nav.querySelector('.on'); if (on) nav.scrollTo({ left: on.offsetLeft - (nav.clientWidth - on.offsetWidth) / 2, behavior: dir ? 'smooth' : 'auto' }); });   // a aba escolhida nunca fica cortada na borda
       const a = abas.find(z => z.id === aba) || abas[0]; if (!a) return;
+      if (a.renders) {   // v851 Polly (May 17/12/2026): um cartão por imagem 3D (título, foto, Salvar foto à esquerda, Copiar prompt à direita); tudo vem de casa/polly-renders.json, trocar imagem ou prompt = mudar só o JSON
+        parede.classList.remove('ob-pc'); const g = elD('div', 'ob-polly'); parede.append(g);
+        const monta = R => {
+          g.replaceChildren(); const its = (R.itens || []).filter(x => !x.apagado);
+          if (!its.length) g.append(elD('p', 'p-nota', 'Nenhuma imagem ainda.'));
+          its.forEach(x => {
+            const cd = elD('article', 'ob-pl-cd'), im = elD('img', 'ob-pl-img'), bs = elD('div', 'ob-pl-bts'), bSalva = elD('button', 'ob-pl-bt'), bCopia = elD('button', 'ob-pl-bt ob-pl-copia');
+            im.alt = x.titulo || 'Imagem 3D'; im.loading = 'lazy'; fotoUrl(x.arq, true).then(u => { im.src = u; }).catch(() => { im.replaceWith(elD('p', 'p-nota', 'Não achei a imagem ' + x.arq + '. Ela ainda não foi enviada pro app.')); });
+            bSalva.type = bCopia.type = 'button'; bSalva.innerHTML = icone('image'); bSalva.append(' Salvar foto'); bCopia.innerHTML = icone('clipboard'); bCopia.append(' Copiar prompt');
+            bSalva.onclick = async () => {
+              try { const u = await fotoUrl(x.arq, true), bl = await (await fetch(u)).blob(), nome = x.arq.split('/').pop(), fl = new File([bl], nome, { type: bl.type || 'image/png' });
+                if (navigator.canShare && navigator.canShare({ files: [fl] })) { try { await navigator.share({ files: [fl], title: x.titulo }); } catch (e) { if (e && e.name !== 'AbortError') baixaArquivo(fl, nome); } } else baixaArquivo(fl, nome);
+              } catch (e) { showNote('Não consegui pegar a foto: ' + msgErro(e, 'salvar a foto'), true); }
+            };
+            bCopia.onclick = async () => {
+              const t = String(x.prompt || '').trim(); if (!t) { showNote('Esta imagem ainda não tem prompt.', true); return; }
+              await copiaTexto(t); bCopia.classList.add('ok'); bCopia.innerHTML = icone('check') + ' Copiado'; setTimeout(() => { bCopia.classList.remove('ok'); bCopia.innerHTML = icone('clipboard') + ' Copiar prompt'; }, 1800);
+            };
+            bs.append(bSalva, bCopia); cd.append(elD('h3', 'ob-pl-tit', x.titulo || ''), im, bs); g.append(cd);
+          });
+        };
+        if (cacheFonte[a.renders]) monta(cacheFonte[a.renders]); else { g.append(elD('p', 'p-nota', 'Carregando…')); lerArquivo(a.renders).then(t => { cacheFonte[a.renders] = JSON.parse(t); if (aba === a.id) monta(cacheFonte[a.renders]); }).catch(e => { g.replaceChildren(elD('p', 'p-nota', msgErro(e, 'abrir as imagens da Polly'))); }); }
+        if (dir) entraDoLado(parede, dir);
+        return;
+      }
       if (a.fonte) {   // Diário da obra (May 14:29): uma folha por dia, a mais nova em cima, com as fotos daquele dia
         const g = elD('div', 'ob-diario'); parede.append(g);
         const pc = MODO_WEB && innerWidth >= 1280; parede.classList.toggle('ob-pc', pc);   // PC: o Diário no meio e Agora e Compras numa coluna à direita, sem trocar de aba (Sigma #240)
