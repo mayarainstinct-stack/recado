@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-18.854">
+<meta name="app-versao" content="2026-12-18.855">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <title>Recados</title>
@@ -21,7 +21,7 @@
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap" media="print" onload="this.media='all'">
 <script>if (location.hash === '#diagnostico') document.documentElement.classList.add('abre-diag');</script><!-- #469: veio da Máquinas: pinta escuro desde o 1º quadro, sem o fundo claro do app enquanto o script carrega -->
-<link rel="stylesheet" href="base.css?v=2026-12-18.854"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-18.855"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -310,7 +310,7 @@ function msgErro(e, acao) {
   if (e.status >= 500) return 'O GitHub está instável agora. Não foi possível ' + acao + ', tenta daqui a pouco.';
   if (e.status === 404) return 'Não foi possível ' + acao + ': o arquivo não está no repositório (foi apagado ou mudou de lugar).';
   if (e instanceof SyntaxError) return 'Não foi possível ' + acao + ': o arquivo veio com defeito. Abre de novo; se continuar, ele precisa ser regravado.';
-  if (e.status === 409) return 'Outra gravação aconteceu ao mesmo tempo e tentei ' + TENTATIVAS + ' vezes. Toca para tentar de novo.';
+  if (e.status === 409) return 'Outra gravação aconteceu ao mesmo tempo e tentei ' + TENTATIVAS + ' vezes. Toca para\u00a0tentar\u00a0de\u00a0novo.';
   if (e.status === 422) return 'O GitHub não aceitou o pedido para ' + acao + ' (o arquivo mudou). Abre a tela de novo e tenta outra vez.';
   if (e.status) return 'Não foi possível ' + acao + ': o GitHub não aceitou o pedido. Abre de novo daqui a pouco e tenta outra vez.';
   return 'Não foi possível ' + acao + '. O GitHub não respondeu direito; abre de novo daqui a pouco.';
@@ -1230,6 +1230,24 @@ async function abreModelo(path) {
   }
 }
 let renderAdiado = null, renderArq = null;
+// v855: cabeçalho (foto + nome + cargo) do balão; o mesmo da mensagem já enviada e do balão que ainda está saindo ou falhou (antes o balão da falha perdia a foto e o nome)
+function montaQuem(g, chave) {
+  const nome = document.createElement('div'); nome.className = 'quem' + (g === EU ? ' eu' : '');
+  const av = document.createElement('span'); av.className = 'avatar'; av.textContent = g.nome.charAt(0).toUpperCase();
+  if (g.foto && FILE !== TRAB.arq) {   // Trabalho = so a letra; foto so nas outras (May, 03/11/2026: "aqui tem q ser so o L, no geral pode por foto")
+    const fp = g.foto;
+    fotoUrl(fp).then(u => {
+      av.style.backgroundImage = 'url(' + u + ')'; av.textContent = '';
+    }).catch(() => {});   // falhou: fica a letra
+  }
+  const nomeTxt = document.createElement('span'); nomeTxt.textContent = g.nome.replace(/\s*\(PC\d\)$/i, '');   // na conversa sem "(PC1)" (May, 05/11/2026)
+  if (g === EU) { nomeTxt.textContent = ''; [...g.nome].forEach(c => { const l = document.createElement('span'); l.className = 'letra'; l.textContent = c; nomeTxt.append(l); }); }   // M vermelho, a amarelo, y verde (reggae, May 05/11/2026)
+  const rotulo = document.createElement('span'); rotulo.className = 'rotulo'; rotulo.append(nomeTxt);
+  if (g.cargo) { const cg = document.createElement('small'); cg.className = 'cargo'; cg.textContent = g.cargo.replace(/\s+do PC\d$/i, ''); rotulo.append(cg); }   // cargo na linha de baixo do nome (May, 05/11/2026)
+  nome.append(av, rotulo);
+  nome.style.cursor = 'pointer'; nome.addEventListener('click', e => { e.stopPropagation(); abreCracha(g === EU ? 'may' : chave); });
+  return nome;
+}
 function render(items, manterPosicao) {
   // May 26/11 00:02 (#491): no iPhone, tirar o vídeo da página e pôr de volta pausa e sai da tela cheia; vídeo tocando ou em tela cheia = o redesenho ESPERA
   // (a mensagem nova aparece quando ela pausa, termina ou sai da tela cheia); o vídeo nunca é mexido enquanto ela assiste
@@ -1281,20 +1299,7 @@ function render(items, manterPosicao) {
       // Nome colorido em cima do balão, igual grupo de WhatsApp; o balão ganha um toque da cor de quem fala
       el.style.setProperty('--quem', g.cor); el.style.setProperty('--quem-fg', g.texto); el.classList.add(g === EU ? 'eu' : 'grupo'); if (it.quem === 'sigma') el.classList.add('sigma'); if (g !== EU && Array.isArray(g.cores) && g.cores.length === 3) { el.classList.add('tres'); g.cores.forEach((c, i) => el.style.setProperty('--c' + (i + 1), c)); }   // balão em 3 cores, igual o da May e o do Sigma (May, 06/11/2026 15:32)
       if (g.cor2) el.style.setProperty('--quem2', g.cor2);
-      const nome = document.createElement('div'); nome.className = 'quem' + (g === EU ? ' eu' : '');
-      const av = document.createElement('span'); av.className = 'avatar'; av.textContent = g.nome.charAt(0).toUpperCase();
-      if (g.foto && FILE !== TRAB.arq) {   // Trabalho = so a letra; foto so nas outras (May, 03/11/2026: "aqui tem q ser so o L, no geral pode por foto")
-        const fp = g.foto;
-        fotoUrl(fp).then(u => {
-          av.style.backgroundImage = 'url(' + u + ')'; av.textContent = '';
-        }).catch(() => {});   // falhou: fica a letra
-      }
-      const nomeTxt = document.createElement('span'); nomeTxt.textContent = g.nome.replace(/\s*\(PC\d\)$/i, '');   // na conversa sem "(PC1)" (May, 05/11/2026)
-      if (g === EU) { nomeTxt.textContent = ''; [...g.nome].forEach(c => { const l = document.createElement('span'); l.className = 'letra'; l.textContent = c; nomeTxt.append(l); }); }   // M vermelho, a amarelo, y verde (reggae, May 05/11/2026)
-      const rotulo = document.createElement('span'); rotulo.className = 'rotulo'; rotulo.append(nomeTxt);
-      if (g.cargo) { const cg = document.createElement('small'); cg.className = 'cargo'; cg.textContent = g.cargo.replace(/\s+do PC\d$/i, ''); rotulo.append(cg); }   // cargo na linha de baixo do nome (May, 05/11/2026)
-      nome.append(av, rotulo); el.append(nome);
-      nome.style.cursor = 'pointer'; nome.addEventListener('click', e => { e.stopPropagation(); abreCracha(g === EU ? 'may' : it.quem); });
+      const nome = montaQuem(g, it.quem); el.append(nome);
     }
     const re = it.re || (it._solta && it._pai ? { nome: nomeCita(it._pai), trecho: trechoDe(it._pai) } : null);
     if (re) {
@@ -1559,6 +1564,7 @@ function rotuloPend(p) {
 }
 function bolhaPendente(p) {
   const el = document.createElement('div'); el.className = 'msg may pendente' + (p.arq === GERAL.arq ? ' eu' : '');   // no Geral já nasce branquinho, igual fica depois de enviado
+  if (p.arq === GERAL.arq) { el.style.setProperty('--quem', EU.cor); el.style.setProperty('--quem-fg', EU.texto); el.style.setProperty('--quem2', EU.cor2); el.append(montaQuem(EU, 'may')); }   // v855: mesmo cabeçalho (foto + nome) da mensagem já enviada
   const [txt, ic] = rotuloPend(p);
   if (txt) { const t = document.createElement('div'); t.className = 'txt'; if (ic) t.innerHTML = icone(ic) + ' '; t.append(document.createTextNode(txt)); el.append(t); }
   const cpy = document.createElement('button'); cpy.type = 'button'; cpy.className = 'copiar-msg'; cpy.title = 'Opções'; cpy.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -1574,9 +1580,9 @@ function bolhaPendente(p) {
 const maius = t => t.charAt(0).toUpperCase() + t.slice(1);
 function fraseFalha(f) {   // v854: "Não enviou: sem internet. Toque para tentar de novo."
   const m = f && f.motivo;
-  if (f && f.status === 401) return 'Não enviou: a chave do GitHub venceu. Troque a chave no menu e toque para tentar de novo.';
+  if (f && f.status === 401) return 'Não enviou: a chave do GitHub venceu. Troque a chave no menu e toque para\u00a0tentar\u00a0de\u00a0novo.';
   if (f && (f.perdido || m === 'áudio não ficou guardado no aparelho' || m === 'arquivo não ficou guardado no aparelho')) return 'Não enviou: ' + m + '. Descarte e escolha de novo.';
-  return 'Não enviou' + (m ? ': ' + m : '') + '. Toque para tentar de novo.';
+  return 'Não enviou' + (m ? ': ' + m : '') + '. Toque para\u00a0tentar\u00a0de\u00a0novo.';
 }
 function marcaTentando(el, erro, n) {   // v854: enquanto repete (até ~20 s) o balão já diz o que está acontecendo, em vez de só o relógio parado
   const tk = el.querySelector('.tick'); if (!tk) return;
@@ -1668,15 +1674,21 @@ function novoPendente(text, fotos, arq, extra) {
   const p = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), arq, text, re: respondendo ? { nome: respondendo.nome, trecho: respondendo.trecho } : null, fotos, audio: null, linhas: null, em: Date.now(), ...extra };
   const x = pendentes[p.id] = { p, el: bolhaPendente(p) };
   guardaPendente(p);   // já no aparelho: o iOS pode matar o app no meio do envio (antes só guardava depois de falhar)
-  if (FILE === arq) { const vazio = feed.querySelector('.empty'); if (vazio) vazio.remove(); feed.append(x.el); irProFim(); }
+  if (FILE === arq) { const vazio = feed.querySelector('.empty'); if (vazio) vazio.remove(); poePendentes([x]); irProFim(); }
   return x;
+}
+const diaDe = t => { const d = new Date(t); return pad(d.getDate()) + '/' + pad(d.getMonth() + 1) + '/' + d.getFullYear(); };
+// v855: põe o balão que ainda não foi (ou falhou) no fim da conversa, com o separador do dia DELE se a conversa ainda está num dia anterior (antes o balão de hoje caía embaixo do separador de ontem)
+function poePendentes(xs) {
+  let ult = 0; [...feed.querySelectorAll('.day')].forEach(d => { const n = diaNum(d.textContent); if (n > ult) ult = n; });
+  xs.forEach(x => { const d = diaDe(x.p.em), n = diaNum(d); if (n > ult) { const s = document.createElement('div'); s.className = 'day'; s.dataset.pend = x.p.id; s.textContent = d; feed.append(s); ult = n; } feed.append(x.el); });
 }
 function recolocaPendentes() {
   const ps = Object.values(pendentes).filter(x => x.p.arq === FILE); if (!ps.length) return;
   const vazio = feed.querySelector('.empty'); if (vazio) vazio.remove();
-  feed.append(...ps.map(x => x.el));
+  poePendentes(ps);
 }
-function largaPendente(id) { const x = pendentes[id]; if (!x) return; apagaDaFila(x.p); delete pendentes[id]; tiraPendente(id); x.el.remove(); }
+function largaPendente(id) { const x = pendentes[id]; if (!x) return; apagaDaFila(x.p); delete pendentes[id]; tiraPendente(id); x.el.remove(); feed.querySelectorAll('.day[data-pend="' + id + '"]').forEach(d => d.remove()); }
 async function reenviar(id) {   // tocou numa que não foi: reenvia TODAS as que não foram, na ordem em que ela escreveu (May, 06/11/2026 20:4x)
   if (!pendentes[id]) return;
   const fila = Object.values(pendentes).filter(x => !x.p.naFila && (x.p.id === id || x.el.classList.contains('falhou'))).sort((a, b) => a.p.em - b.p.em);
