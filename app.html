@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-17.853">
+<meta name="app-versao" content="2026-12-18.854">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <title>Recados</title>
@@ -21,7 +21,7 @@
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap" media="print" onload="this.media='all'">
 <script>if (location.hash === '#diagnostico') document.documentElement.classList.add('abre-diag');</script><!-- #469: veio da Máquinas: pinta escuro desde o 1º quadro, sem o fundo claro do app enquanto o script carrega -->
-<link rel="stylesheet" href="base.css?v=2026-12-17.853"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-18.854"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -338,7 +338,9 @@ const msgMidia = (tela, e, acao) => { try { registraErro(tela, e == null ? 'falh
   if (navigator.onLine === false) return 'Sem internet. Não foi possível ' + acao + '.';
   return 'Não foi possível ' + acao + ': o arquivo não carregou ou o formato não roda neste aparelho. Já ficou registrado.';
 };
-const statusFalha = e => e.status === 401 ? 'Chave vencida' : e.limite ? 'GitHub segurou a conexão · volta às ' + horaDe(limiteAte) : (e.rede || navigator.onLine === false) ? 'Sem internet' : 'Sem resposta do GitHub';
+// v854: o selo diz a causa real da última resposta (antes tudo que não era chave/limite/rede virava "Sem resposta do GitHub", até resposta ruim de um robô e erro 5xx); seloFalhou lembra que o selo está mostrando falha, pra o envio que deu certo refazer a leitura
+let seloFalhou = false;
+const statusFalha = e => { seloFalhou = true; e = e || {}; return e.status === 401 ? 'Chave vencida' : e.limite ? 'GitHub segurou a conexão · volta às ' + horaDe(limiteAte) : (e.rede || navigator.onLine === false) ? 'Sem internet' : e.status === 403 ? 'Chave sem permissão' : e.timeout ? 'GitHub demorou demais' : e.status >= 500 ? 'GitHub instável' : e instanceof SyntaxError ? 'GitHub devolveu dado ilegível' : e.status ? 'GitHub recusou a leitura' : 'Sem resposta do GitHub'; };
 async function gh(method, body) {
   return (await apiOk(API, { method, body: body ? JSON.stringify(body) : undefined })).json();
 }
@@ -1569,12 +1571,23 @@ function bolhaPendente(p) {
   el.addEventListener('click', () => { if (el.classList.contains('falhou')) reenviar(p.id); });
   return el;
 }
+const maius = t => t.charAt(0).toUpperCase() + t.slice(1);
+function fraseFalha(f) {   // v854: "Não enviou: sem internet. Toque para tentar de novo."
+  const m = f && f.motivo;
+  if (f && f.status === 401) return 'Não enviou: a chave do GitHub venceu. Troque a chave no menu e toque para tentar de novo.';
+  if (f && (f.perdido || m === 'áudio não ficou guardado no aparelho' || m === 'arquivo não ficou guardado no aparelho')) return 'Não enviou: ' + m + '. Descarte e escolha de novo.';
+  return 'Não enviou' + (m ? ': ' + m : '') + '. Toque para tentar de novo.';
+}
+function marcaTentando(el, erro, n) {   // v854: enquanto repete (até ~20 s) o balão já diz o que está acontecendo, em vez de só o relógio parado
+  const tk = el.querySelector('.tick'); if (!tk) return;
+  tk.classList.add('relogio', 'tentando'); tk.innerHTML = RELOGIO + ' ' + maius(motivoCurto(erro)) + '. Tentando de novo (' + n + ' de ' + (TENTATIVAS - 1) + ')…'; tk.title = 'Tentando de novo';
+}
 const infoPend = (el, t) => { const s = el.querySelector('.meta span'); if (s) s.textContent = t; };
 function marcaPend(el, p, falhou) {
   el.classList.toggle('falhou', falhou);
   const tk = el.querySelector('.tick');
-  if (falhou) { tk.classList.remove('relogio'); tk.innerHTML = icone('warn') + ' não foi' + (p.falha && p.falha.motivo ? ': ' + p.falha.motivo : '') + ', toque para reenviar'; tk.title = 'Não foi enviada'; }
-  else { tk.classList.add('relogio'); tk.innerHTML = RELOGIO; tk.title = 'Enviando'; }
+  if (falhou) { tk.classList.remove('relogio', 'tentando'); tk.innerHTML = icone('warn') + ' ' + fraseFalha(p.falha); tk.title = 'Não foi enviada. Toque para tentar de novo'; }   // v854: frase inteira com a causa e o próximo passo (antes: "não foi: motivo, toque para reenviar", só depois de ~20 s de tentativas)
+  else { tk.classList.add('relogio'); tk.classList.remove('tentando'); tk.innerHTML = RELOGIO; tk.title = 'Enviando'; }
   infoPend(el, falhou && p.perdidas ? (p.perdidas > 1 ? p.perdidas + ' fotos não subiram' : '1 foto não subiu') : horaDe(p.em));
 }
 // Falha de envio (v768): o motivo fica no pendente (aparece no balão, inclusive depois de reabrir) e numa lista no aparelho que o próximo envio bem-sucedido grava em _geral/recados/FALHAS-DE-ENVIO.md. Sem token, senha nem conteúdo da mensagem.
@@ -1600,7 +1613,7 @@ function motivoCurto(e) {
   if (e.status === 404) return 'arquivo não está no repositório';
   if (e.status === 422) return 'GitHub não aceitou o pedido';
   if (e.status) return 'GitHub recusou o pedido';
-  return 'motivo não identificado';
+  return 'o GitHub não respondeu';
 }
 function tamFalhaKB(p) {
   let n = 0;
@@ -1789,12 +1802,12 @@ async function enviar(p, el) {
         if (pus && !err.inseguro && err.status !== 409 && (!err.status || err.status >= 500)) {
           try { const f2 = await (await apiOk(url)).json(), md2 = conteudoSeguro(f2); if (jaGravado(md2, p.linhas, 15)) { ok = adotaEscrita(p.arq, md2, f2.sha, p.linhas); break; } } catch (e2) {}
         }
-        if (repete(err) && tentativa < TENTATIVAS - 1) { ultimaLeitura = null; await espera(tentativa); continue; }   // v825: 409, 5xx, rede e demora repetem na escada única; chave recusada (401/403), 404 e 422 param aqui
+        if (repete(err) && tentativa < TENTATIVAS - 1) { ultimaLeitura = null; marcaTentando(el, err, tentativa + 1); await espera(tentativa); continue; }   // v825: 409, 5xx, rede e demora repetem na escada única; chave recusada (401/403), 404 e 422 param aqui
         erro = err; break;
       }
     }
   } finally {
-    if (ok) { apagaDaFila(p); delete pendentes[p.id]; tiraPendente(p.id); el.remove(); desenhaEscrita(p.arq, ok); Som.foi(); relataFalhas(); if (p.arq === GERAL.arq && FILE === GERAL.arq) mostraJuntando(); }   // v853: "Juntando" só depois que o GitHub aceitou a mensagem (envio normal, áudio e reenvio); falhou = só o balão "não foi: motivo" e o aviso com o motivo
+    if (ok) { apagaDaFila(p); delete pendentes[p.id]; tiraPendente(p.id); el.remove(); desenhaEscrita(p.arq, ok); Som.foi(); relataFalhas(); if (p.arq === GERAL.arq && FILE === GERAL.arq) mostraJuntando(); if (seloFalhou) { seloFalhou = false; checaStatus(true); } }   // v854: o GitHub acabou de aceitar a mensagem: se o selo do topo ainda mostra falha, relê agora e mostra a resposta de verdade   // v853: "Juntando" só depois que o GitHub aceitou a mensagem (envio normal, áudio e reenvio); falhou = só o balão "não foi: motivo" e o aviso com o motivo
     else { registraFalha(p, erro); guardaPendente(p); marcaPend(el, p, true); if (FILE === p.arq && !el.isConnected) recolocaPendentes(); if (FILE === p.arq) showNote(erro && erro.audioPerdido ? 'O áudio não ficou guardado no aparelho. Descarta e grava de novo.' : erro && erro.arquivoPerdido ? 'A foto ou o vídeo não ficou guardado no aparelho e se perdeu. Descarta este balão e escolhe de novo.' : msgErro(erro || {}, p.audio && !p.audio.subiu ? 'mandar o áudio' : 'salvar'), true); }   // v827: o aviso só aparece na conversa do item (o balão dele já mostra o motivo)
     sending = false; syncBtn(); if (FILE === p.arq) irProFim();
   }
@@ -1826,6 +1839,7 @@ async function checaOnline() {
     const r = await api('https://api.github.com/repos/' + REPO + '/contents/online.txt?ref=online', RAW);
     if (!r.ok) throw erroDe(r.status);
     const linhas = (await r.text()).split(/\r?\n/);
+    seloFalhou = false;   // v854: leitura ok = o selo volta a mostrar o estado real do agente
     // online.txt: [batimento] [última atividade] [o que está fazendo]
     const ts = parseInt(linhas[0], 10) * 1000;
     if (r.ok && ts > vigiaViu) { vigiaViu = ts; marcaLidas(); }
@@ -2008,6 +2022,7 @@ async function atualizaOnlineGrupo(forcar) {
     // ninguém respondeu por rede/chave/limite: não é "0 online", é sem conexão; guarda a lista anterior
     const falha = lista.filter(p => p.chave !== 'may').every(p => p.falhou) && (lista.find(p => p.falhou) || {}).falhou;
     if (falha) { onlineBadge.textContent = statusFalha(falha); return; }
+    seloFalhou = false;
     onlineGrupoLista = lista.map(p => p.falhou ? (onlineGrupoLista.find(q => q.chave === p.chave && !q.falhou) || p) : p);   // leitura que falhou guarda o último sinal, não vira "nunca visto" (Sigma 16:11)   // sempre os participantes todos (mesmo quem nunca apareceu), pra lista nunca ficar vazia
     mostraSemana(lista);   // uma conta só pra casa e serviço: a Lyra entra também (May, 06/11/2026 19:21)
     aplicaRespGeral();   // online pela última resposta na Geral (May 27/11)
