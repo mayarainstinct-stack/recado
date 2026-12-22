@@ -7,7 +7,7 @@ if (!window.ESCADA_GRAVACAO) { window.ESCADA_GRAVACAO = [600, 1200, 2500, 5000, 
 (() => {
   if (window.Socorro) return;
   const REPO = 'mayarainstinct-stack/Inst', ARQ = 'CAIXA-DE-ENTRADA.md', FILA = 'socorro-fila';
-  const ler = k => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }, grava = (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch (e) {} };
+  const ler = k => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }, grava = (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch (e) { try { window.registraErro('armazenamento: ' + k, 'não gravou ' + (k.length + String(v || '').length) + ' caracteres: ' + ((e && e.name) || e), 'armazenamento'); } catch (x) {} } };
   const pad = n => String(n).padStart(2, '0'), stamp = d => pad(d.getDate()) + '/' + pad(d.getMonth() + 1) + '/' + d.getFullYear() + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
   const versao = () => (document.querySelector('meta[name="app-versao"]') || {}).content || '';
   const pagina = () => /jogos/.test(location.pathname) ? 'Jogos' : /maquinas/.test(location.pathname) ? 'Máquinas' : 'app';
@@ -15,13 +15,16 @@ if (!window.ESCADA_GRAVACAO) { window.ESCADA_GRAVACAO = [600, 1200, 2500, 5000, 
   const b64e = t => btoa(unescape(encodeURIComponent(t))), b64d = t => decodeURIComponent(escape(atob(String(t).replace(/\s/g, ''))));
   // Anel de erros (v815): TODO erro de script ou promessa sem tratamento (antes e depois do app ficar pronto) entra num anel de 50 no aparelho: hora, tela, mensagem e status. Nunca guarda chave nem senha.
   const ANEL = 'erros-anel';
+  let reserva = null;   // armazenamento cheio: o anel segue na memória até a página fechar, senão o erro que explica o cheio se perdia
+  const lerAnel = () => { if (reserva) return reserva.slice(); try { const l = JSON.parse(ler(ANEL) || '[]'); return Array.isArray(l) ? l : []; } catch (e) { return []; } };
+  const gravaAnel = l => { try { localStorage.setItem(ANEL, JSON.stringify(l)); reserva = null; } catch (e) { reserva = l; } };
   const limpa = t => String(t == null ? '' : t).replace(/(ghp|gho|ghs|ghu|github_pat)_[A-Za-z0-9_]+/g, '[chave]').replace(/(bearer|token|authorization|senha|password|pwd)(["']?\s*[:=]?\s*)\S+/gi, '$1$2[oculto]').replace(/\s+/g, ' ').trim().slice(0, 220);
   // v834: erro de "sem rede" com o aparelho offline vira UM registro com contagem e janela de tempo (nao um por tentativa); o mesmo erro (tela + mensagem) em qualquer das ultimas 5 entradas, dentro de 5 min, so soma a contagem. Cada registro leva tela, mensagem, status, se estava online, versao e hora.
   const REDE_RE = /sem rede|tempo|failed to fetch|networkerror|network request|load failed|conex|internet|abort/i;
   function registraErro(origem, err, status) {
     try {
       const msg = limpa(err && err.message != null ? err.message : err), st = status != null ? status : (err && (err.status || (err.rede ? 'sem rede' : err.timeout ? 'tempo' : ''))) || '';
-      let l = []; try { l = JSON.parse(ler(ANEL) || '[]'); if (!Array.isArray(l)) l = []; } catch (e) { l = []; }
+      const l = lerAnel();
       const agora = Date.now(), tela = limpa(origem || onde()).slice(0, 80), on = navigator.onLine !== false;
       const offline = !on && (/sem rede|tempo/.test(String(st)) || (err && (err.rede || err.timeout)) || REDE_RE.test(msg));
       if (offline) {
@@ -31,14 +34,20 @@ if (!window.ESCADA_GRAVACAO) { window.ESCADA_GRAVACAO = [600, 1200, 2500, 5000, 
         const q = g || l[l.length - 1]; q.msg = 'aparelho sem internet: ' + q.n + ' falha(s) de rede entre ' + stamp(new Date(q.de)) + ' e ' + stamp(new Date(q.em)) + '; telas: ' + q.telas.join(', ') + '; ultima: ' + q.ult;
         q.msg = limpa(q.msg).slice(0, 220);
       } else {
-        const u = l.slice(-5).reverse().find(x => !x.off && x.tela === tela && x.msg === msg && agora - x.em < 3e5);
-        if (u) { u.n = (u.n || 1) + 1; u.em = agora; }
-        else l.push({ em: agora, tela, msg: msg || 'sem mensagem', st: String(st).slice(0, 20), on: on ? 1 : 0, v: versao() });
+        // rajada: o mesmo erro em 5 min é 1 linha com a contagem e a lista de onde aconteceu. Com código HTTP junta telas e arquivos diferentes; sem código, só a mesma tela. O que já subiu no relato não recebe mais soma.
+        const s20 = String(st).slice(0, 20), enviado = Math.max(Number(ler('erros-anel-enviado')) || 0, window.anelEnviado || 0), juntaTelas = /^\d{3}$/.test(s20);
+        const u = l.slice(-5).reverse().find(x => !x.off && x.em > enviado && agora - x.em < 3e5 && x.st === s20 && (s20 === 'armazenamento' ? x.tela === tela : x.msg === msg && (juntaTelas || x.tela === tela)));
+        const gh = err && err.gh ? limpa(err.gh) : '';
+        if (u) {
+          u.n = (u.n || 1) + 1; u.em = agora; if (s20 === 'armazenamento') u.msg = msg; if (gh) u.gh = gh;
+          const ts = u.telas || [u.tela];
+          if (ts.indexOf(tela) < 0) { if (ts.length < 8) ts.push(tela); else u.mais = (u.mais || 0) + 1; u.telas = ts; }
+        } else l.push(Object.assign({ em: agora, tela, msg: msg || 'sem mensagem', st: s20, on: on ? 1 : 0, v: versao() }, gh ? { gh } : {}));
       }
-      grava(ANEL, JSON.stringify(l.slice(-50)));
+      gravaAnel(l.slice(-50));
     } catch (e) {}
   }
-  const erroAnel = () => { try { const l = JSON.parse(ler(ANEL) || '[]'); return Array.isArray(l) ? l : []; } catch (e) { return []; } };
+  const erroAnel = () => lerAnel();
   addEventListener('error', e => { if (!e || (!e.message && e.target && e.target !== window)) return; registraErro(onde(), (e.message || 'erro de script') + (e.lineno ? ' (linha ' + e.lineno + ')' : '')); });
   addEventListener('unhandledrejection', e => { const r = e && e.reason; registraErro(onde(), r && r.message != null ? r : 'promessa recusada: ' + limpa(r)); });
   window.registraErro = registraErro; window.erroAnel = erroAnel;

@@ -202,8 +202,18 @@ let ocupado = false;   // v827: só os instantes em que o app grava o áudio no 
 
 const store = {
   get(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } },
-  set(k, v) { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch (e) {} }
+  // gravação que falha (armazenamento cheio, modo privado) vai pro anel com a chave e o tamanho; o valor nunca é registrado
+  set(k, v) { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch (e) { try { const u = usoArmazenamento(); window.registraErro('armazenamento: ' + k, 'não gravou ' + emKB((k.length + String(v || '').length) * 2) + ' (' + (u ? 'em uso ' + emKB(u.total) + ' em ' + u.lista.length + ' chaves; maior: ' + u.lista.slice(0, 3).map(x => x[0] + ' ' + emKB(x[1])).join(', ') : 'uso não lido') + '): ' + ((e && e.name) || e), 'armazenamento'); } catch (x) {} } }
 };
+const emKB = b => b >= 1048576 ? (b / 1048576).toFixed(1).replace('.', ',') + ' MB' : Math.ceil(b / 1024) + ' KB';
+// uso do armazenamento pequeno por chave, em bytes (2 por caractere), maior primeiro; só nomes e tamanhos
+function usoArmazenamento() {
+  try {
+    const lista = []; let total = 0;
+    for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i), b = (k.length + (localStorage.getItem(k) || '').length) * 2; lista.push([k, b]); total += b; }
+    return { total, lista: lista.sort((a, b) => b[1] - a[1]) };
+  } catch (e) { return null; }
+}
 // texto com link tocável: https://..., www... e instagram.com/... (sem innerHTML)
 const RE_LINK = /(https?:\/\/[^\s<>"]+|www\.[^\s<>"]+|(?:instagram\.com|youtube\.com|youtu\.be|twitch\.tv)\/[^\s<>"]+)/gi;
 // @Menção: @Orfeu, @Vega etc — colore se bater com alguém do GRUPO, senão fica neutro
@@ -252,6 +262,22 @@ const b64encode = s => { let bin = ''; new TextEncoder().encode(s).forEach(b => 
 let ultimaMudanca = Date.now(), giroPoll = 0; const baixado = [];
 let limiteAte = 0, chaveVencida = false, pausaPollAte = 0, limiteResta = '', ultimaLeituraOk = 0;
 const erroDe = (status, extra) => Object.assign(new Error('http ' + status), { status }, extra);
+// o que o GitHub respondeu quando recusou (mensagem, quanto resta do limite, commit do master na hora): vai junto do erro pro relato
+let mestreSha = '', mestreEm = 0, mestreVoo = null;
+function shaMaster() {   // no máximo 1 consulta a cada 5 min, 4 s de teto
+  if (mestreEm && Date.now() - mestreEm < 3e5) return mestreVoo;
+  mestreEm = Date.now(); const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 4000), hora = () => ' (lido ' + horaDe(mestreEm) + ')';
+  return mestreVoo = fetch('https://api.github.com/repos/' + REPO + '/commits/master', { cache: 'no-cache', headers: { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github.sha' }, signal: ctl.signal })
+    .then(async r => r.ok ? (await r.text()).trim().slice(0, 7) + hora() : 'não lido, http ' + r.status + hora())
+    .catch(e => 'não lido, ' + (e && e.name === 'AbortError' ? 'demorou' : 'sem rede') + hora()).then(t => { clearTimeout(tm); return mestreSha = t; });
+}
+async function porQueRecusou(r) {
+  try {
+    let msg = 'sem corpo legível'; try { msg = String((await r.clone().json()).message || 'sem mensagem').slice(0, 90); } catch (e) {}
+    const resta = r.headers.get('x-ratelimit-remaining'), comSha = r.status === 404 || r.status === 409 || r.status === 422 || r.status >= 500, sha = comSha ? await shaMaster() : '';
+    return 'GitHub: ' + msg + (resta !== null ? '; restam ' + resta : '') + (sha ? '; master ' + sha : '');
+  } catch (e) { return 'resposta do GitHub não lida: ' + ((e && e.message) || e); }
+}
 // v825: ESCADA ÚNICA de esperas das gravações (definida UMA vez, em socorro.js: window.ESCADA_GRAVACAO = 0,6 / 1,2 / 2,5 / 5 / 8 s, com um pouco de aleatório). Todo caminho de gravação (envio, gravaLinha, gravaJson, gravaFixa, mandaPraLyra, excluir) usa esta escada: tentativas = escada + 1, relendo o arquivo antes de cada nova tentativa.
 // Só repete o que pode passar sozinho: conflito (409), GitHub instável (5xx), rede e demora. Chave recusada (401/403), arquivo ausente (404) e pedido recusado (422) viram aviso e param.
 const TENTATIVAS = window.ESCADA_GRAVACAO.length + 1, espera = n => window.esperaGravacao(n);
@@ -267,17 +293,18 @@ async function api(url, op = {}) {
   { const tam = +r.headers.get('content-length') || 0; if (tam) { baixado.push([Date.now(), tam]); while (baixado.length && baixado[0][0] < Date.now() - 3600000) baixado.shift(); } }   // quanto a Geral baixou (dados móveis, Sigma 22:57)
   if (r.ok && !envio) ultimaLeituraOk = Date.now();   // qualquer leitura que voltou ok conta, não só a da Geral (Sigma 16:15)
   const resta = r.headers.get('x-ratelimit-remaining'); if (resta !== null) limiteResta = resta + ' de ' + (r.headers.get('x-ratelimit-limit') || '?');   // pro Diagnóstico
+  if (!r.ok && r.status !== 304) r.gh = await porQueRecusou(r);
   if (r.status === 401) chaveVenceu();
   if (r.status === 429 || (r.status === 403 && (r.headers.get('x-ratelimit-remaining') === '0' || r.headers.get('retry-after')))) {
     const ra = +r.headers.get('retry-after'), reset = +r.headers.get('x-ratelimit-reset');
     limiteAte = ra ? Date.now() + ra * 1000 : reset ? reset * 1000 + 1000 : Date.now() + 60000;   // limite secundário sem cabeçalho: 1 min
     try { const log = JSON.parse(store.get('limites-log') || '[]'); log.push({ quando: new Date().toISOString(), status: r.status, resta: r.headers.get('x-ratelimit-remaining'), reset: r.headers.get('x-ratelimit-reset'), retry: r.headers.get('retry-after'), recurso: r.headers.get('x-ratelimit-resource'), url: url.replace(/^https:\/\/api\.github\.com\/repos\/[^/]+\/[^/]+/, '').slice(0, 80) }); store.set('limites-log', JSON.stringify(log.slice(-20))); } catch (e) {}   // cada vez que o GitHub segurou, com hora e cabeçalhos (Sigma 21:16)
-    throw erroDe(r.status, { limite: true });
+    throw erroDe(r.status, { limite: true, gh: r.gh });
   }
   if (r.status >= 500) pausaPollAte = Date.now() + 30000;   // GitHub fora: o polling dá um respiro de 30 s
   return r;
 }
-async function apiOk(url, op) { const r = await api(url, op); if (!r.ok) throw erroDe(r.status); return r; }
+async function apiOk(url, op) { const r = await api(url, op); if (!r.ok) throw erroDe(r.status, { gh: r.gh }); return r; }
 const RAW = { headers: { Accept: 'application/vnd.github.raw' } };
 // 401: para o polling e pede a chave de novo (sem atropelar envio, foto na bandeja ou texto pela metade)
 function chaveVenceu() {
@@ -1643,17 +1670,17 @@ async function relataFalhas() {
   if (relatandoFalhas) return;
   let l = []; try { l = JSON.parse(store.get(FALHAS_KEY) || '[]'); } catch (e) { l = []; }
   if (!Array.isArray(l)) l = [];
-  const jaEnviado = Number(store.get('erros-anel-enviado')) || 0, erros = (window.erroAnel ? window.erroAnel() : []).filter(x => x.em > jaEnviado);   // o anel de erros sobe junto (v815)
+  const jaEnviado = Math.max(Number(store.get('erros-anel-enviado')) || 0, window.anelEnviado || 0), erros = (window.erroAnel ? window.erroAnel() : []).filter(x => x.em > jaEnviado);   // o anel de erros sobe junto (v815)
   if (!l.length && !erros.length) return;
   relatandoFalhas = true;
   try {
-    const linhas = l.map(f => '- [' + stamp(new Date(f.em)) + '] ' + String(f.motivo || '').replace(/[|\r\n]/g, ' ') + ' | ' + (f.status || '-') + ' | ' + (f.fotos || 0) + ' | ' + (f.audio ? 'sim' : 'não') + ' | ' + (f.tam || 0) + ' KB | ' + String(f.ua || '').replace(/[|\r\n]/g, ' ')).concat(erros.map(x => '- [' + stamp(new Date(x.em)) + '] ERRO DE TELA | ' + String(x.tela || '').replace(/[|\r\n]/g, ' ') + ' | ' + String(x.msg || '').replace(/[|\r\n]/g, ' ') + ' | ' + (x.st || '-') + (x.n > 1 ? ' | x' + x.n : '') + ' | app ' + (x.v || '?') + ' | ' + (x.on === 0 ? 'sem internet' : 'online'))).join('\n');
+    const linhas = l.map(f => '- [' + stamp(new Date(f.em)) + '] ' + String(f.motivo || '').replace(/[|\r\n]/g, ' ') + ' | ' + (f.status || '-') + ' | ' + (f.fotos || 0) + ' | ' + (f.audio ? 'sim' : 'não') + ' | ' + (f.tam || 0) + ' KB | ' + String(f.ua || '').replace(/[|\r\n]/g, ' ')).concat(erros.map(x => '- [' + stamp(new Date(x.em)) + '] ERRO DE TELA | ' + String((x.telas ? x.telas.join(', ') + (x.mais ? ' e mais ' + x.mais : '') : x.tela) || '').replace(/[|\r\n]/g, ' ') + ' | ' + String(x.msg || '').replace(/[|\r\n]/g, ' ') + ' | ' + (x.st || '-') + (x.n > 1 ? ' | x' + x.n : '') + ' | app ' + (x.v || '?') + ' | ' + (x.on === 0 ? 'sem internet' : 'online') + (x.gh ? ' | ' + String(x.gh).replace(/[|\r\n]/g, ' ') : ''))).join('\n');
     const url = apiDe(FALHAS_ARQ);
     const g = await api(url);
     let md = '', sha;
     if (g.status === 404) md = '# Falhas de envio do app Recados\n\n';
     else {
-      if (!g.ok) throw erroDe(g.status);
+      if (!g.ok) throw erroDe(g.status, { gh: g.gh });
       const f = await g.json();
       if (f.encoding !== 'base64' || typeof f.content !== 'string') throw erroDe(0);
       md = b64decode(f.content); sha = f.sha;
@@ -1664,7 +1691,7 @@ async function relataFalhas() {
     let atual = []; try { atual = JSON.parse(store.get(FALHAS_KEY) || '[]'); } catch (e) {}
     const resto = (Array.isArray(atual) ? atual : []).filter(x => !l.some(y => y.em === x.em && y.motivo === x.motivo));
     store.set(FALHAS_KEY, resto.length ? JSON.stringify(resto) : '');
-    if (erros.length) store.set('erros-anel-enviado', String(Math.max(...erros.map(x => x.em))));
+    if (erros.length) { window.anelEnviado = Math.max(...erros.map(x => x.em)); store.set('erros-anel-enviado', String(window.anelEnviado)); }
   } catch (e) { registraErro('relataFalhas: subir o relato', e); } finally { relatandoFalhas = false; }   // a entrada não se perde: fica no anel e sobe na próxima
 }
 function novoPendente(text, fotos, arq, extra) {
@@ -1761,7 +1788,7 @@ async function enviar(p, el) {
           infoPend(el, 'subindo áudio');
           const urlA = apiDe(p.audio.nome);
           let ja = false;
-          if (p.audio.tentou) { let r = await api(urlA, { method: 'HEAD', tempo: 20000 }); if (r.status !== 200 && r.status !== 404) r = await api(urlA, RAW); if (r.status !== 404 && !r.ok) throw erroDe(r.status); ja = r.ok; }   // HEAD = GET sem baixar o áudio; sem suporte, cai pro GET
+          if (p.audio.tentou) { let r = await api(urlA, { method: 'HEAD', tempo: 20000 }); if (r.status !== 200 && r.status !== 404) r = await api(urlA, RAW); if (r.status !== 404 && !r.ok) throw erroDe(r.status, { gh: r.gh }); ja = r.ok; }   // HEAD = GET sem baixar o áudio; sem suporte, cai pro GET
           if (!ja) {
             const blob = p.audio.blob || await audioGuardado(p.id);
             if (!blob) throw Object.assign(new Error('áudio perdido'), { audioPerdido: true });
@@ -1780,7 +1807,7 @@ async function enviar(p, el) {
           if (!ft.dest) ft.dest = comTirada(nomeArq(doc ? 'recados-arquivos' : vid ? 'recados-videos' : 'recados-fotos', new Date(), k + 1, ft.ext || 'jpg'), !doc && !vid && ft.tirada);
           const nome = ft.dest;
           let ja = false;
-          if (ft.tentou) { const urlF = apiDe(nome); let r = await api(urlF, { method: 'HEAD', tempo: 20000 }); if (r.status !== 200 && r.status !== 404) r = await api(urlF, RAW); if (r.status !== 404 && !r.ok) throw erroDe(r.status); ja = r.ok; }
+          if (ft.tentou) { const urlF = apiDe(nome); let r = await api(urlF, { method: 'HEAD', tempo: 20000 }); if (r.status !== 200 && r.status !== 404) r = await api(urlF, RAW); if (r.status !== 404 && !r.ok) throw erroDe(r.status, { gh: r.gh }); ja = r.ok; }
           if (!ja) {
             if (!ft.b64) {   // #445: vídeo vira base64 só aqui, um por vez (vários juntos na memória derrubavam o iPhone)
               if (ft.arq) ft.b64 = await b64DeBlob(ft.arq);
@@ -1850,7 +1877,7 @@ function checaStatus(forcar) {
 async function checaOnline() {
   try {
     const r = await api('https://api.github.com/repos/' + REPO + '/contents/online.txt?ref=online', RAW);
-    if (!r.ok) throw erroDe(r.status);
+    if (!r.ok) throw erroDe(r.status, { gh: r.gh });
     const linhas = (await r.text()).split(/\r?\n/);
     seloFalhou = false;   // v854: leitura ok = o selo volta a mostrar o estado real do agente
     // online.txt: [batimento] [última atividade] [o que está fazendo]
@@ -1945,7 +1972,7 @@ async function semanaTrabalho() {   // Geral e Trabalho mostram o MESMO anel: é
   const ks = GERAL.participantes.filter(k => k !== 'may');
   const lista = await lerOnlines(ks).then(l => l.map(p => p.falhou || !p.ultimaAtualizacao && Object.keys(p).length === 1 ? null : p), () => []);
   if (FILE === TRAB.arq) { const ok = lista.filter(Boolean); if (ok.length) { mostraSemana(ok); return; } }
-  try { const r = await api('https://api.github.com/repos/' + REPO + '/contents/casa/online/online-lyra.json?ref=online', RAW); if (!r.ok) throw erroDe(r.status); if (FILE === TRAB.arq) mostraSemana([{ chave: 'lyra', ...JSON.parse(await r.text()) }]); } catch (e) { if (FILE === TRAB.arq) anelSemDado(); }
+  try { const r = await api('https://api.github.com/repos/' + REPO + '/contents/casa/online/online-lyra.json?ref=online', RAW); if (!r.ok) throw erroDe(r.status, { gh: r.gh }); if (FILE === TRAB.arq) mostraSemana([{ chave: 'lyra', ...JSON.parse(await r.text()) }]); } catch (e) { if (FILE === TRAB.arq) anelSemDado(); }
 }
 // Online pela HORA DA ÚLTIMA RESPOSTA do robô na Geral, não pelo heartbeat (May 27/11: o heartbeat mostra online robô que não responde); sem resposta no arquivo carregado, cai no heartbeat
 const RESP_GERAL = {}, RESP_ISO = new Set(), SEM_ACENTO = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();   // RESP_GERAL[chave] = ms da última resposta; RESP_ISO = os carimbos que vieram de resposta (janela de 15 min)
@@ -2497,13 +2524,13 @@ async function gravaFixa(k, on) {   // lê o mais novo e grava por cima com o sh
   for (let t = 0; t < TENTATIVAS; t++) {
     try {
       const r = await api(apiDe(ARQ_FIXAS)); let atual = {}, sha;
-      if (r.ok) { const j = await r.json(); sha = j.sha; atual = JSON.parse(conteudoSeguro(j) || '{}'); } else if (r.status !== 404) throw erroDe(r.status);
+      if (r.ok) { const j = await r.json(); sha = j.sha; atual = JSON.parse(conteudoSeguro(j) || '{}'); } else if (r.status !== 404) throw erroDe(r.status, { gh: r.gh });
       Object.keys(atual).forEach(c => { if (Date.now() - Date.parse(atual[c].em) > 30 * 864e5) delete atual[c]; });   // 30 dias e some
       atual[k] = { on, em: new Date().toISOString(), por: 'may' };
       const corpo = { message: (on ? 'fixa ' : 'desafixa ') + 'mensagem na Geral', content: b64encode(JSON.stringify(atual, null, 1)) }; if (sha) corpo.sha = sha;
       const w = await api(apiDe(ARQ_FIXAS), { method: 'PUT', body: JSON.stringify(corpo) });
       if (w.ok) { FIXAS = atual; return true; }
-      throw erroDe(w.status === 422 && !sha ? 409 : w.status);
+      throw erroDe(w.status === 422 && !sha ? 409 : w.status, { gh: w.gh });
     } catch (e) {
       if (e.inseguro) { registraErro('gravaFixa', AVISO_INSEGURO, 'inseguro'); fixaInsegura = true; return false; }
       ultimaFalhaGrava = e; if (!repete(e) || t === TENTATIVAS - 1) { registraErro('gravaFixa', e, e.status); return false; }
@@ -5258,12 +5285,13 @@ function infoApp() {
   linha('Limite do GitHub restante', limiteResta || 'ainda não sei');
   if (Date.now() < limiteAte) linha('Parado pelo limite até', horaDe(limiteAte));
   { let log = []; try { log = JSON.parse(store.get('limites-log') || '[]'); } catch (e) {} linha('Vezes que o GitHub segurou', log.length ? log.slice(-5).reverse().map(l => horaDe(Date.parse(l.quando)) + ' ' + l.status + (l.recurso ? ' ' + l.recurso : '') + (l.retry ? ' espera ' + l.retry + ' s' : '') + ' (' + l.url + ')').join(' · ') : 'nenhuma neste aparelho'); }
+  { const u = usoArmazenamento(); linha('Armazenamento do app', u ? emKB(u.total) + ' em ' + u.lista.length + ' chaves' + (u.lista.length ? ' (' + u.lista.slice(0, 8).map(k => k[0] + ' ' + emKB(k[1])).join(' · ') + ')' : '') : 'não deu para ler neste aparelho'); }
   linha('Chave', chaveVencida ? 'vencida' : token ? 'ok' : 'sem chave');
   linha('Notificação', perm);
   linha('Internet', navigator.onLine === false ? 'sem conexão' : 'conectado');
   { const an = (window.erroAnel ? window.erroAnel() : []).slice().reverse(), d = elD('details', 'anel-erros'), sm = elD('summary', '', 'Erros guardados neste aparelho (' + an.length + ')'); d.append(sm); if (an.length) d.open = true;
     if (!an.length) d.append(elD('p', 'anel-vazio', 'Nenhum erro de tela registrado até agora.'));
-    an.forEach(e => d.append(elD('p', 'anel-lin', stamp(new Date(e.em)) + ' · ' + (e.tela || '?') + ' · ' + (e.msg || '') + (e.st ? ' · status ' + e.st : '') + (e.n > 1 ? ' · ' + e.n + ' vezes' : '') + (e.v ? ' · app ' + e.v : ''))));
+    an.forEach(e => d.append(elD('p', 'anel-lin', stamp(new Date(e.em)) + ' · ' + ((e.telas ? e.telas.join(', ') + (e.mais ? ' e mais ' + e.mais : '') : e.tela) || '?') + ' · ' + (e.msg || '') + (e.gh ? ' · ' + e.gh : '') + (e.st ? ' · status ' + e.st : '') + (e.n > 1 ? ' · ' + e.n + ' vezes' : '') + (e.v ? ' · app ' + e.v : ''))));
     x.append(d); }
   return x;
 }
@@ -5419,13 +5447,13 @@ async function gravaLinha(arq, linha) {   // acrescenta 1 linha no fim do arquiv
   for (let t = 0; t < TENTATIVAS; t++) {
     try {
       const r = await api(apiDe(arq)); let atual = '', sha;
-      if (r.ok) { const j = await r.json(); sha = j.sha; atual = conteudoSeguro(j); } else if (r.status !== 404) throw erroDe(r.status);   // v816: leitura insegura (arquivo > 1 MB vem sem conteúdo) = não grava
+      if (r.ok) { const j = await r.json(); sha = j.sha; atual = conteudoSeguro(j); } else if (r.status !== 404) throw erroDe(r.status, { gh: r.gh });   // v816: leitura insegura (arquivo > 1 MB vem sem conteúdo) = não grava
       if ((enviou || incertas().has(linha, arq)) && jaGravado(atual, [linha], 15)) { incertas().delete(linha, arq); return true; }   // v818/v834: só confere se ESTA tentativa já mandou o PUT (resposta perdida, 4G fraco); duas mensagens iguais mandadas de propósito no mesmo minuto gravam as duas
       const corpo = { message: 'Ideia nova pelo app', content: b64encode(atual.replace(/\s*$/, '\n') + linha + '\n') }; if (sha) corpo.sha = sha;
       enviou = true; incertas().add(linha, arq);
       const w = await api(apiDe(arq), { method: 'PUT', body: JSON.stringify(corpo) });
       if (w.ok) { incertas().delete(linha, arq); return true; }
-      throw erroDe(w.status === 422 && !sha ? 409 : w.status);   // 422 sem sha = o arquivo foi criado no meio: conflito; 422 com sha = pedido recusado, não repete
+      throw erroDe(w.status === 422 && !sha ? 409 : w.status, { gh: w.gh });   // 422 sem sha = o arquivo foi criado no meio: conflito; 422 com sha = pedido recusado, não repete
     } catch (e) {
       if (e.inseguro) { registraErro('gravaLinha ' + arq, AVISO_INSEGURO, 'inseguro'); showNote(AVISO_INSEGURO, true); return false; }
       ultimaFalhaGrava = e; if (!repete(e) || t === TENTATIVAS - 1) { registraErro('gravaLinha ' + arq, e, e.status); if (e.status && e.status < 500 && e.status !== 409) incertas().delete(linha, arq); return false; }
@@ -5449,12 +5477,12 @@ async function gravaJson(arq, muda, msg, inicial) {   // lê o JSON mais novo co
   ultimaFalhaGrava = null;
   for (let t = 0; t < TENTATIVAS; t++) {
     try {
-      const r = await api(apiDe(arq)); let j = {}, d; if (r.ok) { j = await r.json(); d = JSON.parse(b64decode(j.content)); } else if (r.status === 404 && inicial) d = JSON.parse(JSON.stringify(inicial)); else throw erroDe(r.status); const antes = j.sha ? JSON.stringify(d) : null; muda(d);   // arquivo ainda não existe e veio um molde: cria
+      const r = await api(apiDe(arq)); let j = {}, d; if (r.ok) { j = await r.json(); d = JSON.parse(b64decode(j.content)); } else if (r.status === 404 && inicial) d = JSON.parse(JSON.stringify(inicial)); else throw erroDe(r.status, { gh: r.gh }); const antes = j.sha ? JSON.stringify(d) : null; muda(d);   // arquivo ainda não existe e veio um molde: cria
       if (antes !== null && JSON.stringify(d) === antes) return d;   // v831: depois da muda o conteúdo relido não mudou = a gravação anterior chegou e só a resposta se perdeu: já está gravado, não faz um PUT igual
       const corpoW = { message: msg, content: b64encode(JSON.stringify(d, null, 1) + '\n') }; if (j.sha) corpoW.sha = j.sha;
       const w = await api(apiDe(arq), { method: 'PUT', body: JSON.stringify(corpoW) });
       if (w.ok) return d;
-      throw erroDe(w.status === 422 && !j.sha ? 409 : w.status);
+      throw erroDe(w.status === 422 && !j.sha ? 409 : w.status, { gh: w.gh });
     } catch (e) {
       ultimaFalhaGrava = e; if (!repete(e) || t === TENTATIVAS - 1) { registraErro('gravaJson ' + arq, e, e.status); return null; }
     }
@@ -5467,7 +5495,7 @@ async function gravaJson(arq, muda, msg, inicial) {   // lê o JSON mais novo co
 async function criaArquivo(url, corpo, tela) {
   ultimaFalhaGrava = null;
   for (let t = 0; t < TENTATIVAS; t++) {
-    try { const w = await api(url, { method: 'PUT', body: JSON.stringify(corpo) }); if (w.ok || (w.status === 422 && t > 0)) return w; throw erroDe(w.status); }
+    try { const w = await api(url, { method: 'PUT', body: JSON.stringify(corpo) }); if (w.ok || (w.status === 422 && t > 0)) return w; throw erroDe(w.status, { gh: w.gh }); }
     catch (e) { ultimaFalhaGrava = e; if (!repete(e) || t === TENTATIVAS - 1) { registraErro(tela || 'criar arquivo', e, e.status); throw e; } }
     await espera(t);
   }
@@ -5478,11 +5506,11 @@ async function gravaComSha(url, corpo, confere, tela) {
   for (let t = 0; t < TENTATIVAS; t++) {
     try {
       const r = await api(url); let sha;
-      if (r.ok) { const j = await r.json(); sha = j.sha; if (confere && confere(b64decode(j.content || ''))) return true; } else if (r.status !== 404) throw erroDe(r.status);
+      if (r.ok) { const j = await r.json(); sha = j.sha; if (confere && confere(b64decode(j.content || ''))) return true; } else if (r.status !== 404) throw erroDe(r.status, { gh: r.gh });
       const c = Object.assign({}, corpo); if (sha) c.sha = sha; else delete c.sha;
       const w = await api(url, { method: 'PUT', body: JSON.stringify(c) });
       if (w.ok) return true;
-      throw erroDe(w.status === 422 && !sha ? 409 : w.status);
+      throw erroDe(w.status === 422 && !sha ? 409 : w.status, { gh: w.gh });
     } catch (e) { ultimaFalhaGrava = e; if (!repete(e) || t === TENTATIVAS - 1) { registraErro(tela || 'gravar arquivo', e, e.status); throw e; } }
     await espera(t);
   }
@@ -6156,7 +6184,7 @@ function abreMusica(m) {
           edFaixaDesfazer('Voltou pra ' + rot, async () => { const v = await gravaJson(m.arq, dd => { Object.keys(dd).forEach(k => delete dd[k]); Object.assign(dd, JSON.parse(JSON.stringify(atual))); }, 'Música: desfez a volta pra ' + rot + ' pelo app', null); if (v) { troca(v); showNote('Voltou como estava.'); } else showNote(msgGrava('desfazer a volta'), true); }, 20000); }); };
       const vers = elD('div', 'tm-dd-vers'), arqIn = elD('input'); arqIn.type = 'file'; arqIn.accept = '.json,application/json'; arqIn.hidden = true;
       arqIn.onchange = async () => { const f = arqIn.files[0]; arqIn.value = ''; if (!f) return; let x; try { x = JSON.parse(await f.text()); } catch (e) { x = null; } if (!x || !Array.isArray(x.itens)) { showNote('Esse arquivo não é uma cópia do estúdio.', true); return; } volta(x, 'a cópia ' + f.name); };
-      const verVers = async () => { vers.replaceChildren(elD('small', 'tm-dd-carga', 'Procurando versões...')); try { const r = await api('https://api.github.com/repos/' + REPO + '/commits?path=' + encodeURIComponent(m.arq) + '&per_page=11'); if (!r.ok) throw erroDe(r.status); const L = (await r.json()).slice(1); vers.replaceChildren();
+      const verVers = async () => { vers.replaceChildren(elD('small', 'tm-dd-carga', 'Procurando versões...')); try { const r = await api('https://api.github.com/repos/' + REPO + '/commits?path=' + encodeURIComponent(m.arq) + '&per_page=11'); if (!r.ok) throw erroDe(r.status, { gh: r.gh }); const L = (await r.json()).slice(1); vers.replaceChildren();
           if (!L.length) vers.append(elD('small', 'tm-dd-carga', 'Nenhuma versão antiga ainda.'));
           L.forEach(c => { const q = new Date(c.commit.author.date), rot = pad(q.getDate()) + '/' + pad(q.getMonth() + 1) + ' ' + pad(q.getHours()) + ':' + pad(q.getMinutes()), b = elD('button', 'tm-sug'), tx = elD('div'); b.type = 'button'; tx.append(elD('b', '', rot), elD('small', '', (c.commit.message || '').split('\n')[0].replace(/^Música: /, '').replace(/ pelo app$/, ''))); b.append(tx); b.insertAdjacentHTML('beforeend', SETA);
             b.onclick = async () => { try { const j = await (await apiOk(apiDe(m.arq) + '?ref=' + c.sha)).json(); volta(JSON.parse(b64decode(j.content)), rot); } catch (e) { showNote(msgCatch('estúdio: abrir versão', e, 'abrir essa versão'), true); } }; vers.append(b); });
@@ -7118,7 +7146,7 @@ function abrePlanta(m) {   // planta com cara de AutoCAD (May 15:50); metade de 
       const antes = JSON.parse(JSON.stringify(OP.itens)); edAplica(OP.itens, op, true);
       const ok = await gravaJson('casa/edicoes/planta.json', dd => { dd.itens = dd.itens || []; edAplica(dd.itens, op, true); }, msg, { itens: [] });
       if (ok) return; OP.itens.splice(0, OP.itens.length, ...antes);
-      let motivo; try { const r = await api(apiDe('casa/edicoes/planta.json')); if (r.ok || r.status === 404) motivo = 'O GitHub recusou a gravação porque o arquivo mudou ao mesmo tempo. Toca em Guardar de novo.'; else throw erroDe(r.status); } catch (e) { motivo = msgErro(e, 'guardar na planta'); }
+      let motivo; try { const r = await api(apiDe('casa/edicoes/planta.json')); if (r.ok || r.status === 404) motivo = 'O GitHub recusou a gravação porque o arquivo mudou ao mesmo tempo. Toca em Guardar de novo.'; else throw erroDe(r.status, { gh: r.gh }); } catch (e) { motivo = msgErro(e, 'guardar na planta'); }
       throw { avisa: motivo };
     };
     const CAMPOS_NV = (nivel, ini) => [{ nome: 'comodo', rotulo: 'Cômodo', tipo: 'escolha', opcoes: [['', 'Escolhe o cômodo']].concat(d.comodos.map(z => z.nome)), padrao: ini || '', precisa: true }, { nome: 'nome', rotulo: nivel === 3 ? 'Nome do item' : 'Nome do móvel', tipo: 'texto', precisa: true }, { nome: 'medida', rotulo: 'Medida', tipo: 'texto' }, { nome: 'onde', rotulo: 'Onde fica', tipo: 'texto' }];
@@ -9937,7 +9965,7 @@ pCorpo.addEventListener('scroll', () => painel.classList.toggle('rolou', pCorpo.
 // Pasta cinza: PDFs (baixa pela API com o token, folha de compartilhar do iPhone; sem suporte, baixa o arquivo)
 const pdfsBaixados = {};
 function pdfArquivo(path) {
-  return pdfsBaixados[path] || (pdfsBaixados[path] = api(apiDe(path), { ...RAW, cache: 'no-cache', tempo: 120000 }).then(r => { if (!r.ok) throw erroDe(r.status); return r.blob(); })
+  return pdfsBaixados[path] || (pdfsBaixados[path] = api(apiDe(path), { ...RAW, cache: 'no-cache', tempo: 120000 }).then(r => { if (!r.ok) throw erroDe(r.status, { gh: r.gh }); return r.blob(); })
     .then(bl => new File([bl], path.split('/').pop(), { type: 'application/pdf' })).catch(e => { delete pdfsBaixados[path]; throw e; }));
 }
 async function entregaPdfs(files) {   // ok = abriu a folha de compartilhar; baixou = sem suporte, baixou um por um; cancelou = fechou ou o iPhone pediu novo toque
@@ -10336,7 +10364,7 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
       if (d && d.status === 'ajuste' && d.nota) L.append(elD('p', 'rl-pedido', '"' + d.nota + '"'));
       const ok = d && d.status === 'aprovado', ops = elD('div', 'rl-ops');
       if (lg) ops.append(bt('rl-bt', 'Copiar', () => rlCopia(rlLegTx(p))), bt('rl-bt', 'Editar', () => rlEdita(p, repinta)));
-      if (t && !lg) { const bx = bt('rl-bt rl-bx', 'Baixar', async () => { const t0 = bx.textContent; bx.textContent = 'Baixando...'; bx.disabled = true; try { const r = await api(apiDe(t.audio), { ...RAW, tempo: 120000 }); if (!r.ok) throw erroDe(r.status); const nome = t.audio.split('/').pop(), f = new File([await r.blob()], nome, { type: 'audio/mp4' }); if (navigator.canShare && navigator.canShare({ files: [f] })) { try { await navigator.share({ files: [f], title: t.nome }); } catch (e) {} } else baixaArquivo(f, nome); } catch (e) { showNote(msgCatch('baixar arquivo', e, 'baixar o arquivo'), true); } bx.textContent = t0; bx.disabled = false; }); bx.setAttribute('aria-label', 'Baixar ' + t.nome); ops.append(bx); }   // May 25/11 18:28: baixar a trilha no iPhone pra passar no Suno
+      if (t && !lg) { const bx = bt('rl-bt rl-bx', 'Baixar', async () => { const t0 = bx.textContent; bx.textContent = 'Baixando...'; bx.disabled = true; try { const r = await api(apiDe(t.audio), { ...RAW, tempo: 120000 }); if (!r.ok) throw erroDe(r.status, { gh: r.gh }); const nome = t.audio.split('/').pop(), f = new File([await r.blob()], nome, { type: 'audio/mp4' }); if (navigator.canShare && navigator.canShare({ files: [f] })) { try { await navigator.share({ files: [f], title: t.nome }); } catch (e) {} } else baixaArquivo(f, nome); } catch (e) { showNote(msgCatch('baixar arquivo', e, 'baixar o arquivo'), true); } bx.textContent = t0; bx.disabled = false; }); bx.setAttribute('aria-label', 'Baixar ' + t.nome); ops.append(bx); }   // May 25/11 18:28: baixar a trilha no iPhone pra passar no Suno
       ops.append(bt('rl-bt' + (d && d.status === 'ajuste' ? ' on' : ''), 'Pedir ajuste', () => rlAjuste(p, t, repinta)), bt('rl-bt rec' + (ok ? ' on' : ''), ok ? 'Aprovado' : 'Aprovar', () => { if (!ok) rlGrava(p, t, { status: 'aprovado', quando: edAgora(), nota: '' }, repinta); }));
       L.append(ops); return L;
     };
@@ -10346,7 +10374,7 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
       const chV = '/_video/' + encodeURI(p.video.arquivo) + '@' + (p.video.versao || 1);   // May 21:52: o app recarregou e baixou tudo de novo; agora o vídeo fica guardado no aparelho
       const chU = new URL(chV, location.href).href;
       try { const c = 'caches' in window && await caches.open(CACHE_FOTOS), g = c && await c.match(chV); if (g) { const u = URL.createObjectURL(await g.blob()); rlVideos[p.video.arquivo] = u; rlUsou(chU); return u; } } catch (e) {}
-      const r = await api(apiDe(p.video.arquivo), { ...RAW, cache: 'default', tempo: 900000 }); if (!r.ok) throw erroDe(r.status); const tot = +r.headers.get('content-length') || 0, rd = r.body && r.body.getReader(), pd = []; let n = 0;
+      const r = await api(apiDe(p.video.arquivo), { ...RAW, cache: 'default', tempo: 900000 }); if (!r.ok) throw erroDe(r.status, { gh: r.gh }); const tot = +r.headers.get('content-length') || 0, rd = r.body && r.body.getReader(), pd = []; let n = 0;
       if (rd) for (;;) { const { done, value } = await rd.read(); if (done) break; pd.push(value); n += value.length; if (prog) prog(n, tot); }
       const bl = rd ? new Blob(pd, { type: 'video/mp4' }) : await r.blob(), u = URL.createObjectURL(bl); rlVideos[p.video.arquivo] = u; if ('caches' in window) caches.open(CACHE_FOTOS).then(c => c.put(chV, new Response(bl, { headers: { 'content-type': 'video/mp4', 'x-tam': String(bl.size) } }))).then(() => { rlUsou(chU); return rlTeto(chU); }).then(() => rlLimpa()).catch(() => {});
       return u;
@@ -10487,13 +10515,13 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
           if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) { if (!vai(dx < 0 ? 1 : -1)) solta(250); } else if (h) solta(250); }, { capture: true });
         midia.addEventListener('touchcancel', () => { t0 = null; horiz = null; solta(250); }, { passive: true, capture: true });
       } else { const s = elD('div', 'rl-sem'); s.innerHTML = svg('nota'); s.append(elD('b', '', 'O vídeo ainda não saiu'), elD('small', '', (p.trilhas || []).length ? 'As trilhas já estão aqui embaixo pra ouvir.' : 'Grava a narração e escreve a legenda enquanto isso.')); midia.append(s); }
-      if (p.video && p.capa) { const tb = bt('rl-thumb', '', async () => { try { const r = await api(apiDe(p.capa), { ...RAW, tempo: 120000 }); if (!r.ok) throw erroDe(r.status); const nome = p.capa.split('/').pop(), f = new File([await r.blob()], nome, { type: 'image/jpeg' }); if (navigator.canShare && navigator.canShare({ files: [f] })) { try { await navigator.share({ files: [f], title: p.titulo }); } catch (e) {} } else baixaArquivo(f, nome); } catch (e) { showNote(msgCatch('baixar arquivo', e, 'baixar o arquivo'), true); } }), ti = elD('img'), ic = elD('span');
+      if (p.video && p.capa) { const tb = bt('rl-thumb', '', async () => { try { const r = await api(apiDe(p.capa), { ...RAW, tempo: 120000 }); if (!r.ok) throw erroDe(r.status, { gh: r.gh }); const nome = p.capa.split('/').pop(), f = new File([await r.blob()], nome, { type: 'image/jpeg' }); if (navigator.canShare && navigator.canShare({ files: [f] })) { try { await navigator.share({ files: [f], title: p.titulo }); } catch (e) {} } else baixaArquivo(f, nome); } catch (e) { showNote(msgCatch('baixar arquivo', e, 'baixar o arquivo'), true); } }), ti = elD('img'), ic = elD('span');
         ti.alt = ''; ic.innerHTML = icone('download'); tb.setAttribute('aria-label', 'Salvar a thumbnail de ' + p.titulo); fotoUrl(p.capa).then(u => { ti.src = u; }).catch(() => {}); tb.append(ti, ic); midia.classList.add('dupla'); midia.append(tb); }   // May 21:18: vídeo na esquerda e thumbnail na direita; toca na thumb pra salvar
       const rlUrlHd = u => { u = String(u || '').trim(); if (!/^https?:\/\//i.test(u)) return ''; let m = u.match(/drive\.google\.com\/file\/d\/([\w-]+)/); if (m) return 'https://drive.google.com/uc?export=download&id=' + m[1]; if (/dropbox\.com/i.test(u)) return /([?&])dl=\d/.test(u) ? u.replace(/([?&])dl=\d/, '$1dl=1') : u + (u.includes('?') ? '&' : '?') + 'dl=1'; return u; };   // #501: o HD vem do dado (video.hd, link compartilhado); Dropbox dl=1, Drive uc?export=download, outro link abre como está
       const rlTipoArq = n => ({ mp4: 'video/mp4', mp3: 'audio/mpeg', m4a: 'audio/mp4' })[(n.split('.').pop() || '').toLowerCase()] || 'application/octet-stream';
       const hd = () => { const url = rlUrlHd(p.video.hd); if (!url && !p.video.arquivo) return null; const b = bt('rl-bt rec rl-hd', '', url ? () => { const a = document.createElement('a'); a.href = url; a.target = '_blank'; a.rel = 'noopener'; a.download = ''; document.body.append(a); a.click(); a.remove(); } : async () => {   // v849: sem video.hd o MESMO botão baixa o vídeo do projeto e abre a folha de compartilhar do iPhone (rolo ou WhatsApp)
           if (b.disabled) return; const tx = b.querySelector('span'), t0 = tx.textContent; tx.textContent = 'Baixando...'; b.disabled = true;
-          try { const r = await api(apiDe(p.video.arquivo), { ...RAW, tempo: 300000 }); if (!r.ok) throw erroDe(r.status); const nome = p.video.arquivo.split('/').pop(), f = new File([await r.blob()], nome, { type: rlTipoArq(nome) });
+          try { const r = await api(apiDe(p.video.arquivo), { ...RAW, tempo: 300000 }); if (!r.ok) throw erroDe(r.status, { gh: r.gh }); const nome = p.video.arquivo.split('/').pop(), f = new File([await r.blob()], nome, { type: rlTipoArq(nome) });
             if (navigator.canShare && navigator.canShare({ files: [f] })) { try { await navigator.share({ files: [f], title: p.titulo }); } catch (e) { if (e && e.name !== 'AbortError') baixaArquivo(f, nome); } } else baixaArquivo(f, nome);
           } catch (e) { showNote(msgCatch('baixar o vídeo', e, 'baixar o vídeo para salvar'), true); }
           tx.textContent = t0; b.disabled = false; });   // #501: abre/baixa o link; o player segue no arquivo leve; sem video.hd o botão nem aparece
@@ -10722,7 +10750,7 @@ function blocoAnotacoes(b, tit, tx) {
         if (it.perdido) continue;
         if (it.tipo === 'audio' && !it.subiu) {
           const urlA = apiDe(it.nome); let ja = false;
-          if (it.tentou) { const r = await api(urlA, { method: 'HEAD', tempo: 20000 }); ja = r.ok; if (!ja && r.status !== 404) throw erroDe(r.status); }
+          if (it.tentou) { const r = await api(urlA, { method: 'HEAD', tempo: 20000 }); ja = r.ok; if (!ja && r.status !== 404) throw erroDe(r.status, { gh: r.gh }); }
           if (!ja) {
             const bl = CONS_BLOBS[it.id] || await audioGuardado('cons-' + it.id); if (!bl) { gravaFila(lerFila().map(x => x.id === it.id ? { ...x, perdido: true } : x)); registraErro('consulta: áudio perdido', 'o áudio ' + it.id + ' (' + (it.dur || '?') + ' s, ' + (it.criado || '') + ') não está mais no IndexedDB deste aparelho; item mantido na fila como perdido', 'audio-perdido'); continue; }   // v831: nunca descarta calado: fica visível como "áudio perdido" até ela descartar
             const b64 = await new Promise((ok2, erro2) => { const fr = new FileReader(); fr.onload = () => ok2(String(fr.result).split(',')[1]); fr.onerror = erro2; fr.readAsDataURL(bl); });
@@ -11139,7 +11167,7 @@ function abreProjetosMay(m) {
         const pinta2 = el => { if (bt.children.length) { el.classList.add('sec'); el.style.borderColor = k.destaque; } else { el.style.background = k.destaque; el.style.color = k.sobreDestaque; } bt.append(el); };   // só o 1º botão cheio, os outros contornados (Sigma 12:42)
         if (x.whats) { const a = elD('a', 'pjm-bt', x.rotulo); a.href = 'https://wa.me/' + x.whats; a.target = '_blank'; a.rel = 'noopener'; pinta2(a); return; }
         if (x.compartilhar) { const b = elD('button', 'pjm-bt', x.rotulo); b.type = 'button'; b.onclick = async () => { try { if (navigator.share) await navigator.share({ url: x.compartilhar, title: p.nome }); else { await navigator.clipboard.writeText(x.compartilhar); showNote('Link copiado.'); } } catch (e) {} }; pinta2(b); return; }
-        if (x.arquivo) { const b = elD('button', 'pjm-bt', x.rotulo); b.type = 'button'; b.onclick = async () => { const t0 = b.textContent; b.textContent = 'Baixando...'; b.disabled = true; try { const r = await api(apiDe(x.arquivo), { ...RAW, tempo: 120000 }); if (!r.ok) throw erroDe(r.status); const u = URL.createObjectURL(await r.blob()), a = elD('a'); a.href = u; a.download = x.arquivo.split('/').pop(); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); } catch (e) { showNote(msgCatch('baixar arquivo', e, 'baixar o arquivo'), true); } b.textContent = t0; b.disabled = false; }; pinta2(b); return; }
+        if (x.arquivo) { const b = elD('button', 'pjm-bt', x.rotulo); b.type = 'button'; b.onclick = async () => { const t0 = b.textContent; b.textContent = 'Baixando...'; b.disabled = true; try { const r = await api(apiDe(x.arquivo), { ...RAW, tempo: 120000 }); if (!r.ok) throw erroDe(r.status, { gh: r.gh }); const u = URL.createObjectURL(await r.blob()), a = elD('a'); a.href = u; a.download = x.arquivo.split('/').pop(); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); } catch (e) { showNote(msgCatch('baixar arquivo', e, 'baixar o arquivo'), true); } b.textContent = t0; b.disabled = false; }; pinta2(b); return; }
         if (x.abrir) { const a = elD('button', 'pjm-bt', x.rotulo); a.type = 'button'; a.onclick = () => abreItemMenu({ nome: x.rotulo, tipo: x.tipo || 'imagens', arq: x.abrir, estilo: x.estilo || '' }); pinta2(a); }   // botão que abre uma tela do app por dentro do projeto (Jogando A2: controles, animações, vídeos e marca; May 24/11/2026)
         else if (x.link) { const a = elD('a', 'pjm-bt', x.rotulo); a.href = x.link; a.target = '_blank'; a.rel = 'noopener'; pinta2(a); }
         else { const s = elD('span', 'pjm-bt off'); s.append(elD('b', '', x.rotulo), elD('small', '', x.motivo || 'Ainda sem link')); bt.append(s); }
@@ -11394,7 +11422,7 @@ function novoItemCatalogo(cat0) {   // v811 (#565): + Item no Catálogo, na cate
     const item = { id: 'cat|' + edNovoId(nome), novo: true, categoria: cat.nome, nome, preco, unidade: String(v.unidade || '').trim(), medidas: String(v.medidas || '').trim(), detalhe: String(v.detalhe || '').trim(), link, criado: edAgora() };
     const antes = JSON.parse(JSON.stringify(CAT_OV.itens)); edAplica(CAT_OV.itens, { tipo: 'lanca', item }, true);
     const ok = await gravaJson('catalogo/edicoes.json', dd => { dd.itens = dd.itens || []; edAplica(dd.itens, { tipo: 'lanca', item }, true); }, 'Item novo no catálogo pelo app', { itens: [] });
-    if (!ok) { CAT_OV.itens.splice(0, CAT_OV.itens.length, ...antes); let motivo; try { const r = await api(apiDe('catalogo/edicoes.json')); if (r.ok || r.status === 404) motivo = 'O GitHub recusou a gravação porque o arquivo mudou ao mesmo tempo. Toca em Guardar de novo.'; else throw erroDe(r.status); } catch (e) { motivo = msgErro(e, 'guardar no catálogo'); } throw { avisa: motivo }; }
+    if (!ok) { CAT_OV.itens.splice(0, CAT_OV.itens.length, ...antes); let motivo; try { const r = await api(apiDe('catalogo/edicoes.json')); if (r.ok || r.status === 404) motivo = 'O GitHub recusou a gravação porque o arquivo mudou ao mesmo tempo. Toca em Guardar de novo.'; else throw erroDe(r.status, { gh: r.gh }); } catch (e) { motivo = msgErro(e, 'guardar no catálogo'); } throw { avisa: motivo }; }
     { const it = { _id: item.id, nome, preco, unidade: item.unidade, medidas: item.medidas, detalhe: item.detalhe, links: link ? [['Ver na loja', link]] : [] }, k = cat.itens.findIndex(i => it.preco > 0 && i.preco > it.preco); if (k < 0) cat.itens.push(it); else cat.itens.splice(k, 0, it); }
     desenhaTela(); } });
 }
@@ -11797,9 +11825,9 @@ async function guardaSaude() {
     const todos = JSON.parse(await lerArquivo('menu/menu.json')).itens || [];
     const arqs = new Set(), fotosV = new Set(); const junta = o => { if (!o || typeof o !== 'object') return; ['arq', 'edicoes'].forEach(k => { if (typeof o[k] === 'string' && DADOS_OK.test(o[k])) arqs.add(o[k]); }); (Array.isArray(o.fotos) ? o.fotos : []).forEach(f => { if (typeof f === 'string' && /\.(png|jpe?g|webp)$/i.test(f)) fotosV.add(f); }); (o.itens || []).forEach(junta); };
     todos.filter(m => SEM_REDE_OK.includes(m.nome)).forEach(junta);
-    for (const a of arqs) { try { const t = await lerArquivo(a); if (/\.json$/i.test(a)) junta(JSON.parse(t)); } catch (e) {} }
-    for (const f of fotosV) { try { await fotoUrl(f, true); } catch (e) {} }   // fotos das telas (ex.: QR da passagem na Agenda) ficam no aparelho
-  } catch (e) {}
+    for (const a of arqs) { try { const t = await lerArquivo(a); if (/\.json$/i.test(a)) junta(JSON.parse(t)); } catch (e) { registraErro('cópia sem internet: ' + a, e, e && e.status); } }
+    for (const f of fotosV) { try { await fotoUrl(f, true); } catch (e) { registraErro('cópia sem internet: foto ' + f, e, e && e.status); } }   // fotos das telas (ex.: QR da passagem na Agenda) ficam no aparelho
+  } catch (e) { registraErro('cópia sem internet: montar a lista', e, e && e.status); }
 }
 function start() {
   chaveVencida = false; aplicaLargura(); grupoTrabEm = 0;   // chave nova: tenta o grupo do Trabalho de novo na hora
