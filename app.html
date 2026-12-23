@@ -2135,8 +2135,14 @@ function fotoUrl(path, original) {   // original: pula a miniatura (ficha e zoom
     .catch(e => { if (e.status !== 404) delete fotos[path]; throw e; });   // 404 = foto já apagada: não busca de novo
   return fotos[path];
 }
-// Baixar no computador: link temporário que é solto logo depois (o das fotos da conversa fica, é o cache da tela)
-function baixaArquivo(blob, nome) { const a = document.createElement('a'), u = URL.createObjectURL(blob); a.href = u; a.download = nome; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 10000); }
+// Baixar no computador: link temporário (o das fotos da conversa fica, é o cache da tela). Fica 2 min: sem o Compartilhar, o Safari ainda está lendo um vídeo grande bem depois do toque.
+const BAIXADOS = new Map();   // um link por arquivo: "baixar de novo" reaproveita em vez de somar
+function soltaBaixado(blob) { const b = BAIXADOS.get(blob); if (!b) return; clearTimeout(b.timer); URL.revokeObjectURL(b.u); BAIXADOS.delete(blob); }
+function baixaArquivo(blob, nome) {
+  if (blob.size > 2e7) [...BAIXADOS].forEach(([o, b]) => { if (o !== blob && o.size > 2e7 && Date.now() - b.quando > 30000) soltaBaixado(o); });   // vídeos seguidos não se empilham na memória (os de um mesmo lote, juntos, ficam)
+  const b = BAIXADOS.get(blob) || { u: URL.createObjectURL(blob) }; clearTimeout(b.timer); b.quando = Date.now(); b.timer = setTimeout(() => soltaBaixado(blob), 120000); BAIXADOS.set(blob, b);
+  const a = document.createElement('a'); a.href = b.u; a.download = nome; document.body.append(a); a.click(); a.remove();
+}
 // ---- v858 (May 23/12: "pode ser versão leve pra visualizar"; "pra baixar em hd mostra um loading mostrando o tanto"): X-leve.mp4 toca, X.mp4 baixa com barra, % e MB.
 const RE_LEVE = /-leve(\.(?:mp4|mov|webm))$/i;
 const hdDe = c => RE_LEVE.test(c) ? c.replace(RE_LEVE, '$1') : '';   // nome do arquivo cheio de um -leve ('' = não é leve)
@@ -2157,10 +2163,10 @@ const hdPinta = j => j.telas.forEach(t => t.pinta());
 async function hdBaixa(j) {
   if (j.estado === 'baixando') return;
   Object.values(HD).forEach(o => { if (o !== j && o.estado === 'pronto') { o.estado = 'parado'; o.file = null; hdPinta(o); } });   // um vídeo grande na memória por vez
-  const corta = new AbortController(); let parado = null, sumido = 0, motivo = '';
-  Object.assign(j, { estado: 'baixando', n: 0, tot: j.tam || 0, msg: '', file: null, cancela: () => { motivo = 'cancelou'; corta.abort(); } }); hdPinta(j);
-  const sinal = () => { clearTimeout(parado); parado = setTimeout(() => { motivo = 'travou'; corta.abort(); }, j.espera || 30000); };   // 4G lento pode levar muito; o que não pode é parar de chegar
-  const vigia = setInterval(() => { const vendo = [...j.donos].some(el => el.isConnected && el.getClientRects().length && !(feed.contains(el) && !painel.hidden)); sumido = vendo ? 0 : sumido + 1; if (sumido >= 2) j.cancela(); }, 700);   // saiu da tela: nada de download solto
+  const corta = new AbortController(); let parado = null, motivo = '';
+  Object.assign(j, { estado: 'baixando', n: 0, tot: j.tam || 0, msg: '', file: null, salvo: false, cancela: () => { motivo = 'cancelou'; corta.abort(); } }); hdPinta(j);
+  const sinal = () => { clearTimeout(parado); if (!document.hidden) parado = setTimeout(() => { motivo = 'travou'; corta.abort(); }, j.espera || 30000); };   // 4G lento pode levar muito; o que não pode é parar de chegar (em segundo plano não conta)
+  document.addEventListener('visibilitychange', sinal);   // o download segue enquanto ela anda pelo app; só para no Cancelar ou fechando o app. Voltando do segundo plano, os 30 s recomeçam
   try {
     sinal();
     const r = await api(apiDe(j.caminho), { ...RAW, cache: 'no-store', tempo: 3600000, corta: corta.signal });   // raw: até 100 MB, sem base64
@@ -2176,7 +2182,7 @@ async function hdBaixa(j) {
     if (esperado && j.n < esperado) throw Object.assign(new Error('rede'), { rede: true });   // veio cortado: não entrega vídeo pela metade
     const nome = j.caminho.split('/').pop();
     j.file = new File(partes, nome, { type: tipoDe('recados-videos/' + nome) }); j.estado = 'pronto';
-    if (!ehIOS()) baixaArquivo(j.file, nome);   // no iPhone o Compartilhar só abre com um toque: fica o botão Salvar
+    if (!ehIOS()) { baixaArquivo(j.file, nome); j.salvo = true; }   // no iPhone o Compartilhar só abre com um toque: fica o botão Salvar
   } catch (e) {
     if (motivo === 'cancelou') j.estado = 'parado';
     else {
@@ -2190,13 +2196,13 @@ async function hdBaixa(j) {
         : 'A conexão caiu' + ate + '. Chega mais perto do Wi-Fi e tenta de novo.';
       corta.abort();
     }
-  } finally { clearTimeout(parado); clearInterval(vigia); }
+  } finally { clearTimeout(parado); document.removeEventListener('visibilitychange', sinal); }
   hdPinta(j);
 }
 async function hdSalva(j) {   // o share é a 1ª coisa do toque (iPhone)
   const f = j.file;
-  if (!(navigator.canShare && navigator.canShare({ files: [f] }))) { baixaArquivo(f, f.name); return; }
-  try { await navigator.share({ files: [f] }); } catch (e) { if (e && e.name !== 'AbortError') baixaArquivo(f, f.name); }
+  if (!(navigator.canShare && navigator.canShare({ files: [f] }))) { baixaArquivo(f, f.name); j.salvo = true; return; }
+  try { await navigator.share({ files: [f] }); j.salvo = true; } catch (e) { if (e && e.name !== 'AbortError') { baixaArquivo(f, f.name); j.salvo = true; } }
 }
 // op.estudio: o arquivo do projeto é o cheio (salva sempre; "HD" só quando há leve ao lado). Na Geral o botão só existe se o cheio existir.
 function hdBotao(cheio, op = {}) {
@@ -2208,9 +2214,9 @@ function hdBotao(cheio, op = {}) {
       if (FICHA_OK[cheio] === null && op.soLeve) alvo = leve;
       if (alvo === leve || !FICHA_OK[leve]) rotulo = 'Salvar vídeo';
     } else if (FICHA_OK[cheio] === null) return;   // sem versão cheia: nada de HD, sem erro
-    const j = HD[alvo] || (HD[alvo] = { caminho: alvo, estado: 'parado', telas: new Set(), donos: new Set() });
+    const j = HD[alvo] || (HD[alvo] = { caminho: alvo, estado: 'parado', telas: new Set() });
     j.tam = (FICHA_OK[alvo] && FICHA_OK[alvo].tam) || 0;
-    j.telas.forEach(t => { if (!t.cx.isConnected) j.telas.delete(t); }); j.donos.forEach(el => { if (!el.isConnected) j.donos.delete(el); });
+    j.telas.forEach(t => { if (!t.cx.isConnected) j.telas.delete(t); });
     let visto = '', barra, texto;
     const botao = (txt, fn, ic) => { const b = elD('button', 'hd-bt'); b.type = 'button'; if (ic) b.innerHTML = icone(ic); b.append(elD('span', '', txt)); b.onclick = e => { e.stopPropagation(); fn(); }; return b; };
     const pinta = () => {
@@ -2232,7 +2238,7 @@ function hdBotao(cheio, op = {}) {
         texto.textContent = pct === null ? (j.n ? mbTx(j.n) + ' MB baixados' : 'Começando…') : pct + '% · ' + mbTx(j.n) + ' de ' + mbTx(j.tot) + ' MB';
       }
     };
-    j.telas.add({ cx, pinta }); j.donos.add(op.dono || cx); pinta(); cx.hidden = false;
+    j.telas.add({ cx, pinta }); pinta(); cx.hidden = false;
   };
   if (pede.every(c => FICHA_OK[c] !== undefined)) monta();
   else Promise.allSettled(pede.map(fichaArq)).then(() => { monta(); if (op.cresceu) op.cresceu(cx); });
@@ -10598,7 +10604,7 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
         ti.alt = ''; ic.innerHTML = icone('download'); tb.setAttribute('aria-label', 'Salvar a thumbnail de ' + p.titulo); fotoUrl(p.capa).then(u => { ti.src = u; }).catch(() => {}); tb.append(ti, ic); midia.classList.add('dupla'); midia.append(tb); }   // May 21:18: vídeo na esquerda e thumbnail na direita; toca na thumb pra salvar
       const rlUrlHd = u => { u = String(u || '').trim(); if (!/^https?:\/\//i.test(u)) return ''; let m = u.match(/drive\.google\.com\/file\/d\/([\w-]+)/); if (m) return 'https://drive.google.com/uc?export=download&id=' + m[1]; if (/dropbox\.com/i.test(u)) return /([?&])dl=\d/.test(u) ? u.replace(/([?&])dl=\d/, '$1dl=1') : u + (u.includes('?') ? '&' : '?') + 'dl=1'; return u; };   // #501: o HD vem do dado (video.hd, link compartilhado); Dropbox dl=1, Drive uc?export=download, outro link abre como está
       const hd = () => { const url = rlUrlHd(p.video.hd), arq = p.video.arquivo; if (!url && !arq) return null;
-        if (!url) return hdBotao(hdDe(arq) || arq, { estudio: true, soLeve: !!hdDe(arq), dono: ov });   // v858: baixa o cheio com barra e MB; no iPhone termina em "Salvar"
+        if (!url) return hdBotao(hdDe(arq) || arq, { estudio: true, soLeve: !!hdDe(arq) });   // v858: baixa o cheio com barra e MB; no iPhone termina em "Salvar"
         const b = bt('rl-bt rec rl-hd', '', () => { const a = document.createElement('a'); a.href = url; a.target = '_blank'; a.rel = 'noopener'; a.download = ''; document.body.append(a); a.click(); a.remove(); });   // #501: video.hd é link de fora, abre/baixa como antes
         b.innerHTML = icone('download'); b.append(elD('span', '', 'Salvar vídeo em HD')); b.setAttribute('aria-label', 'Salvar vídeo em HD de ' + p.titulo); return b; };
       const rlAudioProj = () => { const a = (p.video && p.video.audio) || p.audio, cam = a && (typeof a === 'string' ? a : a.arquivo); if (!cam || typeof cam !== 'string') return null; return linhaCompart(playerAudio(cam), cam, 'áudio de ' + p.titulo); };   // v849: só aparece se o projeto tem áudio no reels.json (video.audio ou audio); play · linha do tempo · Compartilhar
@@ -11940,6 +11946,7 @@ function nadaPendente() {
   const ativo = document.activeElement;
   return !sending && !gravador && !anexos.length && !respondendo && !(ativo && ativo.matches('textarea, input')) && painel.hidden
     && !document.querySelector('.msg.pendente:not(.falhou), .pop, .zoom') && ![...document.querySelectorAll('audio, video')].some(a => !a.paused) && !document.querySelector('.rl-ver')
+    && !Object.values(HD).some(j => j.estado === 'baixando' || (j.estado === 'pronto' && !j.salvo))   // recarregar jogava fora o vídeo baixando, ou baixado e ainda não salvo
     && !Object.values(pendentes).some(x => x.p.fotos.some(f => f.b64 || f.arq) || (x.p.audio && !x.p.audio.subiu && !x.p.audio.guardou));   // "não foi" sobrevive ao reload; foto que não subiu (base64 só na memória) e áudio fora do IndexedDB, não
 }
 let saiuEm = 0;
