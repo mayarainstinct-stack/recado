@@ -15,9 +15,42 @@ if (!window.ESCADA_GRAVACAO) { window.ESCADA_GRAVACAO = [600, 1200, 2500, 5000, 
   const b64e = t => btoa(unescape(encodeURIComponent(t))), b64d = t => decodeURIComponent(escape(atob(String(t).replace(/\s/g, ''))));
   // Anel de erros (v815): TODO erro de script ou promessa sem tratamento (antes e depois do app ficar pronto) entra num anel de 50 no aparelho: hora, tela, mensagem e status. Nunca guarda chave nem senha.
   const ANEL = 'erros-anel';
-  let reserva = null;   // armazenamento cheio: o anel segue na memória até a página fechar, senão o erro que explica o cheio se perdia
+  // Armazenamento cheio ou bloqueado: o anel segue na memória E vai pra uma cópia no IndexedDB, que volta quando o app abrir de novo. Se nem a cópia gravar, o Diagnóstico diz (anelEstado).
+  let reserva = null, falhaLocal = '', falhaCopia = '', temCopia = false, restaurado = false, agendada = false;
+  const nomeDe = e => String((e && (e.name && e.name !== 'Error' ? e.name : e.message)) || e || 'sem causa informada').slice(0, 60);
+  const idDe = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  const banco = (modo, fn) => new Promise((ok, erro) => {
+    const tm = setTimeout(() => erro(new Error('o banco do aparelho demorou')), 4000), fim = (f, v) => { clearTimeout(tm); f(v); };
+    try {
+      const rq = indexedDB.open('recados-erros', 1);
+      rq.onupgradeneeded = () => rq.result.createObjectStore('anel');
+      rq.onerror = () => fim(erro, rq.error);
+      rq.onsuccess = () => { const db = rq.result; try { const tx = db.transaction('anel', modo), r = fn(tx.objectStore('anel')); tx.oncomplete = () => { db.close(); fim(ok, r && r.result); }; tx.onerror = tx.onabort = () => { db.close(); fim(erro, tx.error); }; } catch (e) { db.close(); fim(erro, e); } };
+    } catch (e) { fim(erro, e); }
+  });
   const lerAnel = () => { if (reserva) return reserva.slice(); try { const l = JSON.parse(ler(ANEL) || '[]'); return Array.isArray(l) ? l : []; } catch (e) { return []; } };
-  const gravaAnel = l => { try { localStorage.setItem(ANEL, JSON.stringify(l)); reserva = null; } catch (e) { reserva = l; } };
+  const guardaCopia = () => {   // várias falhas seguidas = 1 gravação, sempre do anel mais novo, e só depois de ler a cópia anterior
+    if (agendada) return; agendada = true;
+    cadeia = cadeia.then(() => { agendada = false; if (!reserva) return; return banco('readwrite', s => s.put({ anel: reserva, enviado: window.anelEnviado || 0 }, 'erros')).then(() => { temCopia = true; falhaCopia = ''; }); }).catch(e => { falhaCopia = nomeDe(e); });
+  };
+  const gravaAnel = l => {
+    try {
+      localStorage.setItem(ANEL, JSON.stringify(l)); reserva = null; falhaLocal = '';
+      if (temCopia && restaurado) { temCopia = false; cadeia = cadeia.then(() => banco('readwrite', s => s.delete('erros'))).catch(e => { falhaCopia = nomeDe(e); }); }
+    } catch (e) {
+      if (!falhaLocal) { falhaLocal = nomeDe(e); l = l.concat({ id: idDe(), em: Date.now(), tela: 'armazenamento: ' + ANEL, msg: 'o aparelho não deixou gravar o registro de erros (' + falhaLocal + '): vai para a cópia reserva', st: 'armazenamento', on: navigator.onLine === false ? 0 : 1, v: versao() }).slice(-50); }
+      reserva = l; guardaCopia();
+    }
+  };
+  const juntaAneis = (a, b) => { const m = new Map(); a.concat(b).forEach(x => { if (!x) return; const k = x.id || x.em + '|' + x.tela, y = m.get(k); if (!y || x.em >= y.em) m.set(k, x); }); return Array.from(m.values()).sort((x, y) => x.em - y.em).slice(-50); };
+  let cadeia = banco('readonly', s => s.get('erros')).then(c => {
+    restaurado = true; if (!c || !Array.isArray(c.anel)) return;
+    temCopia = true; window.anelEnviado = Math.max(window.anelEnviado || 0, Number(c.enviado) || 0);
+    gravaAnel(juntaAneis(c.anel, lerAnel()));
+  }).catch(e => { restaurado = true; falhaCopia = nomeDe(e); });
+  window.anelEstado = () => !reserva ? '' : falhaCopia ? 'O aparelho não deixou guardar o registro de erros (' + falhaLocal + '; a cópia reserva também falhou: ' + falhaCopia + '). Eles estão só na memória e somem quando fechar o app.'
+    : 'O armazenamento do app está cheio ou bloqueado (' + falhaLocal + '): os erros ' + (temCopia ? 'estão' : 'estão sendo guardados') + ' numa cópia reserva e voltam quando o app abrir de novo. Em aba privada o iPhone apaga tudo ao fechar.';
+  window.anelMarcaCopia = () => { if (reserva) guardaCopia(); };   // o que já subiu no relato também vai pra cópia, pra não subir de novo depois de reabrir
   const limpa = t => String(t == null ? '' : t).replace(/(ghp|gho|ghs|ghu|github_pat)_[A-Za-z0-9_]+/g, '[chave]').replace(/(bearer|token|authorization|senha|password|pwd)(["']?\s*[:=]?\s*)\S+/gi, '$1$2[oculto]').replace(/\s+/g, ' ').trim().slice(0, 220);
   // v834: erro de "sem rede" com o aparelho offline vira UM registro com contagem e janela de tempo (nao um por tentativa); o mesmo erro (tela + mensagem) em qualquer das ultimas 5 entradas, dentro de 5 min, so soma a contagem. Cada registro leva tela, mensagem, status, se estava online, versao e hora.
   const REDE_RE = /sem rede|tempo|failed to fetch|networkerror|network request|load failed|conex|internet|abort/i;
@@ -31,21 +64,27 @@ if (!window.ESCADA_GRAVACAO) { window.ESCADA_GRAVACAO = [600, 1200, 2500, 5000, 
         const g = l.slice(-5).reverse().find(x => x.off && agora - x.em < 6e5);
         if (g) { g.n = (g.n || 1) + 1; g.em = agora; if (g.telas.indexOf(tela) < 0 && g.telas.length < 6) g.telas.push(tela); g.ult = tela + ': ' + msg; }
         if (!g) { const novo = { em: agora, de: agora, tela: 'sem internet (agrupado)', st: 'sem rede', n: 1, off: 1, on: 0, telas: [tela], ult: tela + ': ' + msg, v: versao() }; l.push(novo); }
-        const q = g || l[l.length - 1]; q.msg = 'aparelho sem internet: ' + q.n + ' falha(s) de rede entre ' + stamp(new Date(q.de)) + ' e ' + stamp(new Date(q.em)) + '; telas: ' + q.telas.join(', ') + '; ultima: ' + q.ult;
+        const q = g || l[l.length - 1]; if (!q.id) q.id = idDe(); q.msg = 'aparelho sem internet: ' + q.n + ' falha(s) de rede entre ' + stamp(new Date(q.de)) + ' e ' + stamp(new Date(q.em)) + '; telas: ' + q.telas.join(', ') + '; ultima: ' + q.ult;
         q.msg = limpa(q.msg).slice(0, 220);
       } else {
         // rajada: o mesmo erro em 5 min é 1 linha com a contagem e a lista de onde aconteceu. Com código HTTP junta telas e arquivos diferentes; sem código, só a mesma tela. O que já subiu no relato não recebe mais soma.
         const s20 = String(st).slice(0, 20), enviado = Math.max(Number(ler('erros-anel-enviado')) || 0, window.anelEnviado || 0), juntaTelas = /^\d{3}$/.test(s20);
         const u = l.slice(-5).reverse().find(x => !x.off && x.em > enviado && agora - x.em < 3e5 && x.st === s20 && (s20 === 'armazenamento' ? x.tela === tela : x.msg === msg && (juntaTelas || x.tela === tela)));
         const gh = err && err.gh ? limpa(err.gh) : '';
+        let alvo = u;
         if (u) {
           u.n = (u.n || 1) + 1; u.em = agora; if (s20 === 'armazenamento') u.msg = msg; if (gh) u.gh = gh;
           const ts = u.telas || [u.tela];
           if (ts.indexOf(tela) < 0) { if (ts.length < 8) ts.push(tela); else u.mais = (u.mais || 0) + 1; u.telas = ts; }
-        } else l.push(Object.assign({ em: agora, tela, msg: msg || 'sem mensagem', st: s20, on: on ? 1 : 0, v: versao() }, gh ? { gh } : {}));
+        } else l.push(alvo = Object.assign({ id: idDe(), em: agora, tela, msg: msg || 'sem mensagem', st: s20, on: on ? 1 : 0, v: versao() }, gh ? { gh } : {}));
+        // commit do master só de falha que entrou no anel (404 esperado de áudio/foto não passa por aqui) e sem segurar a tela: completa a linha quando chegar
+        if (gh && /^(404|409|422|5\d\d)$/.test(s20) && window.commitMaster) { if (!alvo.id) alvo.id = idDe(); completaCommit(alvo.id, gh); }
       }
       gravaAnel(l.slice(-50));
     } catch (e) {}
+  }
+  function completaCommit(id, gh) {   // a consulta é do app.html (1 a cada 5 min, teto de 4 s)
+    window.commitMaster().then(t => { const l = lerAnel(), x = l.find(y => y.id === id); if (x && t) { x.gh = gh + '; master ' + t; gravaAnel(l); } }).catch(e => registraErro('commit do master', e));
   }
   const erroAnel = () => lerAnel();
   addEventListener('error', e => { if (!e || (!e.message && e.target && e.target !== window)) return; registraErro(onde(), (e.message || 'erro de script') + (e.lineno ? ' (linha ' + e.lineno + ')' : '')); });

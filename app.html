@@ -1,14 +1,14 @@
 <!doctype html>
 <html lang="pt-BR">
 <head>
-<meta charset="utf-8"><script src="socorro.js?v=14"></script>
+<meta charset="utf-8"><script src="socorro.js?v=15"></script>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Recados">
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-21.856">
+<meta name="app-versao" content="2026-12-23.857">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <title>Recados</title>
@@ -21,7 +21,7 @@
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap" media="print" onload="this.media='all'">
 <script>if (location.hash === '#diagnostico') document.documentElement.classList.add('abre-diag');</script><!-- #469: veio da Máquinas: pinta escuro desde o 1º quadro, sem o fundo claro do app enquanto o script carrega -->
-<link rel="stylesheet" href="base.css?v=2026-12-21.856"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-23.857"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -203,15 +203,18 @@ let ocupado = false;   // v827: só os instantes em que o app grava o áudio no 
 const store = {
   get(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } },
   // gravação que falha (armazenamento cheio, modo privado) vai pro anel com a chave e o tamanho; o valor nunca é registrado
-  set(k, v) { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch (e) { try { const u = usoArmazenamento(); window.registraErro('armazenamento: ' + k, 'não gravou ' + emKB((k.length + String(v || '').length) * 2) + ' (' + (u ? 'em uso ' + emKB(u.total) + ' em ' + u.lista.length + ' chaves; maior: ' + u.lista.slice(0, 3).map(x => x[0] + ' ' + emKB(x[1])).join(', ') : 'uso não lido') + '): ' + ((e && e.name) || e), 'armazenamento'); } catch (x) {} } }
+  set(k, v) { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch (e) { try { const u = usoArmazenamento(); window.registraErro('armazenamento: ' + k, 'não gravou ' + emKB((k.length + String(v || '').length) * 2) + ' (' + (u ? 'em uso ' + emKB(u.total) + ' em ' + u.lista.length + ' chaves às ' + horaDe(u.em) + '; maior: ' + u.lista.slice(0, 3).map(x => x[0] + ' ' + emKB(x[1])).join(', ') : 'uso não lido') + '): ' + ((e && e.name) || e), 'armazenamento'); } catch (x) {} } }
 };
 const emKB = b => b >= 1048576 ? (b / 1048576).toFixed(1).replace('.', ',') + ' MB' : Math.ceil(b / 1024) + ' KB';
 // uso do armazenamento pequeno por chave, em bytes (2 por caractere), maior primeiro; só nomes e tamanhos
-function usoArmazenamento() {
+// Varre tudo no máximo 1 vez a cada 5 min (rajada de falhas usa a medida guardada); fresco = o Diagnóstico, que ela abriu pra ver agora
+let usoGuardado = null;
+function usoArmazenamento(fresco) {
+  if (!fresco && usoGuardado && Date.now() - usoGuardado.em < 3e5) return usoGuardado;
   try {
     const lista = []; let total = 0;
     for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i), b = (k.length + (localStorage.getItem(k) || '').length) * 2; lista.push([k, b]); total += b; }
-    return { total, lista: lista.sort((a, b) => b[1] - a[1]) };
+    return usoGuardado = { total, lista: lista.sort((a, b) => b[1] - a[1]), em: Date.now() };
   } catch (e) { return null; }
 }
 // texto com link tocável: https://..., www... e instagram.com/... (sem innerHTML)
@@ -263,19 +266,20 @@ let ultimaMudanca = Date.now(), giroPoll = 0; const baixado = [];
 let limiteAte = 0, chaveVencida = false, pausaPollAte = 0, limiteResta = '', ultimaLeituraOk = 0;
 const erroDe = (status, extra) => Object.assign(new Error('http ' + status), { status }, extra);
 // o que o GitHub respondeu quando recusou (mensagem, quanto resta do limite, commit do master na hora): vai junto do erro pro relato
-let mestreSha = '', mestreEm = 0, mestreVoo = null;
-function shaMaster() {   // no máximo 1 consulta a cada 5 min, 4 s de teto
+let mestreEm = 0, mestreVoo = null;
+function shaMaster() {   // no máximo 1 consulta a cada 5 min, 4 s de teto; quem chama é o anel (socorro.js), sem segurar a tela
   if (mestreEm && Date.now() - mestreEm < 3e5) return mestreVoo;
   mestreEm = Date.now(); const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 4000), hora = () => ' (lido ' + horaDe(mestreEm) + ')';
   return mestreVoo = fetch('https://api.github.com/repos/' + REPO + '/commits/master', { cache: 'no-cache', headers: { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github.sha' }, signal: ctl.signal })
     .then(async r => r.ok ? (await r.text()).trim().slice(0, 7) + hora() : 'não lido, http ' + r.status + hora())
-    .catch(e => 'não lido, ' + (e && e.name === 'AbortError' ? 'demorou' : 'sem rede') + hora()).then(t => { clearTimeout(tm); return mestreSha = t; });
+    .catch(e => 'não lido, ' + (e && e.name === 'AbortError' ? 'demorou' : 'sem rede') + hora()).then(t => { clearTimeout(tm); return t; });
 }
-async function porQueRecusou(r) {
+window.commitMaster = shaMaster;
+async function porQueRecusou(r) {   // só lê a resposta que já chegou: nenhum pedido a mais (404 de áudio/foto que ainda não existe é o caso normal)
   try {
-    let msg = 'sem corpo legível'; try { msg = String((await r.clone().json()).message || 'sem mensagem').slice(0, 90); } catch (e) {}
-    const resta = r.headers.get('x-ratelimit-remaining'), comSha = r.status === 404 || r.status === 409 || r.status === 422 || r.status >= 500, sha = comSha ? await shaMaster() : '';
-    return 'GitHub: ' + msg + (resta !== null ? '; restam ' + resta : '') + (sha ? '; master ' + sha : '');
+    let msg = 'sem corpo legível'; try { msg = String((await r.clone().json()).message || 'sem mensagem').slice(0, 90); } catch (e) {}   // HEAD e erro de proxy vêm sem JSON
+    const resta = r.headers.get('x-ratelimit-remaining');
+    return 'GitHub: ' + msg + (resta !== null ? '; restam ' + resta : '');
   } catch (e) { return 'resposta do GitHub não lida: ' + ((e && e.message) || e); }
 }
 // v825: ESCADA ÚNICA de esperas das gravações (definida UMA vez, em socorro.js: window.ESCADA_GRAVACAO = 0,6 / 1,2 / 2,5 / 5 / 8 s, com um pouco de aleatório). Todo caminho de gravação (envio, gravaLinha, gravaJson, gravaFixa, mandaPraLyra, excluir) usa esta escada: tentativas = escada + 1, relendo o arquivo antes de cada nova tentativa.
@@ -1691,7 +1695,7 @@ async function relataFalhas() {
     let atual = []; try { atual = JSON.parse(store.get(FALHAS_KEY) || '[]'); } catch (e) {}
     const resto = (Array.isArray(atual) ? atual : []).filter(x => !l.some(y => y.em === x.em && y.motivo === x.motivo));
     store.set(FALHAS_KEY, resto.length ? JSON.stringify(resto) : '');
-    if (erros.length) { window.anelEnviado = Math.max(...erros.map(x => x.em)); store.set('erros-anel-enviado', String(window.anelEnviado)); }
+    if (erros.length) { window.anelEnviado = Math.max(...erros.map(x => x.em)); store.set('erros-anel-enviado', String(window.anelEnviado)); if (window.anelMarcaCopia) window.anelMarcaCopia(); }
   } catch (e) { registraErro('relataFalhas: subir o relato', e); } finally { relatandoFalhas = false; }   // a entrada não se perde: fica no anel e sobe na próxima
 }
 function novoPendente(text, fotos, arq, extra) {
@@ -5285,7 +5289,8 @@ function infoApp() {
   linha('Limite do GitHub restante', limiteResta || 'ainda não sei');
   if (Date.now() < limiteAte) linha('Parado pelo limite até', horaDe(limiteAte));
   { let log = []; try { log = JSON.parse(store.get('limites-log') || '[]'); } catch (e) {} linha('Vezes que o GitHub segurou', log.length ? log.slice(-5).reverse().map(l => horaDe(Date.parse(l.quando)) + ' ' + l.status + (l.recurso ? ' ' + l.recurso : '') + (l.retry ? ' espera ' + l.retry + ' s' : '') + ' (' + l.url + ')').join(' · ') : 'nenhuma neste aparelho'); }
-  { const u = usoArmazenamento(); linha('Armazenamento do app', u ? emKB(u.total) + ' em ' + u.lista.length + ' chaves' + (u.lista.length ? ' (' + u.lista.slice(0, 8).map(k => k[0] + ' ' + emKB(k[1])).join(' · ') + ')' : '') : 'não deu para ler neste aparelho'); }
+  { const u = usoArmazenamento(true); linha('Armazenamento do app', u ? emKB(u.total) + ' em ' + u.lista.length + ' chaves' + (u.lista.length ? ' (' + u.lista.slice(0, 8).map(k => k[0] + ' ' + emKB(k[1])).join(' · ') + ')' : '') : 'não deu para ler neste aparelho'); }
+  { const est = window.anelEstado ? window.anelEstado() : ''; if (est) linha('Registro de erros', est); }
   linha('Chave', chaveVencida ? 'vencida' : token ? 'ok' : 'sem chave');
   linha('Notificação', perm);
   linha('Internet', navigator.onLine === false ? 'sem conexão' : 'conectado');
@@ -11825,8 +11830,8 @@ async function guardaSaude() {
     const todos = JSON.parse(await lerArquivo('menu/menu.json')).itens || [];
     const arqs = new Set(), fotosV = new Set(); const junta = o => { if (!o || typeof o !== 'object') return; ['arq', 'edicoes'].forEach(k => { if (typeof o[k] === 'string' && DADOS_OK.test(o[k])) arqs.add(o[k]); }); (Array.isArray(o.fotos) ? o.fotos : []).forEach(f => { if (typeof f === 'string' && /\.(png|jpe?g|webp)$/i.test(f)) fotosV.add(f); }); (o.itens || []).forEach(junta); };
     todos.filter(m => SEM_REDE_OK.includes(m.nome)).forEach(junta);
-    for (const a of arqs) { try { const t = await lerArquivo(a); if (/\.json$/i.test(a)) junta(JSON.parse(t)); } catch (e) { registraErro('cópia sem internet: ' + a, e, e && e.status); } }
-    for (const f of fotosV) { try { await fotoUrl(f, true); } catch (e) { registraErro('cópia sem internet: foto ' + f, e, e && e.status); } }   // fotos das telas (ex.: QR da passagem na Agenda) ficam no aparelho
+    for (const a of arqs) { try { const t = await lerArquivo(a); if (/\.json$/i.test(a)) junta(JSON.parse(t)); } catch (e) { if (!e || e.status !== 404) registraErro('cópia sem internet: ' + a, e, e && e.status); } }   // 404 = arquivo que ainda não existe: esperado, sem ruído
+    for (const f of fotosV) { try { await fotoUrl(f, true); } catch (e) { if (!e || e.status !== 404) registraErro('cópia sem internet: foto ' + f, e, e && e.status); } }   // 404 = foto já apagada   // fotos das telas (ex.: QR da passagem na Agenda) ficam no aparelho
   } catch (e) { registraErro('cópia sem internet: montar a lista', e, e && e.status); }
 }
 function start() {
