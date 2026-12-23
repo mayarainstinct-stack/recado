@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-21.856">
+<meta name="app-versao" content="2026-12-23.858">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <title>Recados</title>
@@ -21,7 +21,7 @@
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap" media="print" onload="this.media='all'">
 <script>if (location.hash === '#diagnostico') document.documentElement.classList.add('abre-diag');</script><!-- #469: veio da Máquinas: pinta escuro desde o 1º quadro, sem o fundo claro do app enquanto o script carrega -->
-<link rel="stylesheet" href="base.css?v=2026-12-21.856"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-23.858"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -261,6 +261,7 @@ async function api(url, op = {}) {
   if (Date.now() < limiteAte) throw erroDe(429, { limite: true });   // esperando o GitHub liberar: nem tenta
   const ctl = new AbortController(), envio = op.method && op.method !== 'GET';
   setTimeout(() => ctl.abort(), op.tempo || (envio ? 90000 : 20000));
+  if (op.corta) op.corta.addEventListener('abort', () => ctl.abort());   // v858: quem pediu pode cancelar
   let r;
   try { r = await fetch(url, { cache: 'no-cache', ...op, headers: { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json', ...(op.headers || {}) }, signal: ctl.signal }); }
   catch (e) { throw Object.assign(new Error(e.name === 'AbortError' ? 'timeout' : 'rede'), e.name === 'AbortError' ? { timeout: true } : { rede: true }); }
@@ -1386,6 +1387,7 @@ function render(items, manterPosicao) {
       });
       el.append(img);
     }
+    if (it.foto && hdDe(it.foto)) el.append(hdBotao(hdDe(it.foto), { cresceu: c => { if (grudado && c.isConnected) feed.scrollTop = feed.scrollHeight; } }));   // v858
     if (it.arquivo) el.append(cartaoArquivo(it.arquivo));
     const mods = modelosDe(it.text), txtV = mods.length ? it.text.replace(RE_MODELO, '').replace(/\n{3,}/g, '\n\n').trim() : it.text;
     mods.forEach(mp => el.append(cartaoModelo(mp)));
@@ -2132,6 +2134,107 @@ function fotoUrl(path, original) {   // original: pula a miniatura (ficha e zoom
 }
 // Baixar no computador: link temporário que é solto logo depois (o das fotos da conversa fica, é o cache da tela)
 function baixaArquivo(blob, nome) { const a = document.createElement('a'), u = URL.createObjectURL(blob); a.href = u; a.download = nome; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 10000); }
+// ---- v858 (May 23/12: "pode ser versão leve pra visualizar"; "pra baixar em hd mostra um loading mostrando o tanto"): X-leve.mp4 toca, X.mp4 baixa com barra, % e MB.
+const RE_LEVE = /-leve(\.(?:mp4|mov|webm))$/i;
+const hdDe = c => RE_LEVE.test(c) ? c.replace(RE_LEVE, '$1') : '';   // nome do arquivo cheio de um -leve ('' = não é leve)
+const leveDe = c => RE_LEVE.test(c) ? c : c.replace(/(\.(?:mp4|mov|webm))$/i, '-leve$1');
+const FICHAS = {}, FICHA_OK = {};   // o que o repo tem: {tam} ou null (não existe); falha de rede não fica guardada
+function fichaArq(caminho) {
+  if (!FICHAS[caminho]) FICHAS[caminho] = api(apiDe(caminho), { headers: { Accept: 'application/vnd.github.object+json' } })   // só a ficha (tamanho), sem o conteúdo
+    .then(async r => { if (r.status !== 404 && !r.ok) throw erroDe(r.status); const f = r.status === 404 ? null : { tam: +(await r.json()).size || 0 };
+      if (!f) setTimeout(() => { delete FICHAS[caminho]; delete FICHA_OK[caminho]; }, 60000);   // o robô pode subir o cheio logo depois do leve
+      return (FICHA_OK[caminho] = f); })
+    .catch(e => { delete FICHAS[caminho]; throw e; });
+  return FICHAS[caminho];
+}
+const HD = {};   // um download por arquivo: sobrevive ao redesenho da tela e o segundo toque não começa outro
+const ehIOS = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const mbTx = n => Math.round(n / 1e6);
+const hdPinta = j => j.telas.forEach(t => t.pinta());
+async function hdBaixa(j) {
+  if (j.estado === 'baixando') return;
+  Object.values(HD).forEach(o => { if (o !== j && o.estado === 'pronto') { o.estado = 'parado'; o.file = null; hdPinta(o); } });   // um vídeo grande na memória por vez
+  const corta = new AbortController(); let parado = null, sumido = 0, motivo = '';
+  Object.assign(j, { estado: 'baixando', n: 0, tot: j.tam || 0, msg: '', file: null, cancela: () => { motivo = 'cancelou'; corta.abort(); } }); hdPinta(j);
+  const sinal = () => { clearTimeout(parado); parado = setTimeout(() => { motivo = 'travou'; corta.abort(); }, j.espera || 30000); };   // 4G lento pode levar muito; o que não pode é parar de chegar
+  const vigia = setInterval(() => { const vendo = [...j.donos].some(el => el.isConnected && el.getClientRects().length && !(feed.contains(el) && !painel.hidden)); sumido = vendo ? 0 : sumido + 1; if (sumido >= 2) j.cancela(); }, 700);   // saiu da tela: nada de download solto
+  try {
+    sinal();
+    const r = await api(apiDe(j.caminho), { ...RAW, cache: 'no-store', tempo: 3600000, corta: corta.signal });   // raw: até 100 MB, sem base64
+    if (!r.ok) throw erroDe(r.status);
+    const cl = +r.headers.get('content-length') || 0;
+    let esperado = cl;
+    if (!esperado) { try { const f = await fichaArq(j.caminho); esperado = (f && f.tam) || 0; } catch (e) {} }   // sem tamanho nenhum: mostra só os MB
+    j.tot = esperado; hdPinta(j);
+    const partes = [], rd = r.body && r.body.getReader();
+    if (rd) for (;;) { sinal(); const { done, value } = await rd.read(); if (done) break; partes.push(value); j.n += value.length; if (j.tot && j.n > j.tot) j.tot = 0; hdPinta(j); }
+    else { const bl = await r.blob(); partes.push(bl); j.n = bl.size; }
+    if (motivo) throw new Error(motivo);
+    if (esperado && j.n < esperado) throw Object.assign(new Error('rede'), { rede: true });   // veio cortado: não entrega vídeo pela metade
+    const nome = j.caminho.split('/').pop();
+    j.file = new File(partes, nome, { type: tipoDe('recados-videos/' + nome) }); j.estado = 'pronto';
+    if (!ehIOS()) baixaArquivo(j.file, nome);   // no iPhone o Compartilhar só abre com um toque: fica o botão Salvar
+  } catch (e) {
+    if (motivo === 'cancelou') j.estado = 'parado';
+    else {
+      const ate = j.n ? (j.tot ? ' em ' + mbTx(j.n) + ' de ' + mbTx(j.tot) + ' MB' : ' em ' + mbTx(j.n) + ' MB') : '';
+      const geral = msgCatch('baixar o vídeo', e, 'baixar o vídeo');
+      j.estado = 'erro';
+      j.msg = e.status || e.limite ? geral
+        : navigator.onLine === false ? 'Sem internet: o download parou' + ate + '. Liga o Wi-Fi ou os dados e tenta de novo.'
+        : motivo === 'travou' || e.timeout ? 'O vídeo parou de chegar' + ate + '. Confere o sinal e tenta de novo.'
+        : e.name === 'QuotaExceededError' || e instanceof RangeError ? 'O aparelho ficou sem espaço para o vídeo. Fecha outros apps e tenta de novo.'
+        : 'A conexão caiu' + ate + '. Chega mais perto do Wi-Fi e tenta de novo.';
+      corta.abort();
+    }
+  } finally { clearTimeout(parado); clearInterval(vigia); }
+  hdPinta(j);
+}
+async function hdSalva(j) {   // o share é a 1ª coisa do toque (iPhone)
+  const f = j.file;
+  if (!(navigator.canShare && navigator.canShare({ files: [f] }))) { baixaArquivo(f, f.name); return; }
+  try { await navigator.share({ files: [f] }); } catch (e) { if (e && e.name !== 'AbortError') baixaArquivo(f, f.name); }
+}
+// op.estudio: o arquivo do projeto é o cheio (salva sempre; "HD" só quando há leve ao lado). Na Geral o botão só existe se o cheio existir.
+function hdBotao(cheio, op = {}) {
+  const cx = elD('div', 'hd-baixar'), leve = leveDe(cheio), pede = op.estudio ? [cheio, leve] : [cheio];
+  cx.hidden = true; cx.onclick = e => e.stopPropagation();
+  const monta = () => {
+    let alvo = cheio, rotulo = 'Baixar em HD';
+    if (op.estudio) {
+      if (FICHA_OK[cheio] === null && op.soLeve) alvo = leve;
+      if (alvo === leve || !FICHA_OK[leve]) rotulo = 'Salvar vídeo';
+    } else if (FICHA_OK[cheio] === null) return;   // sem versão cheia: nada de HD, sem erro
+    const j = HD[alvo] || (HD[alvo] = { caminho: alvo, estado: 'parado', telas: new Set(), donos: new Set() });
+    j.tam = (FICHA_OK[alvo] && FICHA_OK[alvo].tam) || 0;
+    j.telas.forEach(t => { if (!t.cx.isConnected) j.telas.delete(t); }); j.donos.forEach(el => { if (!el.isConnected) j.donos.delete(el); });
+    let visto = '', barra, texto;
+    const botao = (txt, fn, ic) => { const b = elD('button', 'hd-bt'); b.type = 'button'; if (ic) b.innerHTML = icone(ic); b.append(elD('span', '', txt)); b.onclick = e => { e.stopPropagation(); fn(); }; return b; };
+    const pinta = () => {
+      if (j.estado !== visto) {
+        visto = j.estado; cx.replaceChildren(); cx.dataset.estado = visto;
+        if (visto === 'baixando') {
+          const pg = elD('div', 'hd-barra'), lin = elD('div', 'hd-linha'), x = botao('Cancelar', () => j.cancela()); x.className = 'hd-cancela';
+          barra = elD('i'); pg.append(barra); pg.setAttribute('role', 'progressbar'); pg.setAttribute('aria-label', 'Baixando o vídeo'); texto = elD('b'); lin.append(texto, x); cx.append(pg, lin);
+        } else if (visto === 'pronto') {
+          const bt = ehIOS() ? botao('Salvar', () => hdSalva(j), 'download') : botao('Baixar de novo', () => baixaArquivo(j.file, j.file.name), 'download');
+          cx.append(elD('p', 'hd-msg', 'Vídeo baixado, ' + mbTx(j.file.size) + ' MB'), bt);
+        } else if (visto === 'erro') { const m = elD('p', 'hd-msg erro', j.msg); m.setAttribute('role', 'alert'); cx.append(m, botao('Tentar de novo', () => hdBaixa(j), 'download')); }
+        else cx.append(botao(rotulo + (j.tam >= 5e5 ? ' · ' + mbTx(j.tam) + ' MB' : ''), () => hdBaixa(j), 'download'));
+      }
+      if (visto === 'baixando') {
+        const pct = j.tot ? Math.min(100, Math.floor(j.n / j.tot * 100)) : null;
+        barra.parentNode.classList.toggle('sem-total', pct === null); barra.style.width = pct === null ? '' : pct + '%';
+        if (pct === null) barra.parentNode.removeAttribute('aria-valuenow'); else barra.parentNode.setAttribute('aria-valuenow', pct);
+        texto.textContent = pct === null ? (j.n ? mbTx(j.n) + ' MB baixados' : 'Começando…') : pct + '% · ' + mbTx(j.n) + ' de ' + mbTx(j.tot) + ' MB';
+      }
+    };
+    j.telas.add({ cx, pinta }); j.donos.add(op.dono || cx); pinta(); cx.hidden = false;
+  };
+  if (pede.every(c => FICHA_OK[c] !== undefined)) monta();
+  else Promise.allSettled(pede.map(fichaArq)).then(() => { monta(); if (op.cresceu) op.cresceu(cx); });
+  return cx;
+}
 // nome único no repo: duas fotos (ou áudios) no mesmo segundo davam o mesmo nome e o PUT sem sha falhava
 const nomeArq = (pasta, d, k, ext) => pasta + '/' + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '-' + pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds()) + (k ? '-' + k : '') + '-' + Math.random().toString(36).slice(2, 6) + '.' + ext;
 // Decide o formato da foto que vai pro repo: com transparência (PNG/WebP/GIF com alfa) mantém PNG; senão JPEG como sempre.
@@ -10343,10 +10446,11 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
     const rlUrlVideo = async (p, prog) => {   // #487: o play e a narração baixam pelo mesmo caminho (link, sessão, cache do aparelho ou API c/ progresso)
       if (p.video.link) return p.video.link.replace(/([?&])dl=0/, '$1raw=1');
       if (rlVideos[p.video.arquivo]) return rlVideos[p.video.arquivo];
-      const chV = '/_video/' + encodeURI(p.video.arquivo) + '@' + (p.video.versao || 1);   // May 21:52: o app recarregou e baixou tudo de novo; agora o vídeo fica guardado no aparelho
-      const chU = new URL(chV, location.href).href;
-      try { const c = 'caches' in window && await caches.open(CACHE_FOTOS), g = c && await c.match(chV); if (g) { const u = URL.createObjectURL(await g.blob()); rlVideos[p.video.arquivo] = u; rlUsou(chU); return u; } } catch (e) {}
-      const r = await api(apiDe(p.video.arquivo), { ...RAW, cache: 'default', tempo: 900000 }); if (!r.ok) throw erroDe(r.status); const tot = +r.headers.get('content-length') || 0, rd = r.body && r.body.getReader(), pd = []; let n = 0;
+      const arq = p.video.arquivo, chaveV = a => '/_video/' + encodeURI(a) + '@' + (p.video.versao || 1);   // May 21:52: o app recarregou e baixou tudo de novo; agora o vídeo fica guardado no aparelho
+      for (const a of [...new Set([arq, leveDe(arq)])]) { try { const c = 'caches' in window && await caches.open(CACHE_FOTOS), g = c && await c.match(chaveV(a)); if (g) { const u = URL.createObjectURL(await g.blob()); rlVideos[arq] = u; rlUsou(new URL(chaveV(a), location.href).href); return u; } } catch (e) {} }
+      let ver = arq; if (!RE_LEVE.test(arq)) { try { if (await fichaArq(leveDe(arq))) ver = leveDe(arq); } catch (e) { /* sem saber se há leve: toca o do projeto, como antes */ } }   // v858: visualiza na leve
+      const chV = chaveV(ver), chU = new URL(chV, location.href).href;
+      const r = await api(apiDe(ver), { ...RAW, cache: 'default', tempo: 900000 }); if (!r.ok) throw erroDe(r.status); const tot = +r.headers.get('content-length') || 0, rd = r.body && r.body.getReader(), pd = []; let n = 0;
       if (rd) for (;;) { const { done, value } = await rd.read(); if (done) break; pd.push(value); n += value.length; if (prog) prog(n, tot); }
       const bl = rd ? new Blob(pd, { type: 'video/mp4' }) : await r.blob(), u = URL.createObjectURL(bl); rlVideos[p.video.arquivo] = u; if ('caches' in window) caches.open(CACHE_FOTOS).then(c => c.put(chV, new Response(bl, { headers: { 'content-type': 'video/mp4', 'x-tam': String(bl.size) } }))).then(() => { rlUsou(chU); return rlTeto(chU); }).then(() => rlLimpa()).catch(() => {});
       return u;
@@ -10490,14 +10594,10 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
       if (p.video && p.capa) { const tb = bt('rl-thumb', '', async () => { try { const r = await api(apiDe(p.capa), { ...RAW, tempo: 120000 }); if (!r.ok) throw erroDe(r.status); const nome = p.capa.split('/').pop(), f = new File([await r.blob()], nome, { type: 'image/jpeg' }); if (navigator.canShare && navigator.canShare({ files: [f] })) { try { await navigator.share({ files: [f], title: p.titulo }); } catch (e) {} } else baixaArquivo(f, nome); } catch (e) { showNote(msgCatch('baixar arquivo', e, 'baixar o arquivo'), true); } }), ti = elD('img'), ic = elD('span');
         ti.alt = ''; ic.innerHTML = icone('download'); tb.setAttribute('aria-label', 'Salvar a thumbnail de ' + p.titulo); fotoUrl(p.capa).then(u => { ti.src = u; }).catch(() => {}); tb.append(ti, ic); midia.classList.add('dupla'); midia.append(tb); }   // May 21:18: vídeo na esquerda e thumbnail na direita; toca na thumb pra salvar
       const rlUrlHd = u => { u = String(u || '').trim(); if (!/^https?:\/\//i.test(u)) return ''; let m = u.match(/drive\.google\.com\/file\/d\/([\w-]+)/); if (m) return 'https://drive.google.com/uc?export=download&id=' + m[1]; if (/dropbox\.com/i.test(u)) return /([?&])dl=\d/.test(u) ? u.replace(/([?&])dl=\d/, '$1dl=1') : u + (u.includes('?') ? '&' : '?') + 'dl=1'; return u; };   // #501: o HD vem do dado (video.hd, link compartilhado); Dropbox dl=1, Drive uc?export=download, outro link abre como está
-      const rlTipoArq = n => ({ mp4: 'video/mp4', mp3: 'audio/mpeg', m4a: 'audio/mp4' })[(n.split('.').pop() || '').toLowerCase()] || 'application/octet-stream';
-      const hd = () => { const url = rlUrlHd(p.video.hd); if (!url && !p.video.arquivo) return null; const b = bt('rl-bt rec rl-hd', '', url ? () => { const a = document.createElement('a'); a.href = url; a.target = '_blank'; a.rel = 'noopener'; a.download = ''; document.body.append(a); a.click(); a.remove(); } : async () => {   // v849: sem video.hd o MESMO botão baixa o vídeo do projeto e abre a folha de compartilhar do iPhone (rolo ou WhatsApp)
-          if (b.disabled) return; const tx = b.querySelector('span'), t0 = tx.textContent; tx.textContent = 'Baixando...'; b.disabled = true;
-          try { const r = await api(apiDe(p.video.arquivo), { ...RAW, tempo: 300000 }); if (!r.ok) throw erroDe(r.status); const nome = p.video.arquivo.split('/').pop(), f = new File([await r.blob()], nome, { type: rlTipoArq(nome) });
-            if (navigator.canShare && navigator.canShare({ files: [f] })) { try { await navigator.share({ files: [f], title: p.titulo }); } catch (e) { if (e && e.name !== 'AbortError') baixaArquivo(f, nome); } } else baixaArquivo(f, nome);
-          } catch (e) { showNote(msgCatch('baixar o vídeo', e, 'baixar o vídeo para salvar'), true); }
-          tx.textContent = t0; b.disabled = false; });   // #501: abre/baixa o link; o player segue no arquivo leve; sem video.hd o botão nem aparece
-        b.innerHTML = icone('download'); b.append(elD('span', '', url ? 'Salvar vídeo em HD' : 'Salvar vídeo')); b.setAttribute('aria-label', (url ? 'Salvar vídeo em HD de ' : 'Salvar vídeo de ') + p.titulo); return b; };
+      const hd = () => { const url = rlUrlHd(p.video.hd), arq = p.video.arquivo; if (!url && !arq) return null;
+        if (!url) return hdBotao(hdDe(arq) || arq, { estudio: true, soLeve: !!hdDe(arq), dono: ov });   // v858: baixa o cheio com barra e MB; no iPhone termina em "Salvar"
+        const b = bt('rl-bt rec rl-hd', '', () => { const a = document.createElement('a'); a.href = url; a.target = '_blank'; a.rel = 'noopener'; a.download = ''; document.body.append(a); a.click(); a.remove(); });   // #501: video.hd é link de fora, abre/baixa como antes
+        b.innerHTML = icone('download'); b.append(elD('span', '', 'Salvar vídeo em HD')); b.setAttribute('aria-label', 'Salvar vídeo em HD de ' + p.titulo); return b; };
       const rlAudioProj = () => { const a = (p.video && p.video.audio) || p.audio, cam = a && (typeof a === 'string' ? a : a.arquivo); if (!cam || typeof cam !== 'string') return null; return linhaCompart(playerAudio(cam), cam, 'áudio de ' + p.titulo); };   // v849: só aparece se o projeto tem áudio no reels.json (video.audio ou audio); play · linha do tempo · Compartilhar
       let aba = 'video', abaAnt = 0; const abasV = elD('div', 'rl-ver-abas'), baixo = elD('div', 'rl-ver-baixo'); abasV.setAttribute('role', 'tablist'); baixo.append(abasV, info);   // #490 May 23:38: tela em abas; Sigma 23:48: abre sempre no Vídeo, Copiar no topo da Legenda, trilha para ao trocar
       const rlChAba = k => k === 'video' ? (p.video ? [rlChave(p, null)] : []) : k === 'legenda' ? (p.legenda ? [rlChave(p, rlLeg(p))] : []) : k === 'trilha' ? (p.trilhas || []).map(t => rlChave(p, t)) : [];   // #557: o que cada aba mostra; abriu a aba, viu
