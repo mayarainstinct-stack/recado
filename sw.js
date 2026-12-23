@@ -1,4 +1,5 @@
 // v858 Vídeo: visualiza na versão leve e baixa em HD com barra, % e MB (Geral e Estúdio); app 2026-12-23.858, 23/12/2026.
+// v857 Geral: foto, video, audio e arquivo de robo na linha '- [hora] Robo: ...' aparecem com play/miniatura (antes saiam como texto); app 2026-12-23.857, 23/12/2026.
 // v856 Troféu 'Tela do Dia' (Lyra, robô da semana 11-18/12): desenho da opção c (celular com sol e barra cheia) que a May escolheu; app 2026-12-21.856, 21/12/2026.
 // v855 Geral: balao do envio que falhou ou ainda esta saindo tem o mesmo cabecalho (foto + nome) e o separador do dia dele (antes caia embaixo do dia anterior sem foto); 'tentar de novo' nao quebra mais deixando 'novo.' sozinho; app 2026-12-18.855, 18/12/2026.
 // v854 Geral: o selo do topo diz a causa real e se atualiza quando o envio da certo; balao da falha com frase inteira (causa + o que fazer) e balao ja diz 'tentando de novo' durante as tentativas; app 2026-12-18.855, 18/12/2026.
