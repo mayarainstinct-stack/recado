@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-24.860">
+<meta name="app-versao" content="2026-12-24.861">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <title>Recados</title>
@@ -21,7 +21,7 @@
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap" media="print" onload="this.media='all'">
 <script>if (location.hash === '#diagnostico') document.documentElement.classList.add('abre-diag');</script><!-- #469: veio da Máquinas: pinta escuro desde o 1º quadro, sem o fundo claro do app enquanto o script carrega -->
-<link rel="stylesheet" href="base.css?v=2026-12-24.860"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-24.861"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -1026,22 +1026,33 @@ const vigiaCompart = 'IntersectionObserver' in window ? new IntersectionObserver
 // A trava solta quando a promessa termina, quando a página volta a ter foco ou ficar visível, ou em 10 s: o iOS às vezes nunca responde. Soltar cedo não duplica nada.
 // Sem async: o navigator.share sai na hora do toque (exigência do iPhone). semBaixar: quem só baixa quando não há suporte.
 let soltaFolha = null;
-function compartilhaUm(fl, semBaixar) {
-  if (!(navigator.canShare && navigator.canShare({ files: [fl] }))) { baixaArquivo(fl, fl.name); return Promise.resolve(); }
-  if (soltaFolha) return Promise.resolve();
-  const envio = navigator.share({ files: [fl] });
+const FOLHA_PRESA = 'O Compartilhar anterior ainda está aberto no iPhone. Se ele não aparece, fecha o app e abre de novo.';
+// Aviso do Compartilhar: a faixa de sempre; com outra tela por cima (Reels, Estúdio), uma cópia flutuante que dá para ver.
+function avisoFolha(t) {
+  showNote(t, true);
+  document.querySelectorAll('.note-flutua').forEach(x => x.remove());
+  const r = note.getBoundingClientRect();
+  if (!r.height || document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) !== note) { const d = elD('div', 'note err note-flutua', t); d.setAttribute('role', 'alert'); document.body.append(d); setTimeout(() => d.remove(), 8000); }
+  setTimeout(() => { if (note.textContent === t) showNote(''); }, 8000);
+}
+// A trava única da folha: solta na resposta, no foco, na visibilidade ou em 10 s. A resposta atrasada ainda chega em responde(erro | null).
+function naFolha(envio, responde) {
   return new Promise((ok, falha) => {
     const volta = () => { if (!document.hidden) solta(); };
     const solta = () => { if (soltaFolha !== solta) return; soltaFolha = null; clearTimeout(prazo); window.removeEventListener('focus', volta); document.removeEventListener('visibilitychange', volta); ok(); };
     const prazo = setTimeout(() => solta(), 10000);
     soltaFolha = solta; window.addEventListener('focus', volta); document.addEventListener('visibilitychange', volta);
-    envio.then(solta, e => {
-      try {
-        if (e && e.name === 'InvalidStateError') showNote('O Compartilhar anterior ainda está aberto no iPhone. Se ele não aparece, fecha o app e abre de novo.', true);
-        else if (e && e.name !== 'AbortError' && !semBaixar) baixaArquivo(fl, fl.name);
-      } catch (x) { falha(x); }
-      solta();
-    });
+    const chegou = e => { try { responde(e); } catch (x) { falha(x); } solta(); };
+    envio.then(() => chegou(null), e => chegou(e || {}));
+  });
+}
+function compartilhaUm(fl, semBaixar) {
+  if (!(navigator.canShare && navigator.canShare({ files: [fl] }))) { baixaArquivo(fl, fl.name); return Promise.resolve(); }
+  if (soltaFolha) return Promise.resolve();
+  return naFolha(navigator.share({ files: [fl] }), e => {
+    if (!e) return;
+    if (e.name === 'InvalidStateError') avisoFolha(FOLHA_PRESA);
+    else if (e.name !== 'AbortError' && !semBaixar) baixaArquivo(fl, fl.name);
   });
 }
 function compartilhaAudio(caminho, rotulo) {   // v719 May 03/12 16:10: todo áudio com botão Compartilhar visível, abre a folha do iPhone (WhatsApp) com o arquivo
@@ -2229,15 +2240,23 @@ async function hdBaixa(j) {
   try { hdPinta(j); } finally { hdProximo(); }   // erro na tela não deixa a fila parada
 }
 async function hdSalva(j) {   // o share é a 1ª coisa do toque (iPhone)
-  if (j.compartilhando) return;   // toque duplo: o 2º share é recusado pelo Safari e marcava salvo sem salvar
+  if (j.compartilhando) return;   // toque duplo: o 2º share é recusado pelo Safari
   const f = j.file;
-  if (!(navigator.canShare && navigator.canShare({ files: [f] }))) { baixaArquivo(f, f.name); j.salvo = true; return; }
-  j.compartilhando = (j.compartilhando || 0) + 1;   // com o Compartilhar aberto o app não recarrega
-  try { await navigator.share({ files: [f] }); j.salvo = true; }
-  catch (e) {
-    if (e && e.name === 'AbortError') j.fechou = true;   // v859: fechou sem salvar: não segura mais a atualização; o botão Salvar continua na tela
-    else { baixaArquivo(f, f.name); j.salvo = true; }
-  } finally { j.compartilhando--; }
+  const salvou = () => { if (j.file === f) j.salvo = true; };
+  if (!(navigator.canShare && navigator.canShare({ files: [f] }))) { baixaArquivo(f, f.name); salvou(); return; }
+  j.compartilhando = 1;   // com o Compartilhar aberto o app não recarrega
+  let respondeu = false;
+  try {
+    let envio; try { envio = navigator.share({ files: [f] }); } catch (e) { envio = Promise.reject(e); }
+    await naFolha(envio, e => {
+      respondeu = true;
+      if (!e) salvou();
+      else if (e.name === 'AbortError') j.fechou = true;   // v859: fechou sem salvar: não segura mais a atualização; o botão Salvar continua na tela
+      else if (e.name === 'InvalidStateError') avisoFolha(FOLHA_PRESA);   // já há um Compartilhar aberto: não baixa cópia nem marca salvo
+      else { baixaArquivo(f, f.name); salvou(); }
+    });
+    if (!respondeu) j.fechou = true;   // v861: o iPhone não respondeu e a folha saiu (ou 10 s): o Salvar volta a funcionar e a atualização não fica presa
+  } finally { j.compartilhando = 0; }
 }
 // op.estudio: o arquivo do projeto é o cheio (salva sempre; "HD" só quando há leve ao lado). Na Geral o botão só existe se o cheio existir.
 function hdBotao(cheio, op = {}) {
