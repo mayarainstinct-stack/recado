@@ -2207,12 +2207,12 @@ function hdProximo() {
   if (p && !cheio) { p.estado = 'parado'; hdBaixa(p, true); }
 }
 async function hdBaixa(j, daFila) {
-  if (j.estado === 'baixando' || j.estado === 'fila') return;
+  if (j.estado === 'baixando' || j.estado === 'fila') return;   // 'feito' (computador) pode baixar de novo
   if (!daFila && (hdBaixando() || HD_FILA.length || hdCheio(j))) {
     j.cancela = () => { HD_FILA.splice(HD_FILA.indexOf(j), 1); j.estado = 'parado'; hdPinta(j); hdProximo(); };
     j.estado = 'fila'; HD_FILA.push(j); j.cheio = !hdBaixando() && hdCheio(HD_FILA[0]); hdPinta(j); return;
   }
-  Object.values(HD).forEach(o => { if (o !== j && o.estado === 'pronto' && o.salvo) { o.estado = 'parado'; o.file = null; hdPinta(o); } });   // um vídeo grande na memória por vez; o que ela ainda não salvou fica (a fila começa sozinha)
+  Object.values(HD).forEach(o => { if (o !== j && o.estado === 'pronto' && o.salvo) { o.estado = ehIOS() ? 'parado' : 'feito'; o.file = null; hdPinta(o); } });   // um vídeo grande na memória por vez; o que ela ainda não salvou fica (a fila começa sozinha)
   const corta = new AbortController(); let parado = null, motivo = '';
   Object.assign(j, { estado: 'baixando', n: 0, tot: j.tam || 0, msg: '', file: null, salvo: false, fechou: false, cancela: () => { motivo = 'cancelou'; corta.abort(); } }); hdPinta(j);
   const sinal = () => { clearTimeout(parado); if (!document.hidden) parado = setTimeout(() => { motivo = 'travou'; corta.abort(); }, j.espera || 30000); };   // 4G lento pode levar muito; o que não pode é parar de chegar (em segundo plano não conta)
@@ -2299,6 +2299,7 @@ function hdBotao(cheio, op = {}) {
         } else if (j.estado === 'pronto') {
           const bt = ehIOS() ? botao('Salvar', () => hdSalva(j), 'download') : botao('Baixar de novo', () => baixaArquivo(j.file, j.file.name), 'download');
           cx.append(elD('p', 'hd-msg', 'Vídeo baixado, ' + mbTx(j.file.size) + ' MB'), bt);
+        } else if (j.estado === 'feito') { cx.append(elD('p', 'hd-msg', 'Vídeo baixado, ' + mbTx(j.n) + ' MB'), botao('Baixar de novo', () => hdBaixa(j), 'download'));   // v861: no computador o aviso fica quando a fila anda (o arquivo sai da memória)
         } else if (j.estado === 'erro') { const m = elD('p', 'hd-msg erro', j.msg); m.setAttribute('role', 'alert'); cx.append(m, botao('Tentar de novo', () => hdBaixa(j), 'download')); }
         else cx.append(botao(rotulo + (j.tam >= 5e5 ? ' · ' + mbTx(j.tam) + ' MB' : ''), () => hdBaixa(j), 'download'));
       }
