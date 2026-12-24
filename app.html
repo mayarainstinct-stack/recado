@@ -2195,12 +2195,22 @@ const ehIOS = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.pla
 const mbTx = n => Math.round(n / 1e6);
 const hdPinta = j => j.telas.forEach(t => t.pinta());
 const HD_FILA = [];   // v859: um download por vez; o resto espera aqui, na ordem dos toques
-function hdProximo() { const p = HD_FILA.shift(); if (p) { p.estado = 'parado'; hdBaixa(p); } }
-async function hdBaixa(j) {
+// v861: teto de memória para vídeo baixado e ainda não salvo. Passou, o próximo ESPERA na fila (nada é jogado fora). O 1º sempre baixa.
+const HD_TETO = 250e6;
+const hdCheio = j => { const g = Object.values(HD).reduce((s, o) => s + (o !== j && o.estado === 'pronto' && !o.salvo && o.file ? o.file.size : 0), 0); return g > 0 && g + (j.tam || 0) > HD_TETO; };
+const hdBaixando = () => Object.values(HD).some(o => o.estado === 'baixando');
+function hdProximo() {
+  if (hdBaixando()) return;
+  const p = HD_FILA[0], cheio = !!p && hdCheio(p);
+  if (p && !cheio) HD_FILA.shift();
+  HD_FILA.forEach(o => { o.cheio = cheio; hdPinta(o); });
+  if (p && !cheio) { p.estado = 'parado'; hdBaixa(p, true); }
+}
+async function hdBaixa(j, daFila) {
   if (j.estado === 'baixando' || j.estado === 'fila') return;
-  if (Object.values(HD).some(o => o.estado === 'baixando')) {
-    j.cancela = () => { HD_FILA.splice(HD_FILA.indexOf(j), 1); j.estado = 'parado'; hdPinta(j); };
-    j.estado = 'fila'; HD_FILA.push(j); hdPinta(j); return;
+  if (!daFila && (hdBaixando() || HD_FILA.length || hdCheio(j))) {
+    j.cancela = () => { HD_FILA.splice(HD_FILA.indexOf(j), 1); j.estado = 'parado'; hdPinta(j); hdProximo(); };
+    j.estado = 'fila'; HD_FILA.push(j); j.cheio = !hdBaixando() && hdCheio(HD_FILA[0]); hdPinta(j); return;
   }
   Object.values(HD).forEach(o => { if (o !== j && o.estado === 'pronto' && o.salvo) { o.estado = 'parado'; o.file = null; hdPinta(o); } });   // um vídeo grande na memória por vez; o que ela ainda não salvou fica (a fila começa sozinha)
   const corta = new AbortController(); let parado = null, motivo = '';
@@ -2242,7 +2252,7 @@ async function hdBaixa(j) {
 async function hdSalva(j) {   // o share é a 1ª coisa do toque (iPhone)
   if (j.compartilhando) return;   // toque duplo: o 2º share é recusado pelo Safari
   const f = j.file;
-  const salvou = () => { if (j.file === f) j.salvo = true; };
+  const salvou = () => { if (j.file === f) { j.salvo = true; hdProximo(); } };   // salvo libera a vaga de quem esperava por memória
   if (!(navigator.canShare && navigator.canShare({ files: [f] }))) { baixaArquivo(f, f.name); salvou(); return; }
   j.compartilhando = 1;   // com o Compartilhar aberto o app não recarrega
   let respondeu = false;
@@ -2276,17 +2286,20 @@ function hdBotao(cheio, op = {}) {
     const cancelar = () => { const x = botao('Cancelar', () => j.cancela()); x.className = 'hd-cancela'; return x; };
     const botao = (txt, fn, ic) => { const b = elD('button', 'hd-bt'); b.type = 'button'; if (ic) b.innerHTML = icone(ic); b.append(elD('span', '', txt)); b.onclick = e => { e.stopPropagation(); if (Date.now() - tocou < 400) return; tocou = Date.now(); fn(); }; return b; };
     const pinta = () => {
-      if (j.estado !== visto) {
-        visto = j.estado; cx.replaceChildren(); cx.dataset.estado = visto;
-        if (visto === 'baixando') {
+      const chave = j.estado + (j.estado === 'fila' && j.cheio ? ' cheio' : '');
+      if (chave !== visto) {
+        visto = chave; cx.replaceChildren(); cx.dataset.estado = j.estado;
+        if (j.estado === 'baixando') {
           const pg = elD('div', 'hd-barra'), lin = elD('div', 'hd-linha');
           barra = elD('i'); pg.append(barra); pg.setAttribute('role', 'progressbar'); pg.setAttribute('aria-label', 'Baixando o vídeo'); texto = elD('b'); lin.append(texto, cancelar()); cx.append(pg, lin);
-        } else if (visto === 'fila') {
-          const lin = elD('div', 'hd-linha'); lin.append(elD('b', '', 'Na fila'), cancelar()); cx.append(lin);
-        } else if (visto === 'pronto') {
+        } else if (j.estado === 'fila') {
+          const lin = elD('div', 'hd-linha'); lin.append(elD('b', '', 'Na fila'), cancelar());
+          if (j.cheio) cx.append(elD('p', 'hd-msg', 'Muito vídeo esperando para salvar. Toca em Salvar nos que já baixaram: este começa sozinho.'));
+          cx.append(lin);
+        } else if (j.estado === 'pronto') {
           const bt = ehIOS() ? botao('Salvar', () => hdSalva(j), 'download') : botao('Baixar de novo', () => baixaArquivo(j.file, j.file.name), 'download');
           cx.append(elD('p', 'hd-msg', 'Vídeo baixado, ' + mbTx(j.file.size) + ' MB'), bt);
-        } else if (visto === 'erro') { const m = elD('p', 'hd-msg erro', j.msg); m.setAttribute('role', 'alert'); cx.append(m, botao('Tentar de novo', () => hdBaixa(j), 'download')); }
+        } else if (j.estado === 'erro') { const m = elD('p', 'hd-msg erro', j.msg); m.setAttribute('role', 'alert'); cx.append(m, botao('Tentar de novo', () => hdBaixa(j), 'download')); }
         else cx.append(botao(rotulo + (j.tam >= 5e5 ? ' · ' + mbTx(j.tam) + ' MB' : ''), () => hdBaixa(j), 'download'));
       }
       if (visto === 'baixando') {
