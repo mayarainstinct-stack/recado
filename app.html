@@ -1026,6 +1026,8 @@ const vigiaCompart = 'IntersectionObserver' in window ? new IntersectionObserver
 // A trava solta quando a promessa termina, quando a página volta a ter foco ou ficar visível, ou em 10 s: o iOS às vezes nunca responde. Soltar cedo não duplica nada.
 // Sem async: o navigator.share sai na hora do toque (exigência do iPhone). semBaixar: quem só baixa quando não há suporte.
 let soltaFolha = null;
+const FOLHA_ABERTA = 'O Compartilhar já está aberto.';
+let semShare = { id: '', quando: 0 };
 const FOLHA_PRESA = 'O Compartilhar anterior ainda está aberto no iPhone. Se ele não aparece, fecha o app e abre de novo.';
 // Aviso do Compartilhar: a faixa de sempre; com outra tela por cima (Reels, Estúdio), uma cópia flutuante que dá para ver.
 function avisoFolha(t) {
@@ -1039,7 +1041,7 @@ function avisoFolha(t) {
 function naFolha(envio, responde) {
   return new Promise((ok, falha) => {
     const volta = () => { if (!document.hidden) solta(); };
-    const solta = () => { if (soltaFolha !== solta) return; soltaFolha = null; clearTimeout(prazo); window.removeEventListener('focus', volta); document.removeEventListener('visibilitychange', volta); ok(); };
+    const solta = () => { if (soltaFolha !== solta) return; soltaFolha = null; clearTimeout(prazo); window.removeEventListener('focus', volta); document.removeEventListener('visibilitychange', volta); if (note.textContent === FOLHA_ABERTA) showNote(''); document.querySelectorAll('.note-flutua').forEach(x => { if (x.textContent === FOLHA_ABERTA) x.remove(); }); ok(); };
     const prazo = setTimeout(() => solta(), 10000);
     soltaFolha = solta; window.addEventListener('focus', volta); document.addEventListener('visibilitychange', volta);
     const chegou = e => { try { responde(e); } catch (x) { falha(x); } solta(); };
@@ -1047,12 +1049,18 @@ function naFolha(envio, responde) {
   });
 }
 function compartilhaUm(fl, semBaixar) {
-  if (!(navigator.canShare && navigator.canShare({ files: [fl] }))) { baixaArquivo(fl, fl.name); return Promise.resolve(); }
-  if (soltaFolha) return Promise.resolve();
+  if (!(navigator.canShare && navigator.canShare({ files: [fl] }))) {   // sem Compartilhar: baixa; toque duplo no mesmo arquivo (1 s) não baixa outro
+    const id = fl.name + ':' + fl.size, agora = Date.now();
+    if (semShare.id !== id || agora - semShare.quando >= 1000) { semShare = { id, quando: agora }; baixaArquivo(fl, fl.name); }
+    return Promise.resolve();
+  }
+  if (soltaFolha) { avisoFolha(FOLHA_ABERTA); return Promise.resolve(); }
   return naFolha(navigator.share({ files: [fl] }), e => {
     if (!e) return;
     if (e.name === 'InvalidStateError') avisoFolha(FOLHA_PRESA);
-    else if (e.name !== 'AbortError' && !semBaixar) baixaArquivo(fl, fl.name);
+    else if (e.name === 'AbortError') return;
+    else if (!semBaixar) baixaArquivo(fl, fl.name);
+    else avisoFolha('O Compartilhar não abriu. Toca de novo: o arquivo já está pronto.');   // Reels: o download demorou e o iPhone não aceitou mais o toque
   });
 }
 function compartilhaAudio(caminho, rotulo) {   // v719 May 03/12 16:10: todo áudio com botão Compartilhar visível, abre a folha do iPhone (WhatsApp) com o arquivo
@@ -2254,6 +2262,7 @@ async function hdSalva(j) {   // o share é a 1ª coisa do toque (iPhone)
   const f = j.file;
   const salvou = () => { if (j.file === f) { j.salvo = true; hdProximo(); } };   // salvo libera a vaga de quem esperava por memória
   if (!(navigator.canShare && navigator.canShare({ files: [f] }))) { baixaArquivo(f, f.name); salvou(); return; }
+  if (soltaFolha) { avisoFolha(FOLHA_ABERTA); return; }   // uma folha por vez no app inteiro
   j.compartilhando = 1;   // com o Compartilhar aberto o app não recarrega
   let respondeu = false;
   try {
@@ -10520,7 +10529,7 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
       if (d && d.status === 'ajuste' && d.nota) L.append(elD('p', 'rl-pedido', '"' + d.nota + '"'));
       const ok = d && d.status === 'aprovado', ops = elD('div', 'rl-ops');
       if (lg) ops.append(bt('rl-bt', 'Copiar', () => rlCopia(rlLegTx(p))), bt('rl-bt', 'Editar', () => rlEdita(p, repinta)));
-      if (t && !lg) { const bx = bt('rl-bt rl-bx', 'Baixar', async () => { const t0 = bx.textContent; bx.textContent = 'Baixando...'; bx.disabled = true; try { const r = await api(apiDe(t.audio), { ...RAW, tempo: 120000 }); if (!r.ok) throw erroDe(r.status); const nome = t.audio.split('/').pop(), f = new File([await r.blob()], nome, { type: 'audio/mp4' }); await compartilhaUm(f, true); } catch (e) { showNote(msgCatch('baixar arquivo', e, 'baixar o arquivo'), true); } bx.textContent = t0; bx.disabled = false; }); bx.setAttribute('aria-label', 'Baixar ' + t.nome); ops.append(bx); }   // May 25/11 18:28: baixar a trilha no iPhone pra passar no Suno
+      if (t && !lg) { let pronto = null; const bx = bt('rl-bt rl-bx', 'Baixar', async () => { if (pronto) { await compartilhaUm(pronto, true); return; } const t0 = bx.textContent; bx.textContent = 'Baixando...'; bx.disabled = true; try { const r = await api(apiDe(t.audio), { ...RAW, tempo: 120000 }); if (!r.ok) throw erroDe(r.status); const nome = t.audio.split('/').pop(); pronto = new File([await r.blob()], nome, { type: 'audio/mp4' }); await compartilhaUm(pronto, true); } catch (e) { showNote(msgCatch('baixar arquivo', e, 'baixar o arquivo'), true); } bx.textContent = t0; bx.disabled = false; }); bx.setAttribute('aria-label', 'Baixar ' + t.nome); ops.append(bx); }   // May 25/11 18:28: baixar a trilha no iPhone pra passar no Suno
       ops.append(bt('rl-bt' + (d && d.status === 'ajuste' ? ' on' : ''), 'Pedir ajuste', () => rlAjuste(p, t, repinta)), bt('rl-bt rec' + (ok ? ' on' : ''), ok ? 'Aprovado' : 'Aprovar', () => { if (!ok) rlGrava(p, t, { status: 'aprovado', quando: edAgora(), nota: '' }, repinta); }));
       L.append(ops); return L;
     };
@@ -10672,7 +10681,7 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
           if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) { if (!vai(dx < 0 ? 1 : -1)) solta(250); } else if (h) solta(250); }, { capture: true });
         midia.addEventListener('touchcancel', () => { t0 = null; horiz = null; solta(250); }, { passive: true, capture: true });
       } else { const s = elD('div', 'rl-sem'); s.innerHTML = svg('nota'); s.append(elD('b', '', 'O vídeo ainda não saiu'), elD('small', '', (p.trilhas || []).length ? 'As trilhas já estão aqui embaixo pra ouvir.' : 'Grava a narração e escreve a legenda enquanto isso.')); midia.append(s); }
-      if (p.video && p.capa) { const tb = bt('rl-thumb', '', async () => { try { const r = await api(apiDe(p.capa), { ...RAW, tempo: 120000 }); if (!r.ok) throw erroDe(r.status); const nome = p.capa.split('/').pop(), f = new File([await r.blob()], nome, { type: 'image/jpeg' }); await compartilhaUm(f, true); } catch (e) { showNote(msgCatch('baixar arquivo', e, 'baixar o arquivo'), true); } }), ti = elD('img'), ic = elD('span');
+      if (p.video && p.capa) { let pronto = null; const tb = bt('rl-thumb', '', async () => { if (pronto) { await compartilhaUm(pronto, true); return; } try { const r = await api(apiDe(p.capa), { ...RAW, tempo: 120000 }); if (!r.ok) throw erroDe(r.status); const nome = p.capa.split('/').pop(); pronto = new File([await r.blob()], nome, { type: 'image/jpeg' }); await compartilhaUm(pronto, true); } catch (e) { showNote(msgCatch('baixar arquivo', e, 'baixar o arquivo'), true); } }), ti = elD('img'), ic = elD('span');
         ti.alt = ''; ic.innerHTML = icone('download'); tb.setAttribute('aria-label', 'Salvar a thumbnail de ' + p.titulo); fotoUrl(p.capa).then(u => { ti.src = u; }).catch(() => {}); tb.append(ti, ic); midia.classList.add('dupla'); midia.append(tb); }   // May 21:18: vídeo na esquerda e thumbnail na direita; toca na thumb pra salvar
       const rlUrlHd = u => { u = String(u || '').trim(); if (!/^https?:\/\//i.test(u)) return ''; let m = u.match(/drive\.google\.com\/file\/d\/([\w-]+)/); if (m) return 'https://drive.google.com/uc?export=download&id=' + m[1]; if (/dropbox\.com/i.test(u)) return /([?&])dl=\d/.test(u) ? u.replace(/([?&])dl=\d/, '$1dl=1') : u + (u.includes('?') ? '&' : '?') + 'dl=1'; return u; };   // #501: o HD vem do dado (video.hd, link compartilhado); Dropbox dl=1, Drive uc?export=download, outro link abre como está
       const hd = () => { const url = rlUrlHd(p.video.hd), arq = p.video.arquivo; if (!url && !arq) return null;
