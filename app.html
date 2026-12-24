@@ -2204,9 +2204,10 @@ async function hdBaixa(j) {
       corta.abort();
     }
   } finally { clearTimeout(parado); document.removeEventListener('visibilitychange', sinal); }
-  hdPinta(j); hdProximo();
+  try { hdPinta(j); } finally { hdProximo(); }   // erro na tela não deixa a fila parada
 }
 async function hdSalva(j) {   // o share é a 1ª coisa do toque (iPhone)
+  if (j.compartilhando) return;   // toque duplo: o 2º share é recusado pelo Safari e marcava salvo sem salvar
   const f = j.file;
   if (!(navigator.canShare && navigator.canShare({ files: [f] }))) { baixaArquivo(f, f.name); j.salvo = true; return; }
   j.compartilhando = (j.compartilhando || 0) + 1;   // com o Compartilhar aberto o app não recarrega
@@ -2230,12 +2231,12 @@ function hdBotao(cheio, op = {}) {
     j.tam = (FICHA_OK[alvo] && FICHA_OK[alvo].tam) || 0;
     j.telas.forEach(t => { if (!t.cx.isConnected) j.telas.delete(t); });
     let visto = '', barra, texto;
-    let desde = 0;   // o 2º toque de um toque duplo caía no Cancelar que acabou de aparecer
-    const cancelar = () => { const x = botao('Cancelar', () => { if (Date.now() - desde > 400) j.cancela(); }); x.className = 'hd-cancela'; return x; };
-    const botao = (txt, fn, ic) => { const b = elD('button', 'hd-bt'); b.type = 'button'; if (ic) b.innerHTML = icone(ic); b.append(elD('span', '', txt)); b.onclick = e => { e.stopPropagation(); fn(); }; return b; };
+    let tocou = 0;   // toque duplo: o 2º toque cai no botão que acabou de trocar (Cancelar, Baixar, Salvar); vale só o 1º
+    const cancelar = () => { const x = botao('Cancelar', () => j.cancela()); x.className = 'hd-cancela'; return x; };
+    const botao = (txt, fn, ic) => { const b = elD('button', 'hd-bt'); b.type = 'button'; if (ic) b.innerHTML = icone(ic); b.append(elD('span', '', txt)); b.onclick = e => { e.stopPropagation(); if (Date.now() - tocou < 400) return; tocou = Date.now(); fn(); }; return b; };
     const pinta = () => {
       if (j.estado !== visto) {
-        visto = j.estado; desde = Date.now(); cx.replaceChildren(); cx.dataset.estado = visto;
+        visto = j.estado; cx.replaceChildren(); cx.dataset.estado = visto;
         if (visto === 'baixando') {
           const pg = elD('div', 'hd-barra'), lin = elD('div', 'hd-linha');
           barra = elD('i'); pg.append(barra); pg.setAttribute('role', 'progressbar'); pg.setAttribute('aria-label', 'Baixando o vídeo'); texto = elD('b'); lin.append(texto, cancelar()); cx.append(pg, lin);
