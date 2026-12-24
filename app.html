@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-24.859">
+<meta name="app-versao" content="2026-12-24.860">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <title>Recados</title>
@@ -21,7 +21,7 @@
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap" media="print" onload="this.media='all'">
 <script>if (location.hash === '#diagnostico') document.documentElement.classList.add('abre-diag');</script><!-- #469: veio da Máquinas: pinta escuro desde o 1º quadro, sem o fundo claro do app enquanto o script carrega -->
-<link rel="stylesheet" href="base.css?v=2026-12-24.859"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-24.860"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -1021,14 +1021,36 @@ function preparaArq(caminho) {   // v720 Sigma 16:31: o arquivo vem ANTES do toq
   return arqBaixando[caminho];
 }
 const vigiaCompart = 'IntersectionObserver' in window ? new IntersectionObserver(es => es.forEach(e => { if (!e.isIntersecting) return; vigiaCompart.unobserve(e.target); preparaArq(e.target.dataset.arq).then(() => e.target.dispatchEvent(new Event('pronto'))).catch(() => {}); }), { rootMargin: '300px' }) : null;
+// v860 (May 24/12: "tem q salvar só um no compartilhar"): UM arquivo por vez no Compartilhar. Só { files }: com title junto o iPhone pode salvar um 2º item.
+// Com a folha aberta o toque novo não faz nada; AbortError e InvalidStateError (já tem uma folha) NUNCA baixam, senão vira cópia em dobro.
+// A trava solta quando a promessa termina, quando a página volta a ter foco ou ficar visível, ou em 10 s: o iOS às vezes nunca responde. Soltar cedo não duplica nada.
+// Sem async: o navigator.share sai na hora do toque (exigência do iPhone). semBaixar: quem só baixa quando não há suporte.
+let soltaFolha = null;
+function compartilhaUm(fl, semBaixar) {
+  if (!(navigator.canShare && navigator.canShare({ files: [fl] }))) { baixaArquivo(fl, fl.name); return Promise.resolve(); }
+  if (soltaFolha) return Promise.resolve();
+  const envio = navigator.share({ files: [fl] });
+  return new Promise((ok, falha) => {
+    const volta = () => { if (!document.hidden) solta(); };
+    const solta = () => { if (soltaFolha !== solta) return; soltaFolha = null; clearTimeout(prazo); window.removeEventListener('focus', volta); document.removeEventListener('visibilitychange', volta); ok(); };
+    const prazo = setTimeout(() => solta(), 10000);
+    soltaFolha = solta; window.addEventListener('focus', volta); document.addEventListener('visibilitychange', volta);
+    envio.then(solta, e => {
+      try {
+        if (e && e.name === 'InvalidStateError') showNote('O Compartilhar anterior ainda está aberto no iPhone. Se ele não aparece, fecha o app e abre de novo.', true);
+        else if (e && e.name !== 'AbortError' && !semBaixar) baixaArquivo(fl, fl.name);
+      } catch (x) { falha(x); }
+      solta();
+    });
+  });
+}
 function compartilhaAudio(caminho, rotulo) {   // v719 May 03/12 16:10: todo áudio com botão Compartilhar visível, abre a folha do iPhone (WhatsApp) com o arquivo
   const b = elD('button', 'bt-compart'), tx = elD('span', '', 'Compartilhar'); b.type = 'button'; b.innerHTML = icone('share'); b.append(tx); b.setAttribute('aria-label', 'Compartilhar ' + (rotulo || 'áudio')); b.dataset.arq = caminho;
-  const nome = caminho.split('/').pop(), volta = t => { tx.textContent = t; b.removeAttribute('aria-busy'); };
-  const manda = fl => { if (!(navigator.canShare && navigator.canShare({ files: [fl] }))) { baixaArquivo(fl, nome); return; } navigator.share({ files: [fl], title: rotulo || nome }).catch(e => { if (e && e.name !== 'AbortError') baixaArquivo(fl, nome); }); };
+  const volta = t => { tx.textContent = t; b.removeAttribute('aria-busy'); };
   b.addEventListener('pronto', () => { if (b.getAttribute('aria-busy') === 'true') volta('Toca de novo'); });
   b.addEventListener('click', e => {
     e.stopPropagation();
-    if (arqCompart[caminho]) { volta('Compartilhar'); manda(arqCompart[caminho]); return; }
+    if (arqCompart[caminho]) { volta('Compartilhar'); compartilhaUm(arqCompart[caminho]); return; }
     if (b.getAttribute('aria-busy') === 'true') return;
     b.setAttribute('aria-busy', 'true'); tx.textContent = 'Preparando…';
     preparaArq(caminho).then(() => volta('Toca de novo')).catch(er => { volta('Compartilhar'); showNote(msgErro(er, 'preparar o áudio'), true); });
@@ -1044,10 +1066,10 @@ function cartaoArquivo(a) {
   const b = document.createElement('button'); b.type = 'button'; b.className = 'arq-cartao'; b.innerHTML = icone('doc');
   const tx = document.createElement('span'), sm = elD('small', '', tm || 'Arquivo'); tx.append(elD('b', '', nome), sm); b.append(tx);
   b.addEventListener('click', async e => {
-    e.stopPropagation(); if (arqCompart[a.caminho]) { const fl = arqCompart[a.caminho]; if (navigator.canShare && navigator.canShare({ files: [fl] })) navigator.share({ files: [fl], title: nome }).catch(er => { if (er && er.name !== 'AbortError') baixaArquivo(fl, fl.name); }); else baixaArquivo(fl, fl.name); return; }   // v720 já baixado: share sem espera
+    e.stopPropagation(); if (arqCompart[a.caminho]) { compartilhaUm(arqCompart[a.caminho]); return; }   // v720 já baixado: share sem espera
     if (b.getAttribute('aria-busy') === 'true') return;
     b.setAttribute('aria-busy', 'true'); sm.textContent = 'Baixando…';
-    try { const u = await fotoUrl(a.caminho, true), bl = await (await fetch(u)).blob(), arq = a.caminho.split('/').pop(), tp = TIPO_ARQ[(arq.split('.').pop() || '').toLowerCase()] || bl.type, fl = new File([bl], arq, { type: tp }); if (navigator.canShare && navigator.canShare({ files: [fl] })) { try { await navigator.share({ files: [fl], title: nome }); } catch (e) { if (e && e.name !== 'AbortError') baixaArquivo(fl, arq); } } else baixaArquivo(fl, arq); sm.textContent = tm || 'Arquivo'; }   // v718 iPhone recusou (não foi 'cancelou'): baixa (Sigma 16:09) | v717 May 03/12 15:58: folha de compartilhar do iPhone (WhatsApp), com nome e tipo certos; sem suporte, baixa
+    try { const u = await fotoUrl(a.caminho, true), bl = await (await fetch(u)).blob(), arq = a.caminho.split('/').pop(), tp = TIPO_ARQ[(arq.split('.').pop() || '').toLowerCase()] || bl.type, fl = new File([bl], arq, { type: tp }); await compartilhaUm(fl); sm.textContent = tm || 'Arquivo'; }   // v718 iPhone recusou (não foi 'cancelou'): baixa (Sigma 16:09) | v717 May 03/12 15:58: folha de compartilhar do iPhone (WhatsApp), com nome e tipo certos; sem suporte, baixa
     catch (er) { sm.textContent = 'Não baixou, toca de novo'; showNote(msgErro(er, 'baixar o arquivo'), true); }
     finally { b.removeAttribute('aria-busy'); }
   });
@@ -6910,7 +6932,7 @@ function abreObra(m) {
             bSalva.type = bCopia.type = 'button'; bSalva.innerHTML = icone('image'); bSalva.append(' Salvar foto'); bCopia.innerHTML = icone('clipboard'); bCopia.append(' Copiar prompt');
             bSalva.onclick = async () => {
               try { const u = await fotoUrl(x.arq, true), bl = await (await fetch(u)).blob(), nome = x.arq.split('/').pop(), fl = new File([bl], nome, { type: bl.type || 'image/png' });
-                if (navigator.canShare && navigator.canShare({ files: [fl] })) { try { await navigator.share({ files: [fl], title: x.titulo }); } catch (e) { if (e && e.name !== 'AbortError') baixaArquivo(fl, nome); } } else baixaArquivo(fl, nome);
+                await compartilhaUm(fl);
               } catch (e) { showNote('Não consegui pegar a foto: ' + msgErro(e, 'salvar a foto'), true); }
             };
             bCopia.onclick = async () => {
@@ -10465,7 +10487,7 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
       if (d && d.status === 'ajuste' && d.nota) L.append(elD('p', 'rl-pedido', '"' + d.nota + '"'));
       const ok = d && d.status === 'aprovado', ops = elD('div', 'rl-ops');
       if (lg) ops.append(bt('rl-bt', 'Copiar', () => rlCopia(rlLegTx(p))), bt('rl-bt', 'Editar', () => rlEdita(p, repinta)));
-      if (t && !lg) { const bx = bt('rl-bt rl-bx', 'Baixar', async () => { const t0 = bx.textContent; bx.textContent = 'Baixando...'; bx.disabled = true; try { const r = await api(apiDe(t.audio), { ...RAW, tempo: 120000 }); if (!r.ok) throw erroDe(r.status); const nome = t.audio.split('/').pop(), f = new File([await r.blob()], nome, { type: 'audio/mp4' }); if (navigator.canShare && navigator.canShare({ files: [f] })) { try { await navigator.share({ files: [f], title: t.nome }); } catch (e) {} } else baixaArquivo(f, nome); } catch (e) { showNote(msgCatch('baixar arquivo', e, 'baixar o arquivo'), true); } bx.textContent = t0; bx.disabled = false; }); bx.setAttribute('aria-label', 'Baixar ' + t.nome); ops.append(bx); }   // May 25/11 18:28: baixar a trilha no iPhone pra passar no Suno
+      if (t && !lg) { const bx = bt('rl-bt rl-bx', 'Baixar', async () => { const t0 = bx.textContent; bx.textContent = 'Baixando...'; bx.disabled = true; try { const r = await api(apiDe(t.audio), { ...RAW, tempo: 120000 }); if (!r.ok) throw erroDe(r.status); const nome = t.audio.split('/').pop(), f = new File([await r.blob()], nome, { type: 'audio/mp4' }); await compartilhaUm(f, true); } catch (e) { showNote(msgCatch('baixar arquivo', e, 'baixar o arquivo'), true); } bx.textContent = t0; bx.disabled = false; }); bx.setAttribute('aria-label', 'Baixar ' + t.nome); ops.append(bx); }   // May 25/11 18:28: baixar a trilha no iPhone pra passar no Suno
       ops.append(bt('rl-bt' + (d && d.status === 'ajuste' ? ' on' : ''), 'Pedir ajuste', () => rlAjuste(p, t, repinta)), bt('rl-bt rec' + (ok ? ' on' : ''), ok ? 'Aprovado' : 'Aprovar', () => { if (!ok) rlGrava(p, t, { status: 'aprovado', quando: edAgora(), nota: '' }, repinta); }));
       L.append(ops); return L;
     };
@@ -10617,7 +10639,7 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
           if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) { if (!vai(dx < 0 ? 1 : -1)) solta(250); } else if (h) solta(250); }, { capture: true });
         midia.addEventListener('touchcancel', () => { t0 = null; horiz = null; solta(250); }, { passive: true, capture: true });
       } else { const s = elD('div', 'rl-sem'); s.innerHTML = svg('nota'); s.append(elD('b', '', 'O vídeo ainda não saiu'), elD('small', '', (p.trilhas || []).length ? 'As trilhas já estão aqui embaixo pra ouvir.' : 'Grava a narração e escreve a legenda enquanto isso.')); midia.append(s); }
-      if (p.video && p.capa) { const tb = bt('rl-thumb', '', async () => { try { const r = await api(apiDe(p.capa), { ...RAW, tempo: 120000 }); if (!r.ok) throw erroDe(r.status); const nome = p.capa.split('/').pop(), f = new File([await r.blob()], nome, { type: 'image/jpeg' }); if (navigator.canShare && navigator.canShare({ files: [f] })) { try { await navigator.share({ files: [f], title: p.titulo }); } catch (e) {} } else baixaArquivo(f, nome); } catch (e) { showNote(msgCatch('baixar arquivo', e, 'baixar o arquivo'), true); } }), ti = elD('img'), ic = elD('span');
+      if (p.video && p.capa) { const tb = bt('rl-thumb', '', async () => { try { const r = await api(apiDe(p.capa), { ...RAW, tempo: 120000 }); if (!r.ok) throw erroDe(r.status); const nome = p.capa.split('/').pop(), f = new File([await r.blob()], nome, { type: 'image/jpeg' }); await compartilhaUm(f, true); } catch (e) { showNote(msgCatch('baixar arquivo', e, 'baixar o arquivo'), true); } }), ti = elD('img'), ic = elD('span');
         ti.alt = ''; ic.innerHTML = icone('download'); tb.setAttribute('aria-label', 'Salvar a thumbnail de ' + p.titulo); fotoUrl(p.capa).then(u => { ti.src = u; }).catch(() => {}); tb.append(ti, ic); midia.classList.add('dupla'); midia.append(tb); }   // May 21:18: vídeo na esquerda e thumbnail na direita; toca na thumb pra salvar
       const rlUrlHd = u => { u = String(u || '').trim(); if (!/^https?:\/\//i.test(u)) return ''; let m = u.match(/drive\.google\.com\/file\/d\/([\w-]+)/); if (m) return 'https://drive.google.com/uc?export=download&id=' + m[1]; if (/dropbox\.com/i.test(u)) return /([?&])dl=\d/.test(u) ? u.replace(/([?&])dl=\d/, '$1dl=1') : u + (u.includes('?') ? '&' : '?') + 'dl=1'; return u; };   // #501: o HD vem do dado (video.hd, link compartilhado); Dropbox dl=1, Drive uc?export=download, outro link abre como está
       const hd = () => { const url = rlUrlHd(p.video.hd), arq = p.video.arquivo; if (!url && !arq) return null;
