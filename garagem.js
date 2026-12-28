@@ -709,7 +709,7 @@ window.abreGaragem = function (m) {
     const vs = d && Array.isArray(d.veiculos) ? d.veiculos : [];
     if (vs.length) somaLancamentos(vs, lanc);
     if (d && erroL) showNote(msgErro(erroL, 'abrir os lançamentos dos robôs') + ' Pode faltar abastecimento, óleo ou manutenção aqui; abre a Garagem de novo.', true);
-    if (!vs.length) { const de = elD('button', 'tela-erro-bt', 'Abrir de novo'); de.type = 'button'; de.style.cssText = 'align-self:flex-start;margin:0 16px'; de.onclick = () => desenhaTela(); c.prepend(elD('p', 'gr-msg', d ? 'A garagem tá vazia.' : msgErro(erroD || {}, 'abrir a garagem')), ...(d ? [] : [de])); }
+    if (!vs.length) { const de = elD('button', 'tela-erro-bt', 'Abrir de novo'); de.type = 'button'; de.style.cssText = 'align-self:flex-start;margin:0 16px;color:#1E1F23'; de.onclick = () => desenhaTela(); c.prepend(elD('p', 'gr-msg', d ? 'A garagem tá vazia.' : msgErro(erroD || {}, 'abrir a garagem')), ...(d ? [] : [de])); }
     else {
       cabecalho({ icone: 'car', sub: vs.length + (vs.length === 1 ? ' veículo' : ' veículos') + ' na oficina' });
       const pager = elD('div', 'gr-pager'), pts = elD('div', 'gr-pontos'), pgs = vs.map((v, i) => pagina(v, i, vs.length, c));

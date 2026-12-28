@@ -6480,7 +6480,7 @@ function abreMusica(m) {
     const PEND_MUS = 'mus-grav-pend', memGrav = new Map(), subindo = new Set(), pendMus = () => { try { return JSON.parse(store.get(PEND_MUS) || '[]'); } catch (e) { return []; } }, poePend = l => store.set(PEND_MUS, l.length ? JSON.stringify(l) : '');
     const tam = n => n >= 1048576 ? (n / 1048576).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB', mmss = s => Math.floor(s / 60) + ':' + pad(s % 60);
     const juntaWav = async blobs => {   // plano B (pause falhou no aparelho): cada retomada é uma parte; junta tudo num WAV mono 22 kHz, nada se perde
-      const ac = new (window.AudioContext || window.webkitAudioContext)(), bufs = []; for (const b of blobs) bufs.push(await new Promise((ok, erro) => b.arrayBuffer().then(a => ac.decodeAudioData(a, ok, erro), erro))); if (ac.close) ac.close();
+      const ac = new (window.AudioContext || window.webkitAudioContext)(), bufs = []; for (const b of blobs) bufs.push(await new Promise((ok, erro) => b.arrayBuffer().then(a => ac.decodeAudioData(a, ok, erro)).catch(erro))); if (ac.close) ac.close();
       const R = 22050, lens = bufs.map(bf => Math.floor(bf.length * R / bf.sampleRate)), mono = new Float32Array(lens.reduce((a, b) => a + b, 0)); let o = 0;
       bufs.forEach((bf, k) => { const f = bf.sampleRate / R, ch = [...Array(bf.numberOfChannels)].map((_, c) => bf.getChannelData(c)); for (let i = 0; i < lens[k]; i++) { const j = Math.floor(i * f); let v = 0; ch.forEach(c => { v += c[j]; }); mono[o++] = v / ch.length; } });
       const dv = new DataView(new ArrayBuffer(44 + mono.length * 2)), str = (at, t) => [...t].forEach((c, k) => dv.setUint8(at + k, c.charCodeAt(0)));
@@ -7323,11 +7323,11 @@ function abreObra(m) {
         const ds = vivo.dias || [], veio = ds.filter(z => z.veio).length;
         el.append(elD('p', 'ob-sub', ds.length ? veio + ' dia' + (veio === 1 ? '' : 's') + ' de obra em ' + ds.length + ' sábado' + (ds.length === 1 ? '' : 's') : vivo.erroDias ? 'Os dias não carregaram.' : vivo.dias ? 'Nenhum dia anotado ainda.' : 'Carregando os dias…'));
         if (vivo.erroPago) el.append(elD('small', 'ob-sub', 'O quanto já foi pago não carregou.'));
-        if (vivo.erroDias || vivo.erroPago) { const bt = elD('button', 'tela-erro-bt', 'Abrir de novo'); bt.type = 'button'; bt.onclick = ev => { ev.stopPropagation(); bt.disabled = true; bt.textContent = 'Abrindo…'; leVivo().then(() => { if (bt.isConnected) pinta(0); }); }; el.append(bt); }
+        if (vivo.erroDias || vivo.erroPago) { const bt = elD('button', 'tela-erro-bt', 'Abrir de novo'); bt.type = 'button'; bt.style.marginTop = '10px'; bt.onclick = ev => { ev.stopPropagation(); bt.disabled = true; bt.textContent = 'Abrindo…'; leVivo().then(() => { if (bt.isConnected) pinta(0); }); }; el.append(bt); }
         const ul = elD('ul', 'ob-dias');
         ds.slice().reverse().forEach(z => { const li = elD('li', z.veio ? 'veio' : 'faltou'); li.dataset.ref = z.data; li.append(elD('b', '', z.data.slice(0, 5)), elD('span', '', z.veio ? [z.chegou && z.saiu ? z.chegou + ' às ' + z.saiu : z.chegou ? 'desde ' + z.chegou : '', z.fez || ''].filter(Boolean).join(' · ') : 'não veio')); ul.append(li); });
         if (vivo.pago) { const b = elD('div', 'ob-barra trilho-prog'), f = elD('i'); f.style.width = Math.min(100, vivo.pago.pago * 100 / (vivo.pago.total || 1)) + '%'; b.append(f); el.append(b, elD('small', 'ob-sub ob-pagofalta', 'Pago ' + rs(vivo.pago.pago) + ' · falta ' + rs(vivo.pago.falta) + ' de ' + rs(vivo.pago.total))); }   // quanto já pagou e quanto falta (May 18:37), das Pendências
-        el.append(ul, fonte(x.fonte));
+        if (ul.children.length) el.append(ul); el.append(fonte(x.fonte));
       }
       if (x.tipo !== 'maicon' && CAMPOS_OB[x.tipo]) el.append(edMini('note', 'Editar cartão', () => editaC(x)));
       return el;
