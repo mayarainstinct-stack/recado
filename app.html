@@ -4156,7 +4156,7 @@ const abreMenuGrade = () => {
         let ordem = []; try { ordem = JSON.parse(store.get(FILE === TRAB.arq ? 'menu-ordem-trab' : 'menu-ordem') || '[]').map(n => n === 'Ideias' ? 'Tarefas' : n); } catch (e) {}   // Ideias virou Tarefas (May 16:16): a ordem que ela arrumou continua valendo
         lista.querySelectorAll('.sk-bt').forEach(x => x.remove());
         const pos = n => { const i = ordem.indexOf(n); return i < 0 ? 999 : i; };
-        itens.filter(m => !m.apagado).map((m, i) => [m, i]).sort((a, b) => pos(a[0].nome) - pos(b[0].nome) || a[1] - b[1]).forEach(([m]) => { const b = botaoGrade(m.icone, m.nome, m.sub, () => { if (navigator.onLine === false && !SEM_REDE_OK.includes(m.nome)) { showNote('Sem internet: abrem a Saúde, a Agenda, o Checklist e os Planos.'); return; } conta(m.nome); abreItemMenu(m); }); b.dataset.nome = m.nome; if (navigator.onLine === false && !SEM_REDE_OK.includes(m.nome)) b.classList.add('sem-rede'); if (FILE !== TRAB.arq) vesteBotao(b, m.nome); else { if (ICONE_TRAB[m.icone]) b.querySelector('.ic').innerHTML = '<svg class="lp" viewBox="0 0 24 24" aria-hidden="true">' + ICONE_TRAB[m.icone] + '</svg>'; if (m.sub) b.append(elD('small', 'p-sub-az', maiusc(m.sub))); }   // Trabalho: só ícone limpo, sem número do dia nem enfeite (May 09/11)
+        itens.filter(m => !m.apagado).map((m, i) => [m, i]).sort((a, b) => pos(a[0].nome) - pos(b[0].nome) || a[1] - b[1]).forEach(([m]) => { const b = botaoGrade(m.icone, m.nome, m.sub, () => { if (navigator.onLine === false && !semRedeOk(m)) { showNote(avisoSemRede(itens)); return; } conta(m.nome); abreItemMenu(m); }); b.dataset.nome = m.nome; if (navigator.onLine === false && !semRedeOk(m)) b.classList.add('sem-rede'); if (FILE !== TRAB.arq) vesteBotao(b, m.nome); else { if (ICONE_TRAB[m.icone]) b.querySelector('.ic').innerHTML = '<svg class="lp" viewBox="0 0 24 24" aria-hidden="true">' + ICONE_TRAB[m.icone] + '</svg>'; if (m.sub) b.append(elD('small', 'p-sub-az', maiusc(m.sub))); }   // Trabalho: só ícone limpo, sem número do dia nem enfeite (May 09/11)
  lista.append(b); });
         arrumaArrastando(lista);
       });
@@ -4176,7 +4176,7 @@ const PC_FICA = m => m && m.tipo !== 'pagina' && m.tipo !== 'carteirinha';   // 
 let pcItens = null, pcCarga = null, pcAtual = '';
 const pcBt = (cls, ic, txt, dica, fn) => { const b = elD('button', 'pc-b ' + cls); b.type = 'button'; const i = elD('span', 'ic'); i.innerHTML = ic; b.append(i, elD('span', 't', txt)); b.title = dica; b.setAttribute('aria-label', dica); b.onclick = fn; return b; };
 function pcTroca(m) {   // troca de tela pela barra: desfaz os passos do histórico da tela anterior antes de abrir a nova (o voltar do navegador não acumula telas velhas)
-  if (navigator.onLine === false && !SEM_REDE_OK.includes(m.nome)) { showNote('Sem internet: abrem a Saúde, a Agenda, o Checklist e os Planos.'); return; }
+  if (navigator.onLine === false && !semRedeOk(m)) { showNote(avisoSemRede(pcItens)); return; }
   if (!PC_FICA(m)) { abreItemMenu(m); return; }   // Jogos e Máquinas são páginas próprias: abrem por cima sem desmontar a tela atual
   const n = history.state && history.state.painel, abre = () => { menu.hidden = true; painel.hidden = false; pilha = []; painel.style.removeProperty('--c'); abreItemMenu(m); };
   if (!n || !pilha.length) { abre(); return; }
@@ -4202,7 +4202,7 @@ async function pcAbreMenu() {   // botão Menu no PC: abre na última tela usada
   let its; try { its = pcItens || (await menuComTrabalho()).filter(m => m && m.nome && !m.apagado); } catch (e) { its = null; }
   if (!its || !its.length || !pcBarraOn()) { abreMenuGrade(); return; }
   let ult = ''; try { ult = store.get('pc-ultima-tela') || ''; } catch (e) {}
-  const sr = navigator.onLine === false, serve = m => PC_FICA(m) && (!sr || SEM_REDE_OK.includes(m.nome)), m = its.find(x => x.nome === ult && serve(x)) || its.find(x => x.tipo === 'agenda' && serve(x)) || its.find(serve);
+  const sr = navigator.onLine === false, serve = m => PC_FICA(m) && (!sr || semRedeOk(m)), m = its.find(x => x.nome === ult && serve(x)) || its.find(x => x.tipo === 'agenda' && serve(x)) || its.find(serve);
   if (!m) { abreMenuGrade(); return; }
   Som.pagina(); pcTroca(m);
 }
@@ -8717,6 +8717,9 @@ function abreItemMenu(m) {
   if (m.tipo === 'atelie') return abreAtelie(m);
   if (m.tipo === 'planos') return abrePlanos(m);
   if (m.tipo === 'viagens') return abreViagens(m);
+  // B3 (28/12): tipo sem tela (ou a Garagem sem o garagem.js) não pode ficar mudo
+  registraErro('Menu: abrir ' + (m.nome || ''), 'sem tela para o tipo "' + m.tipo + '"' + (m.tipo === 'garagem' ? ' (garagem.js não carregou)' : ''));
+  showNote('Esta tela não abriu nesta versão do app. Fecha e abre o app pra atualizar.', true);
 }
 // ---- Viagens: menu/viagens.json = { viagens: [{ id, nome, resumo, listas: [{ id, nome, grupos: [{ nome, itens: [[id, texto]] }] }] }] }
 // O que ela marca fica no próprio celular (localStorage), por viagem e por lista.
@@ -12834,12 +12837,17 @@ function abreContas() {
   pintaNiveis(); pintaPlacar(); proxima();
 }
 // Saúde sem internet (May, 10/11/2026): a cada abertura com rede, lê (e assim guarda) todos os arquivos que a Saúde usa
-const SEM_REDE_OK = ['Saúde', 'Agenda', 'Checklist', 'Planos'];   // telas que abrem sem internet (May, 10/11/2026: "o que tiver fácil de transformar em offline")
+// telas que abrem sem internet (May, 10/11/2026: "o que tiver fácil de transformar em offline"). M2 (28/12): decide pelo tipo, não pelo nome (Planos virou "Viagens")
+const semRedeOk = m => ['agenda', 'planos', 'checklist'].includes(m.tipo) || m.estilo === 'saude';
+const avisoSemRede = itens => {
+  const n = (itens || []).filter(m => !m.apagado && semRedeOk(m)).map(m => m.nome);
+  return n.length ? 'Sem internet, só dá pra abrir: ' + (n.length > 1 ? n.slice(0, -1).join(', ') + ' e ' : '') + n[n.length - 1] + '.' : 'Sem internet: esta tela abre quando a conexão voltar.';
+};
 async function guardaSaude() {
   try {
     const todos = JSON.parse(await lerArquivo('menu/menu.json')).itens || [];
-    const arqs = new Set(), fotosV = new Set(); const junta = o => { if (!o || typeof o !== 'object') return; ['arq', 'edicoes'].forEach(k => { if (typeof o[k] === 'string' && DADOS_OK.test(o[k])) arqs.add(o[k]); }); (Array.isArray(o.fotos) ? o.fotos : []).forEach(f => { if (typeof f === 'string' && /\.(png|jpe?g|webp)$/i.test(f)) fotosV.add(f); }); (o.itens || []).forEach(junta); };
-    todos.filter(m => SEM_REDE_OK.includes(m.nome)).forEach(junta);
+    const arqs = new Set(), fotosV = new Set(); const junta = o => { if (!o || typeof o !== 'object') return; ['arq', 'edicoes'].forEach(k => { if (typeof o[k] === 'string' && DADOS_OK.test(o[k])) arqs.add(o[k]); }); (Array.isArray(o.fotos) ? o.fotos : []).forEach(f => { if (typeof f === 'string' && /\.(png|jpe?g|webp)$/i.test(f)) fotosV.add(f); }); (o.itens || []).forEach(junta); if (o.tipo === 'planos') arqs.add(o.viagens || 'menu/viagens.json'); };
+    todos.filter(semRedeOk).forEach(junta);
     for (const a of arqs) { try { const t = await lerArquivo(a); if (/\.json$/i.test(a)) junta(JSON.parse(t)); } catch (e) { if (!e || e.status !== 404) registraErro('cópia sem internet: ' + a, e, e && e.status); } }   // 404 = arquivo que ainda não existe: esperado, sem ruído
     for (const f of fotosV) { try { await fotoUrl(f, true); } catch (e) { if (!e || e.status !== 404) registraErro('cópia sem internet: foto ' + f, e, e && e.status); } }   // 404 = foto já apagada   // fotos das telas (ex.: QR da passagem na Agenda) ficam no aparelho
   } catch (e) { registraErro('cópia sem internet: montar a lista', e, e && e.status); }
@@ -12944,6 +12952,6 @@ if (voltouDeMenu) {   // voltou de uma página do Menu (Jogos, Máquinas) pelo v
 }
 window.appPronto = true;   // o script inteiro rodou: o modo de emergência do socorro.js não precisa abrir (#174)
 </script>
-<script src="garagem.js?v=26"></script>
+<script src="garagem.js?v=27"></script>
 </body>
 </html>

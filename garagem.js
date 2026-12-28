@@ -501,19 +501,29 @@ const ord = (a, b) => { const x = chaveData(a.data), y = chaveData(b.data); if (
 const ARQ_LANC = 'categorias/carros-moto/LANCAMENTOS.md';
 const numBr = t => { const n = parseFloat(String(t || '').replace(/[^\d,.-]/g, '').replace(/\.(?=\d{3}\b)/g, '').replace(',', '.')); return isNaN(n) ? 0 : n; };
 const chaveItem = t => String(t || '').trim().toLowerCase();
+// M3 (28/12): cada linha tem uma marca. Item que veio de linha e foi mexido no app entra no garagem.json com a marca em "linhas", e a linha não passa mais por cima dele.
+const SO_TELA = new WeakSet();   // item que só existe na tela (veio do LANCAMENTOS.md e ainda não está no garagem.json)
+const ordemG = s => { const m = /(\d{2})\/(\d{2})\/(\d{4})(?:\D+(\d{1,2}):(\d{2}))?/.exec(s || ''); return m ? m[3] + m[2] + m[1] + (m[4] || '0').padStart(2, '0') + (m[5] || '00') : ''; };
 function somaLancamentos(vs, texto) {   // soma as linhas do LANCAMENTOS.md por cima do garagem.json (a última linha de um item vale)
+  const noJson = new Map(), vez = {};
   String(texto || '').split(/\r?\n/).forEach(ln => {
-    const m = /^\s*-\s*\[(\d{2}\/\d{2}\/\d{4})[^\]]*\]\s*(.+)$/.exec(ln); if (!m) return;
-    const c = m[2].split(' · ').map(x => x.trim()), v = vs.find(x => x.id === c[1]); if (!v) return;
-    aplicaLanc(v, c[0], c.slice(2), m[1]);
+    const m = /^\s*-\s*\[((\d{2}\/\d{2}\/\d{4})[^\]]*)\]\s*(.+)$/.exec(ln); if (!m) return;
+    const c = m[3].split(' · ').map(x => x.trim()), v = vs.find(x => x.id === c[1]); if (!v) return;
+    if (!noJson.has(v)) noJson.set(v, new Set([].concat(v.abastecimentos || [], v.trocas_oleo || [], v.manutencao || []).flatMap(x => x.linhas || [])));
+    const k = hashG(ln.trim()), n = vez[k] = (vez[k] || 0) + 1, h = n > 1 ? k + '.' + n : k;
+    if (!noJson.get(v).has(h)) aplicaLanc(v, c[0], c.slice(2), m[2], h, m[1]);
   });
 }
-function aplicaLanc(v, tipo, c, quando) {
-  if (tipo === 'abastecimento') (v.abastecimentos = v.abastecimentos || []).push({ data: c[0] || quando, valor: numBr(c[1]), nota: c[2] || '' });
-  else if (tipo === 'oleo') (v.trocas_oleo = v.trocas_oleo || []).push({ data: c[0] || quando, km: c[1] || '', nota: c[2] || '' });
+function aplicaLanc(v, tipo, c, quando, h, carimbo) {
+  const poe = (l, o) => { l.push(o); SO_TELA.add(o); };
+  if (tipo === 'abastecimento') poe(v.abastecimentos = v.abastecimentos || [], { id: 'lanc-' + h, data: c[0] || quando, valor: numBr(c[1]), nota: c[2] || '', linhas: [h] });
+  else if (tipo === 'oleo') poe(v.trocas_oleo = v.trocas_oleo || [], { id: 'lanc-' + h, data: c[0] || quando, km: c[1] || '', nota: c[2] || '', linhas: [h] });
   else if (tipo === 'manutencao') {
-    const l = v.manutencao = v.manutencao || [], k = chaveItem(c[0]), n = { id: 'lanc-' + k, item: c[0], estado: c[1] || 'a fazer', desde: quando, data: c[2] || '' }, i = l.findIndex(x => chaveItem(x.item) === k);
-    if (i >= 0) l[i] = Object.assign({}, l[i], n, { id: l[i].id, desde: l[i].desde || quando }); else l.push(n);
+    const l = v.manutencao = v.manutencao || [], k = chaveItem(c[0]), n = { id: 'lanc-' + h, item: c[0], estado: c[1] || 'a fazer', desde: quando, data: c[2] || '' }, i = l.findIndex(x => !x.apagado && chaveItem(x.item) === k);
+    if (i < 0) { if (!l.some(x => x.apagado && chaveItem(x.item) === k && ordemG(x.apagado) >= ordemG(carimbo))) poe(l, Object.assign(n, { linhas: [h] })); return; }   // apagado depois da linha continua apagado
+    const o = l[i];
+    if ([o.feito, o.atualizado, o.criado].some(s => ordemG(s) && ordemG(s) >= ordemG(carimbo))) return;   // o que ela fez no app depois da linha vale mais
+    l[i] = Object.assign({}, o, n, { id: idLista('manutencao', o), desde: o.desde || quando, linhas: [...(o.linhas || []), h] }); if (SO_TELA.has(o)) SO_TELA.add(l[i]);
   }
 }
 const ESTMAN = [['a fazer', '#F08A24'], ['agendado', '#4EA8DE'], ['feito', '#3FBF5F']];
@@ -527,11 +537,28 @@ function poeItem(arr, lista, obj) {   // lançar: manutenção com o mesmo nome 
   if (lista === 'manutencao') { const k = chaveItem(obj.item), i = arr.findIndex(x => !x.apagado && chaveItem(x.item) === k); if (i >= 0) { arr[i] = Object.assign({}, arr[i], obj, { id: idLista(lista, arr[i]), desde: arr[i].desde || obj.desde }); return; } }
   if (!arr.some(y => y.id === obj.id)) arr.push(obj);
 }
+function noArquivo(arr, lista, x, id, soTela) {   // M3: acha o item; o que só existia na tela (LANCAMENTOS.md) entra no arquivo agora, com a marca da linha
+  let t = achaG(arr, lista, id);
+  if (!t && soTela) arr.push(t = Object.assign({}, x, { id }));
+  if (t) { t.id = id; if (x.linhas) t.linhas = [...new Set([...(t.linhas || []), ...x.linhas])]; }
+  return t;
+}
+function mudaTela(l, fn) {   // B2 (28/12): aplica na cópia da tela e devolve como desfazer SÓ o que esta chamada mudou (outra gravação na mesma lista fica)
+  const antes = l.map(x => [x, Object.assign({}, x)]), tam = l.length, igual = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  fn(l);
+  const voltas = [];
+  l.slice(tam).forEach(novo => voltas.push(() => { const i = l.indexOf(novo); if (i >= 0) l.splice(i, 1); }));
+  antes.forEach(([x, era], i) => {
+    const agora = l[i];
+    if (agora !== x) { voltas.push(() => { const k = l.indexOf(agora); if (k >= 0) l[k] = x; }); return; }
+    Object.keys(Object.assign({}, era, x)).filter(k => !igual(era[k], x[k])).forEach(k => { const meu = x[k]; voltas.push(() => { if (!igual(x[k], meu)) return; if (k in era) x[k] = era[k]; else delete x[k]; }); });
+  });
+  return () => voltas.forEach(f => f());
+}
 async function gravaGar(v, lista, fn, msg, quieto) {   // mesma mudança na cópia da tela e no arquivo (relido na hora). P5-7: não gravou = a cópia da tela volta ao que era (no lugar) e o aviso diz a causa real; quieto = quem chama avisa no formulário
-  const antes = JSON.stringify(v[lista] || []);
-  fn(v[lista] = v[lista] || []);
-  const ok = await gravaJson(ARQ_GAR, d => { const vv = (d.veiculos || []).find(x => x.id === v.id); if (!vv) return; fn(vv[lista] = vv[lista] || []); }, msg, null);
-  if (!ok) { v[lista].splice(0, v[lista].length, ...JSON.parse(antes)); if (!quieto) showNote(msgGrava('guardar') + ' Voltou como estava.', true); }
+  const desfaz = mudaTela(v[lista] = v[lista] || [], fn);
+  const ok = await gravaJson(ARQ_GAR, d => { const vv = achou((d.veiculos || []).find(x => x.id === v.id)); fn(vv[lista] = vv[lista] || [], true); }, msg, null);   // M3: não achou = não diz que guardou
+  if (!ok) { desfaz(); if (!quieto) showNote(msgGrava('guardar') + ' Voltou como estava.', true); }
   return !!ok;
 }
 const CAMPOS_G = {
@@ -543,11 +570,17 @@ const CAMPOS_G = {
 };
 function editaGar(v, lista, x, depois) {
   const id = idLista(lista, x);
+  const grava = async (faz, msg, quieto) => {
+    const era = Object.assign({}, x), so = SO_TELA.has(x);
+    const ok = await gravaGar(v, lista, (arr, doArquivo) => { const t = noArquivo(arr, lista, era, id, so); if (doArquivo) achou(t); if (t) faz(t); }, msg, quieto);
+    if (ok) SO_TELA.delete(x);
+    return ok;
+  };
   edFormulario({ titulo: 'Editar', campos: CAMPOS_G[lista], v: x,
-    aoSalvar: async f => { if (f.valor === '') delete f.valor; const ok = await gravaGar(v, lista, arr => { const t = achaG(arr, lista, id); if (t) { Object.assign(t, f, { id, atualizado: stamp(new Date()) }); if (f.valor === undefined) delete t.valor; } }, 'Garagem editada pelo app', true); depois(); if (!ok) throw { avisa: msgGrava('guardar') + ' O que você escreveu continua aqui.' }; },
+    aoSalvar: async f => { if (f.valor === '') delete f.valor; delete f.linhas; const ok = await grava(t => { Object.assign(t, f, { id, atualizado: stamp(new Date()) }); if (f.valor === undefined) delete t.valor; }, 'Garagem editada pelo app', true); depois(); if (!ok) throw { avisa: msgGrava('guardar') + ' O que você escreveu continua aqui.' }; },
     aoApagar: async () => {
-      const ok = await gravaGar(v, lista, arr => { const t = achaG(arr, lista, id); if (t) { t.id = id; t.apagado = stamp(new Date()); } }, 'Garagem: item apagado pelo app (fica guardado)'); depois();
-      if (ok) edFaixaDesfazer('Item apagado', async () => { await gravaGar(v, lista, arr => { const t = achaG(arr, lista, id); if (t) delete t.apagado; }, 'Apagado desfeito pelo app'); depois(); });
+      const ok = await grava(t => { t.apagado = stamp(new Date()); }, 'Garagem: item apagado pelo app (fica guardado)'); depois();
+      if (ok) edFaixaDesfazer('Item apagado', async () => { await grava(t => { delete t.apagado; }, 'Apagado desfeito pelo app'); depois(); });
     } });
 }
 function botaoMais(rot, fn) { const b = elD('button', 'gr-mais', '+'); b.type = 'button'; b.setAttribute('aria-label', rot); b.onclick = fn; return b; }
@@ -559,8 +592,8 @@ function observacoes(v, depois) {   // #248 (May 13/11 22:37): observação solt
   const ul = elD('ul', 'gr-lista');
   l.forEach(x => {
     const li = elD('li', 'gr-item gr-obs'), bt = elD('button', 'gr-feito-bt', 'Vira item'); bt.type = 'button';
-    bt.onclick = async () => { const id = idLista('observacoes', x), q = hoje(), item = { id: 'man-' + Date.now().toString(36), item: x.texto, estado: 'a fazer', desde: q };
-      const ok = await gravaJson(ARQ_GAR, d => { const vv = (d.veiculos || []).find(y => y.id === v.id); if (!vv) return; poeItem(vv.manutencao = vv.manutencao || [], 'manutencao', Object.assign({}, item)); const o = achaG(vv.observacoes || [], 'observacoes', id); if (o) { o.id = id; o.virou = q; } }, 'Garagem: observação virou item de manutenção pelo app', null);
+    bt.onclick = async () => { const id = idLista('observacoes', x), q = hoje(), item = { id: 'man-' + Date.now().toString(36), item: x.texto, estado: 'a fazer', desde: q, criado: stamp(new Date()) };
+      const ok = await gravaJson(ARQ_GAR, d => { const vv = achou((d.veiculos || []).find(y => y.id === v.id)); poeItem(vv.manutencao = vv.manutencao || [], 'manutencao', Object.assign({}, item)); const o = achaG(vv.observacoes || [], 'observacoes', id); if (o) { o.id = id; o.virou = q; } }, 'Garagem: observação virou item de manutenção pelo app', null);
       if (!ok) { showNote(msgGrava('guardar'), true); return; }
       poeItem(v.manutencao = v.manutencao || [], 'manutencao', item); const o = achaG(v.observacoes || [], 'observacoes', id); if (o) { o.id = id; o.virou = q; } showNote('Virou item de manutenção.'); depois(); };
     li.append(elD('span', 'gr-peca', x.texto), elD('span', 'gr-man-dt', 'anotado em ' + dataBr(x.data || '')), bt, edMini('note', 'Editar', () => editaGar(v, 'observacoes', x, depois))); ul.append(li);
@@ -633,9 +666,11 @@ function folhaLancar(raiz, v, tipo0, item0, grava, depois) {   // o formulário 
   const inpDia = br => { const i = elD('input'); i.type = 'date'; const p = edDiaPartes(br, false); i.value = p ? p.d : ''; return i; };   // U6: seletor do aparelho; grava DD/MM/AAAA como antes
   const inp = (ph, val, modo) => { const i = elD('input'); i.type = 'text'; i.placeholder = ph; if (val) i.value = val; if (modo) i.inputMode = modo; i.autocomplete = 'off'; return i; };
   const erro = elD('p', 'gr-erro'), ok = elD('button', 'gr-ok', 'Lançar'); ok.type = 'button';
-  let F = {}, veio = '';
-  const retrato = () => Object.values(F).map(c => c.value).join('\u0001');
-  fo.addEventListener('click', e => { if (e.target === fo && retrato() === veio) fecha(); });   // D1 (28/12): com algo alterado o toque fora não fecha (o X descarta)
+  let F = {}, base = {}; const mem = {};   // A1 (28/12): mem = o que ela mexeu, guardado enquanto troca de tipo; base = como o campo nasceu
+  const id0 = item0 ? idLista('manutencao', item0) : null;
+  const guarda = () => Object.entries(F).forEach(([k, c]) => { if (k in mem || c.value !== base[k]) mem[k] = c.value; });
+  const mexido = () => { guarda(); return Object.entries(mem).some(([k, val]) => F[k] ? val !== base[k] : !!val); };
+  fo.addEventListener('click', e => { if (e.target === fo && !mexido()) fecha(); });   // D1 (28/12): com algo alterado o toque fora não fecha (o X descarta)
   const monta = () => {
     [...tipos.children].forEach((b, i) => b.classList.toggle('on', ['manutencao', 'abastecimento', 'uso', 'oleo'][i] === t));
     F = {}; campos.replaceChildren(); erro.textContent = '';
@@ -646,9 +681,9 @@ function folhaLancar(raiz, v, tipo0, item0, grava, depois) {   // o formulário 
     } else if (t === 'abastecimento') { F.data = inpDia(hojeBr()); F.valor = inp('0,00', '', 'decimal'); F.nota = inp('posto, litros, km (opcional)', ''); campos.append(campo('Data', F.data), campo('Valor (R$)', F.valor), campo('Nota', F.nota)); }
     else if (t === 'uso') { F.data = inpDia(hojeBr()); F.nota = inp('pra onde foi (opcional)', ''); campos.append(campo('Data', F.data), campo('Nota', F.nota)); }
     else { F.data = inpDia(hojeBr()); F.km = inp('km (opcional)', '', 'numeric'); F.nota = inp('óleo, filtro (opcional)', ''); campos.append(campo('Data', F.data), campo('Km', F.km), campo('Nota', F.nota)); }
-    veio = retrato();
+    base = {}; Object.entries(F).forEach(([k, c]) => { base[k] = c.value; if (k in mem) c.value = mem[k]; });
   };
-  [['manutencao', 'Manutenção'], ['abastecimento', 'Abastecimento'], ['uso', 'Uso'], ['oleo', 'Troca de óleo']].forEach(([q, n]) => { const b = elD('button', 'gr-chip', n); b.type = 'button'; b.onclick = () => { t = q; item0 = null; monta(); }; tipos.append(b); });
+  [['manutencao', 'Manutenção'], ['abastecimento', 'Abastecimento'], ['uso', 'Uso'], ['oleo', 'Troca de óleo']].forEach(([q, n]) => { const b = elD('button', 'gr-chip', n); b.type = 'button'; b.onclick = () => { if (q === t) return; guarda(); t = q; monta(); }; tipos.append(b); });
   monta();
   const lim = s => String(s || '').trim().replace(/\s*·\s*/g, ' - ');
   let ult = null;   // P5-7: o mesmo conteúdo lançado de novo (depois de uma falha) leva o MESMO id: se a 1ª tentativa chegou no arquivo, a 2ª não soma outro
@@ -668,7 +703,14 @@ function folhaLancar(raiz, v, tipo0, item0, grava, depois) {   // o formulário 
     else if (t === 'oleo') { lista = 'trocas_oleo'; obj = { id: v.id + '-oleo-' + nid, data: c2[0], km: c2[1] || '', nota: c2[2] || '', criado: carimbo }; }
     else if (t === 'uso') { lista = 'usos'; obj = { id: v.id + '-uso-' + nid, data: c2[0], nota: c2[1] || '', criado: carimbo }; }
     else { lista = 'manutencao'; obj = { id: v.id + '-man-' + nid, item: c2[0], estado: c2[1], desde: quando, data: c2[2] || '', criado: carimbo }; const vl = numBr(F.valor.value); if (vl > 0) obj.valor = vl; if (c2[1] === 'feito') obj.feito = carimbo; }
-    if (await gravaGar(v, lista, arr => poeItem(arr, lista, obj), 'Garagem: lançado pelo app', true)) { fecha(); depois(t); }
+    // B1: veio do "Feito" (ou o nome é de item que só está na tela) = atualiza AQUELE item pelo id, mesmo com o nome mudado
+    const alvo = t !== 'manutencao' ? null : item0 || (v.manutencao || []).find(y => SO_TELA.has(y) && !y.apagado && chaveItem(y.item) === chaveItem(obj.item));
+    let muda = arr => poeItem(arr, lista, obj);
+    if (alvo) {
+      const id = item0 ? id0 : idLista(lista, alvo), era = Object.assign({}, alvo), so = SO_TELA.has(alvo);
+      muda = (arr, doArquivo) => { const y = noArquivo(arr, lista, era, id, so); if (doArquivo) achou(y); if (!y) return; const { id: _, criado, desde, ...nv } = obj; Object.assign(y, nv, { desde: y.desde || desde, atualizado: criado }); };
+    }
+    if (await gravaGar(v, lista, muda, 'Garagem: lançado pelo app', true)) { if (alvo) SO_TELA.delete(alvo); fecha(); depois(t); }
     else { ok.disabled = false; ok.textContent = 'Lançar'; erro.textContent = msgGrava('lançar') + ' O que você escreveu continua aqui.'; }
   };
   f.append(h, tipos, campos, erro, ok); fo.append(f); raiz.append(fo);
