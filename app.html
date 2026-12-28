@@ -6104,20 +6104,6 @@ const cidNovo = () => Date.now().toString(36) + Math.random().toString(36).slice
 const achou = x => { if (!x) throw { sumiu: true }; return x; };   // M4 (28/12): dentro da muda do gravaJson: o item que ia mudar tem de estar no arquivo relido
 // M4 (28/12): a muda que não acha o item que ia mudar lança { sumiu: true }. Antes ela saía calada, o arquivo ficava igual e isso contava como "já gravado" (v831): a tela mostrava feito e nada tinha sido gravado.
 // Relê uma vez antes de desistir (leitura atrasada do GitHub logo depois de outra gravação); continuou sem o item = falha com mensagem própria (msgErro), sem gravar.
-// B4 v866: desfaz SÓ o que uma mudança mexeu (antes -> depois) e que ainda está como ela deixou; o que entrou depois fica. Listas casam por id (sem id, pelo conteúdo).
-function voltaSo(atual, antes, depois) {
-  const txt = v => JSON.stringify(v), copia = v => v === undefined ? v : JSON.parse(txt(v)), obj = v => !!v && typeof v === 'object' && !Array.isArray(v);
-  if (txt(antes) === txt(depois)) return atual;
-  if (txt(atual) === txt(depois)) return copia(antes);
-  if (obj(atual) && obj(antes) && obj(depois)) { const r = {}; Object.keys(Object.assign({}, atual, antes)).forEach(k => { const v = voltaSo(atual[k], antes[k], depois[k]); if (v !== undefined) r[k] = v; }); return r; }
-  if (!(Array.isArray(atual) && Array.isArray(antes) && Array.isArray(depois))) return atual;
-  const chave = x => obj(x) && x.id != null ? 'id:' + x.id : txt(x), mapa = l => new Map(l.map(x => [chave(x), x])), A = mapa(antes), D = mapa(depois), T = mapa(atual);
-  let r = []; atual.forEach(x => { const k = chave(x); if (A.has(k) && D.has(k)) r.push(voltaSo(x, A.get(k), D.get(k))); else if (!(D.has(k) && txt(x) === txt(D.get(k)))) r.push(x); });
-  antes.forEach((x, i) => { const k = chave(x); if (!D.has(k) && !T.has(k)) r.splice(Math.min(i, r.length), 0, copia(x)); });
-  const ordem = (l, o) => l.map(chave).filter(k => o.has(k));   // ordem: só volta se a mudança mexeu nela e ninguém reordenou depois
-  if (txt(ordem(antes, D)) !== txt(ordem(depois, A)) && txt(ordem(atual, D).filter(k => A.has(k))) === txt(ordem(depois, A))) { const pos = new Map(antes.map((x, i) => [chave(x), i])); const fixos = r.filter(x => pos.has(chave(x))).sort((a, b) => pos.get(chave(a)) - pos.get(chave(b))); r = r.map(x => pos.has(chave(x)) ? fixos.shift() : x); }
-  return r;
-}
 async function gravaJson(arq, muda, msg, inicial) {   // lê o JSON mais novo com o sha, aplica a mudança e grava; 409 = alguém gravou junto, refaz em cima do novo
   gravandoN++; try {
   ultimaFalhaGrava = null;
@@ -6644,6 +6630,20 @@ function abreMusica(m) {
       if (briga.length) poeL(NSUB_K, leL(NSUB_K).filter(e => !briga.some(b => b.id === e.id)).concat(briga));
       d.itens.splice(0, d.itens.length, ...nv.itens); resta.forEach(e => poeItem(d.itens, e)); pinta(); if (resta.length) setTimeout(filaSobe, 0);
       showNote(briga.length ? (briga.length === 1 ? '1 edição não subiu: mudou em outro aparelho depois. Painel, Cópia e exportar.' : briga.length + ' edições não subiram: mudaram em outro aparelho depois. Painel, Cópia e exportar.') : 'Edição feita sem internet subiu.', !!briga.length); return true; };
+    // B4 v866: desfaz SÓ o que uma mudança mexeu (antes -> depois) e que ainda está como ela deixou; o que entrou depois fica. Listas casam por id (sem id, pelo conteúdo).
+function voltaSo(atual, antes, depois) {
+  const txt = v => JSON.stringify(v), copia = v => v === undefined ? v : JSON.parse(txt(v)), obj = v => !!v && typeof v === 'object' && !Array.isArray(v);
+  if (txt(antes) === txt(depois)) return atual;
+  if (txt(atual) === txt(depois)) return copia(antes);
+  if (obj(atual) && obj(antes) && obj(depois)) { const r = {}; Object.keys(Object.assign({}, atual, antes)).forEach(k => { const v = voltaSo(atual[k], antes[k], depois[k]); if (v !== undefined) r[k] = v; }); return r; }
+  if (!(Array.isArray(atual) && Array.isArray(antes) && Array.isArray(depois))) return atual;
+  const chave = x => obj(x) && x.id != null ? 'id:' + x.id : txt(x), mapa = l => new Map(l.map(x => [chave(x), x])), A = mapa(antes), D = mapa(depois), T = mapa(atual);
+  let r = []; atual.forEach(x => { const k = chave(x); if (A.has(k) && D.has(k)) r.push(voltaSo(x, A.get(k), D.get(k))); else if (!(D.has(k) && txt(x) === txt(D.get(k)))) r.push(x); });
+  antes.forEach((x, i) => { const k = chave(x); if (!D.has(k) && !T.has(k)) r.splice(Math.min(i, r.length), 0, copia(x)); });
+  const ordem = (l, o) => l.map(chave).filter(k => o.has(k));   // ordem: só volta se a mudança mexeu nela e ninguém reordenou depois
+  if (txt(ordem(antes, D)) !== txt(ordem(depois, A)) && txt(ordem(atual, D).filter(k => A.has(k))) === txt(ordem(depois, A))) { const pos = new Map(antes.map((x, i) => [chave(x), i])); const fixos = r.filter(x => pos.has(chave(x))).sort((a, b) => pos.get(chave(a)) - pos.get(chave(b))); r = r.map(x => pos.has(chave(x)) ? fixos.shift() : x); }
+  return r;
+}
     const emVoo = new Set();   // B4 v866: mudanças ainda gravando; a que falha sai também do retrato das que vieram depois
     const grava = async (fn, msg) => { const foto = () => JSON.parse(JSON.stringify(d.itens)), op = { antes: foto() }; fn(d.itens); op.depois = foto(); emVoo.add(op); pinta();
       const volta = () => { d.itens.splice(0, d.itens.length, ...voltaSo(d.itens, op.antes, op.depois)); let passou = false; emVoo.forEach(o => { if (o === op) passou = true; else if (passou) o.antes = voltaSo(o.antes, op.antes, op.depois); }); pinta(); };
@@ -6691,10 +6691,9 @@ function abreMusica(m) {
         if (await grava(poe(on ? '' : edAgora()), 'Música: ' + (on ? 'tirou dos favoritos' : 'favoritou') + ' pelo app')) edFaixaDesfazer(on ? 'Saiu dos favoritos' : 'Nos favoritos', () => grava(poe(ant), 'Música: favorito desfeito pelo app')); });
       b.classList.add('tm-ed', 'tm-fav'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); return b; };
     // 2c (#449, ok Sigma 11:52): Gravar ideia abre um painel: gravar, pausar/continuar, ouvir antes de salvar, nome, destino e obs; o áudio fica no aparelho até subir e entrar no json
-    const paraSeSair = au => { au.ontimeupdate = () => { if (!rtx.isConnected) { au.pause(); if (tocando === au) tocando = null; } }; };   // P5-3: saiu da tela de Música = o áudio para (antes seguia tocando em outra tela, sem botão pra parar)
+    const paraSeSair = au => { au.ontimeupdate = () => { if (!rtx.isConnected) { au.pause(); if (tocando === au) tocando = null; } }; }, OUVE = { vez: 0, abrindo: null };   // P5-3: saiu da tela de Música = o áudio para (antes seguia tocando em outra tela, sem botão pra parar)
     let tocando = null, setCat = '', timAp = '', ideCat = '', musF = { st: '', ins: '', dt: '', sr: '' }, musFAberto = false, ideDt = '', setDt = '';
     let luzFila = Promise.resolve(), luzVez = 0, luzPend = 0, luzBom;   // B4 v866: a luz grava em fila; a falha volta só à última confirmada
-    let ouveVez = 0, ouveAbrindo = null;   // B1 v866: a ideia abrindo e a conta de toques (só o último espera e toca)
     let som = null, ouvido = null, ligando = false, wl = null;   // 3b: metrônomo e afinador vivos fora da tela, pra trocar de aba sem deixar som nem microfone ligado
     let telaSub = '', telaMetro = null, telaAfina = null, afinaVez = 0;   // M1 v866: a sub-aba montada, o nó do metrônomo, o afinador na tela e a conta de trocas de sub-aba (redesenho por trás não desliga som nem microfone)
     const MET = (() => { const p = { bpm: 80, comp: 4, vol: 0.8 }; try { return Object.assign(p, JSON.parse(store.get('mus-metro') || '{}')); } catch (e) { return p; } })(), guardaMet = () => { try { store.set('mus-metro', JSON.stringify(MET)); } catch (e) {} };
@@ -7001,7 +7000,7 @@ function abreMusica(m) {
         l.forEach((x, n) => {
           const e = Math.min(NE, Math.max(1, x.etapa || 1)), a = elD('article', 'tm-faixa'); a.dataset.id = x.id; const topo = elD('div', 'tm-faixa-topo'), tx = elD('div');
           tx.append(lapis('musica', x), estrela(x), elD('h3', '', x.nome)); if (x.texto) tx.append(elD('p', '', x.texto)); topo.append(elD('div', 'tm-num', String(n + 1).padStart(2, '0')), tx); a.append(topo);
-          if (x.audio) { const ou = mi(elD('button', 'tm-ouvir'), 'play', 'Ouvir a ideia' + (x.dur ? ' · ' + Math.floor(x.dur / 60) + ':' + pad(x.dur % 60) : '')); ou.type = 'button'; if (tocando && tocando.ideia === x.id) { tocando.dono = ou; mi(ou, 'para', 'Parar'); } else if (ouveAbrindo && ouveAbrindo.id === x.id) { ouveAbrindo.bt = ou; ou.textContent = 'Abrindo…'; }   /* P5-3: a tela repintou com esta ideia tocando: o botão novo assume */ ou.onclick = async () => { if (ouveAbrindo && ouveAbrindo.id === x.id) return; const era = tocando && (tocando.dono === ou || tocando.ideia === x.id); if (tocando) { tocando.pause(); if (tocando.dono && tocando.dono !== ou) mi(tocando.dono, 'play', tocando.rot); tocando = null; } if (era) { ouveVez++; mi(ou, 'play', 'Ouvir a ideia'); return; }   /* P5-3: outra tocando = para a outra, repõe o botão DELA e toca esta (antes só parava e o botão da outra ficava em "Parar") */ const vez = ++ouveVez, meu = ouveAbrindo = { id: x.id, bt: ou }, solta = () => { if (ouveAbrindo === meu) ouveAbrindo = null; }; ou.textContent = 'Abrindo…'; try { const u = await fotoUrl(x.audio, true); solta(); if (vez !== ouveVez || tocando || !rtx.isConnected) { mi(meu.bt, 'play', 'Ouvir a ideia'); return; }   /* B1 v866: ela tocou em outro áudio ou saiu da tela enquanto abria */ const au = tocando = new Audio(u); au.dono = meu.bt; au.rot = 'Ouvir a ideia'; au.ideia = x.id; paraSeSair(au); au.onended = () => { if (tocando === au) tocando = null; mi(au.dono, 'play', 'Ouvir a ideia'); }; await au.play(); if (tocando === au) mi(au.dono, 'para', 'Parar'); } catch (e) { const aviso = msgCatch('tocar áudio', e, 'tocar o áudio'); solta(); if (vez !== ouveVez) return; tocando = null; mi(meu.bt, 'play', 'Ouvir a ideia'); showNote(aviso, true); } }; a.append(ou); }
+          if (x.audio) { const ou = mi(elD('button', 'tm-ouvir'), 'play', 'Ouvir a ideia' + (x.dur ? ' · ' + Math.floor(x.dur / 60) + ':' + pad(x.dur % 60) : '')); ou.type = 'button'; if (tocando && tocando.ideia === x.id) { tocando.dono = ou; mi(ou, 'para', 'Parar'); } else if (OUVE.abrindo && OUVE.abrindo.id === x.id) { OUVE.abrindo.bt = ou; ou.textContent = 'Abrindo…'; }   /* P5-3: a tela repintou com esta ideia tocando: o botão novo assume */ ou.onclick = async () => { if (OUVE.abrindo && OUVE.abrindo.id === x.id) return; const era = tocando && (tocando.dono === ou || tocando.ideia === x.id); if (tocando) { tocando.pause(); if (tocando.dono && tocando.dono !== ou) mi(tocando.dono, 'play', tocando.rot); tocando = null; } if (era) { OUVE.vez++; mi(ou, 'play', 'Ouvir a ideia'); return; }   /* P5-3: outra tocando = para a outra, repõe o botão DELA e toca esta (antes só parava e o botão da outra ficava em "Parar") */ const vez = ++OUVE.vez, meu = OUVE.abrindo = { id: x.id, bt: ou }, solta = () => { if (OUVE.abrindo === meu) OUVE.abrindo = null; }; ou.textContent = 'Abrindo…'; try { const u = await fotoUrl(x.audio, true); solta(); if (vez !== OUVE.vez || tocando || !rtx.isConnected) { mi(meu.bt, 'play', 'Ouvir a ideia'); return; }   /* B1 v866: ela tocou em outro áudio ou saiu da tela enquanto abria */ const au = tocando = new Audio(u); au.dono = meu.bt; au.rot = 'Ouvir a ideia'; au.ideia = x.id; paraSeSair(au); au.onended = () => { if (tocando === au) tocando = null; mi(au.dono, 'play', 'Ouvir a ideia'); }; await au.play(); if (tocando === au) mi(au.dono, 'para', 'Parar'); } catch (e) { const aviso = msgCatch('tocar áudio', e, 'tocar o áudio'); solta(); if (vez !== OUVE.vez) return; tocando = null; mi(meu.bt, 'play', 'Ouvir a ideia'); showNote(aviso, true); } }; a.append(ou); }
           const fd = elD('div', 'tm-onda' + (x.audio ? '' : ' muda')); fd.setAttribute('role', 'button'); fd.setAttribute('aria-label', 'Subir a etapa de ' + x.nome);   // #321 (análise externa 14/11): a forma de onda do próprio áudio da ideia no lugar da barra; sem áudio = linha reta, nada inventado
           const barras = []; for (let k = 0; k < MUS_BARRAS; k++) { const r = elD('i', (k + 1) / MUS_BARRAS <= e / NE + 1e-9 ? (e === NE ? 'on pico' : 'on') : ''); barras.push(r); fd.append(r); }
           if (x.audio) ondaDe(x.audio).then(pk => { if (pk) barras.forEach((r, k) => { r.style.height = Math.max(8, Math.round(pk[k] * 100)) + '%'; }); });
