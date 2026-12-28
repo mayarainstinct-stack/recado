@@ -8202,6 +8202,7 @@ function abreObra(m) {
     pinta(); arrastaAbas(parede, () => abas.findIndex(z => z.id === aba), i => { aba = abas[i].id; pinta(); }, abas.length);
   });
 }
+const ieRasc = new Map(), ieCampo = new Map();   // post-it que não gravou depois de ela sair do Quadro: o texto espera aqui (por arquivo) e volta no campo
 function abreIdeias(m) {
   const arq = /\.json$/.test(m.arq || '') ? m.arq : 'casa/ideias.json', ROBOS_IE = ['orfeu', 'nyx', 'vega', 'hermes', 'sigma', 'lyra'], GIRO = [-1.2, .8, -.5, 1.1, -.9, .6];
   tela(m.nome, async c => {
@@ -8213,6 +8214,7 @@ function abreIdeias(m) {
     const abas = [['quadro', 'Planejado'], ['revisao', 'Revisão'], ['feitos', 'Concluído']], nav = elD('nav', 'ie-abas'), tr = elD('div', 'ie-trilho'), busca = elD('input', 'ie-busca'); busca.type = 'search'; busca.placeholder = 'Procurar, até nas concluídas'; busca.enterKeyHint = 'search';
     const caixa = elD('div', 'id-nova ie-nova'), ta = elD('textarea'); ta.rows = 1; ta.placeholder = 'Nova tarefa (@Orfeu manda direto)'; ta.enterKeyHint = 'send';
     const env = elD('button'); env.type = 'button'; env.setAttribute('aria-label', 'Guardar a tarefa'); env.innerHTML = icone('send'); caixa.append(ta, env);
+    if (c.isConnected) { ieCampo.set(arq, ta); if (ieRasc.has(arq)) { ta.value = ieRasc.get(arq); ieRasc.delete(arq); } }
     const filtro = elD('div', 'ie-filtro'); let filtroIe = 'todos';   // v843: de quem é, com a conta, na aba aberta (só exibição)
     c.append(nav, busca, filtro, tr, caixa);
     caixa.after(botaoNovo('Nova tarefa com dono e prioridade', () => novaTarefa(), true));   // o campo acima é o pedido rápido; este abre o formulário completo
@@ -8358,7 +8360,7 @@ function abreIdeias(m) {
       ta.value = ''; ta.style.height = ''; novo(d); if (aba !== 'quadro') { aba = 'quadro'; pinta(); entraDoLado(tr, -1); } else pinta();
       const ult = tr.querySelector('.ie-col[data-estado="esperando"] .ie-lista')?.lastElementChild; if (ult) { ult.scrollIntoView({ block: 'nearest' }); if (ult.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) ult.animate([{ transform: 'translateY(40px) rotate(-6deg) scale(.9)', opacity: 0 }, { transform: 'rotate(' + ult.dataset.r + 'deg)', opacity: 1 }], { duration: 320, easing: 'cubic-bezier(.2,.9,.3,1.2)' }); }
       const ok = await gravaJson(arq, dd => { novo(dd); }, 'Pedido novo da May pelo app');
-      if (!ok) { d.postits = d.postits.filter(x => x.cid !== cid); pinta(); showNote(msgGrava('pregar o post-it'), true); ta.value = ta.value.trim() ? t + '\n' + ta.value : t; ta.style.height = 'auto'; ta.style.height = Math.min(110, ta.scrollHeight) + 'px'; } else { d = ok; showNote(dono ? 'Post-it pro ' + GRUPO[dono].nome.replace(/\s*\(.*\)$/, '') : 'Post-it pregado: o Sigma dá o dono'); }
+      if (!ok) { d.postits = d.postits.filter(x => x.cid !== cid); pinta(); const tela = ieCampo.get(arq), alvo = c.isConnected ? ta : tela && tela.isConnected ? tela : null; showNote(msgGrava('pregar o post-it') + (alvo ? '' : ' O texto volta quando abrir o Quadro.'), true); if (alvo) { alvo.value = alvo.value.trim() ? t + '\n' + alvo.value : t; alvo.style.height = 'auto'; alvo.style.height = Math.min(110, alvo.scrollHeight) + 'px'; } else ieRasc.set(arq, ieRasc.has(arq) ? ieRasc.get(arq) + '\n' + t : t); } else { d = ok; showNote(dono ? 'Post-it pro ' + GRUPO[dono].nome.replace(/\s*\(.*\)$/, '') : 'Post-it pregado: o Sigma dá o dono'); }
     };
     env.onclick = manda; ta.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); manda(); } });
     ta.addEventListener('input', () => { ta.style.height = 'auto'; ta.style.height = Math.min(110, ta.scrollHeight) + 'px'; });
