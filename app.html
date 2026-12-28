@@ -3952,7 +3952,7 @@ function fechaPuxando(el, fechar, rolavel, alvo) {
   let y0 = null, x0 = 0, topo = true, dy = 0, vert = null;
   const semMov = matchMedia('(prefers-reduced-motion: reduce)').matches, c = () => (alvo && alvo()) || el.firstElementChild || el;
   const poe = (y, t) => { const a = c(); a.style.transition = t ? 'transform ' + t + 's cubic-bezier(.2,.8,.2,1), opacity ' + t + 's' : 'none'; a.style.transform = y ? 'translateY(' + y + 'px)' : ''; a.style.opacity = y > 0 ? String(Math.max(.35, 1 - y / 700)) : ''; };
-  el.addEventListener('touchstart', e => { if (e.touches.length !== 1) { y0 = null; return; } const t = e.touches[0]; y0 = t.clientY; x0 = t.clientX; dy = 0; vert = null; const sc = rolavel ? rolavel() : null; topo = !sc || sc.scrollTop <= 0; }, { passive: true });
+  el.addEventListener('touchstart', e => { if (e.touches.length !== 1) { if (y0 !== null && vert) poe(0, .28); y0 = null; return; } const t = e.touches[0]; y0 = t.clientY; x0 = t.clientX; dy = 0; vert = null; const sc = rolavel ? rolavel() : null; topo = !sc || sc.scrollTop <= 0; }, { passive: true });
   el.addEventListener('touchmove', e => {
     if (y0 === null || semMov) return; const t = e.touches[0], ddy = t.clientY - y0, ddx = t.clientX - x0;
     if (vert === null) { if (Math.abs(ddy) < 8 && Math.abs(ddx) < 8) return; vert = topo && ddy > 0 && Math.abs(ddx) < Math.abs(ddy) * .7; }
@@ -12409,26 +12409,79 @@ document.addEventListener('click', e => {   // #307 (May 13/11 23:01): toda imag
   e.stopPropagation(); e.preventDefault(); abreZoom(im.currentSrc || im.src);
 }, true);
 document.addEventListener('pointerdown', e => { toqueZoom.x = e.clientX; toqueZoom.y = e.clientY; toqueZoom.t = Date.now(); }, { capture: true, passive: true });
+// ZOOM-CONTA começo (pura: sem DOM, o teste roda em Node). v = {s, x, y}: escala e canto da foto no palco; base = {x, y0, w, h}: a foto ajustada (s = 1); tela = {w, h} do palco.
+const ZOOM_TETO = 10, ZOOM_FOLGA = .35;   // folga: quanto do dedo a foto ainda anda depois da borda (elástico)
+const zoomContem = (r, nw, nh) => { const k = Math.min(r.width / nw, r.height / nh); return { x: r.left + (r.width - nw * k) / 2, y: r.top + (r.height - nh * k) / 2, w: nw * k, h: nh * k }; };   // o desenho dentro da caixa (object-fit: contain)
+const zoomReal = (base, natW, dpr) => natW / (dpr || 1) / base.w;   // escala em que 1 ponto da foto = 1 ponto da tela
+const zoomMaximo = (base, natW, dpr) => Math.min(ZOOM_TETO, Math.max(4, zoomReal(base, natW, dpr)));
+const zoomDuplo = (base, natW, dpr) => Math.min(4, Math.max(2.5, zoomReal(base, natW, dpr)));
+const zoomElastico = (s, max) => s < 1 ? Math.sqrt(s) : s > max ? max * Math.pow(s / max, .3) : s;
+// o ponto da foto que estava em "de" vai para "para", na escala s: é o que mantém a foto presa entre os dedos
+const zoomAncora = (v, s, de, para) => ({ s, x: para.x - (de.x - v.x) * s / v.s, y: para.y - (de.y - v.y) * s / v.s });
+function zoomEixo(pos, tam, tela, folga) {   // cabe = no meio; não cabe = sem sobrar preto em nenhuma ponta
+  const min = tam <= tela ? (tela - tam) / 2 : tela - tam, max = tam <= tela ? min : 0;
+  return pos < min ? min + (pos - min) * folga : pos > max ? max + (pos - max) * folga : pos;
+}
+const zoomPrende = (v, base, tela, folga) => ({ s: v.s, x: zoomEixo(v.x, base.w * v.s, tela.w, folga || 0), y: zoomEixo(v.y, base.h * v.s, tela.h, folga || 0) });
+const zoomSolta = (v, base, tela) => zoomPrende(v, base, tela, 1 / ZOOM_FOLGA);   // o contrário do elástico: o dedo que continua (de dois pra um) parte de onde a foto está, sem pulo
+function zoomFim(v, max, foco, base, tela, rola) {   // onde a foto pousa quando solta; s = 1 volta ao ajustado (rola = print comprido, que fica na altura em que ela estava)
+  const s = Math.min(max, Math.max(1, v.s)), a = s === v.s ? v : zoomAncora(v, s, foco, foco);
+  if (s > 1.02) return zoomPrende(a, base, tela, 0);
+  return { s: 1, x: base.x, y: rola ? Math.min(base.y0, Math.max(Math.min(base.y0, tela.h - base.y0 - base.h), zoomAncora(v, 1, foco, foco).y)) : base.y0 };
+}
+// ZOOM-CONTA fim
 function abreZoom(src, path, listaFotos) {   // listaFotos: as fotos do álbum (sem ela, as da conversa)
   const z = document.createElement('div'); z.className = 'zoom';
   const im = document.createElement('img'); im.alt = 'Foto';
-  im.addEventListener('load', () => z.classList.toggle('alta', im.naturalHeight / im.naturalWidth > innerHeight / innerWidth * 1.6)); im.src = src;   // print comprido: na largura da tela e rola pra baixo, em vez de sair pequeno e cortado (May 20:36)
+  const classifica = () => { if (im.naturalWidth) z.classList.toggle('alta', im.naturalHeight / im.naturalWidth > innerHeight / innerWidth * 1.6); };   // print comprido: na largura da tela e rola pra baixo, em vez de sair pequeno e cortado (May 20:36)
+  im.addEventListener('load', classifica); im.src = src; im.draggable = false;
   const x = document.createElement('button'); x.type = 'button'; x.className = 'zx'; x.innerHTML = icone('close'); x.setAttribute('aria-label', 'Fechar');
   const cont = document.createElement('div'); cont.className = 'zcont'; cont.style.visibility = 'hidden';
   const salvar = document.createElement('button'); salvar.type = 'button'; salvar.className = 'zsalvar'; salvar.textContent = 'Salvar';
-  const real = document.createElement('button'); real.type = 'button'; real.className = 'zsalvar zreal'; real.textContent = '100%'; real.hidden = true;
   const palco = document.createElement('div'); palco.className = 'zpalco'; palco.append(im);
-  const barra = document.createElement('div'); barra.className = 'zbarra'; barra.append(cont, real, salvar, x); barra.onclick = e => e.stopPropagation();
-  // Qualidade real (v555, May 16:15 "o zoom fica borrado"): o pinça do iPhone amplia a foto já desenhada no tamanho da tela; no 100% cada pixel da imagem vira um pixel da tela e ela rola com o dedo
-  const ehReal = () => z.classList.contains('real');
-  const poeReal = on => {
-    z.classList.toggle('real', on); real.textContent = on ? 'Ajustar' : '100%'; real.setAttribute('aria-pressed', on);
-    im.style.width = on ? im.naturalWidth / (devicePixelRatio || 1) + 'px' : '';
-    if (on) requestAnimationFrame(() => { palco.scrollLeft = (palco.scrollWidth - palco.clientWidth) / 2; palco.scrollTop = (palco.scrollHeight - palco.clientHeight) / 2; });
+  const barra = document.createElement('div'); barra.className = 'zbarra'; barra.append(cont, salvar, x); barra.onclick = e => e.stopPropagation();
+  // Zoom como no app Fotos (May 28/12: "uma coisa q eu acho ruim é o zoom em fotos"): o gesto é do visor, a página nunca amplia. Com o dedo na tela vale o transform;
+  // ao soltar a foto ganha largura e altura de verdade e o aparelho redesenha nítida (v555, May: "o zoom fica borrado").
+  let v = null, feito = null, base = null, tela = null, max = 4;   // v = null: ajustada, sem zoom
+  let quadro = 0, destino = null, falhou = false, saindoFoto = false;
+  const semMovZ = matchMedia('(prefers-reduced-motion: reduce)').matches, rola = () => z.classList.contains('alta');
+  const noPalco = t => { const r = palco.getBoundingClientRect(); return { x: t.clientX - r.left, y: t.clientY - r.top }; };
+  const desenha = () => { im.style.transform = 'translate(' + (v.x - feito.x) + 'px,' + (v.y - feito.y) + 'px) scale(' + v.s / feito.s + ')'; };
+  const grava = () => { feito = v; Object.assign(im.style, { left: v.x + 'px', top: v.y + 'px', width: base.w * v.s + 'px', height: base.h * v.s + 'px', transform: '' }); };
+  const zera = () => { cancelAnimationFrame(quadro); destino = v = null; z.classList.remove('ampliada'); Object.assign(im.style, { left: '', top: '', width: '', height: '', transform: '', transition: '', opacity: '' }); };
+  const liga = () => {   // sai do ajustado sem mexer um ponto: mede onde a foto está e passa a mandar nela
+    if (v) return true; if (falhou || saindoFoto || !im.naturalWidth) return false;
+    if (im.getAnimations) im.getAnimations().forEach(a => a.cancel());
+    im.style.transition = 'none'; im.style.transform = ''; im.style.opacity = '';
+    const p = palco.getBoundingClientRect(), r = zoomContem(im.getBoundingClientRect(), im.naturalWidth, im.naturalHeight), topo = palco.scrollTop;
+    base = { x: r.x - p.left, y0: r.y - p.top + topo, w: r.w, h: r.h }; tela = { w: palco.clientWidth, h: palco.clientHeight }; max = zoomMaximo(base, im.naturalWidth, devicePixelRatio);
+    v = { s: 1, x: base.x, y: base.y0 - topo }; z.classList.add('ampliada'); palco.scrollTop = 0; grava(); return true;
   };
-  const confereReal = () => { if (ehReal()) poeReal(false); real.hidden = !(im.naturalWidth / (devicePixelRatio || 1) > im.offsetWidth * 1.25); };
-  im.addEventListener('load', () => requestAnimationFrame(confereReal));
-  real.onclick = e => { e.stopPropagation(); poeReal(!ehReal()); };
+  const chega = alvo => { cancelAnimationFrame(quadro); destino = null; if (alvo.s <= 1) { const altura = base.y0 - alvo.y, comprida = rola(); zera(); if (comprida) palco.scrollTop = altura; } else { v = alvo; grava(); } };
+  const pousa = alvo => {
+    cancelAnimationFrame(quadro);
+    if (semMovZ || (Math.abs(alvo.s - v.s) < .001 && Math.abs(alvo.x - v.x) < .5 && Math.abs(alvo.y - v.y) < .5)) { chega(alvo); return; }
+    const de = v, t0 = performance.now(); destino = alvo;
+    const passo = t => { const f = Math.max(0, Math.min(1, (t - t0) / 240)), k = 1 - Math.pow(1 - f, 3); if (f === 1) { chega(alvo); return; } v = { s: de.s + (alvo.s - de.s) * k, x: de.x + (alvo.x - de.x) * k, y: de.y + (alvo.y - de.y) * k }; desenha(); quadro = requestAnimationFrame(passo); };
+    quadro = requestAnimationFrame(passo);
+  };
+  const interrompe = () => { if (!destino) return; if (destino.s <= 1) chega(destino); else { cancelAnimationFrame(quadro); destino = null; } };   // dedo no meio da animação: a foto para onde está; se já voltava ao ajustado, chega logo
+  const meioTela = () => ({ x: tela.w / 2, y: tela.h / 2 });
+  const desamplia = p => { if (v) pousa(zoomFim(zoomAncora(v, 1, p || meioTela(), p || meioTela()), max, p || meioTela(), base, tela, rola())); };
+  const duplo = p => { interrompe(); if (v && v.s > 1.02) { desamplia(p); return; } if (!liga()) return; pousa(zoomPrende(zoomAncora(v, zoomDuplo(base, im.naturalWidth, devicePixelRatio), p, p), base, tela)); };
+  const aviso = (texto, some) => {   // no próprio visor: o aviso do app fica atrás da tela preta
+    let a = palco.querySelector('.zerro'); if (!texto) { if (a) a.remove(); return; }
+    if (!a) { a = document.createElement('p'); a.className = 'zerro'; a.setAttribute('role', 'alert'); palco.append(a); }
+    a.textContent = texto; if (some) setTimeout(() => a.remove(), 5000);
+  };
+  im.addEventListener('load', () => { zera(); palco.scrollTop = 0; falhou = false; im.style.visibility = ''; aviso(''); });
+  im.addEventListener('error', () => {
+    zera(); falhou = true; im.style.visibility = 'hidden';
+    registraErro('foto: visor', 'a foto não abriu: ' + (path || (lista && lista[i]) || String(src).slice(0, 60)) + ' · ' + (navigator.onLine === false ? 'sem internet' : 'com internet') + ' · origem ' + String(im.src).slice(0, 5));
+    aviso(navigator.onLine === false ? 'Sem internet: a foto não carregou. Feche e abra de novo quando voltar.' : 'Esta foto não abriu: o arquivo pode estar estragado ou em um formato que o aparelho não lê.');
+  });
+  const gira = () => { zera(); palco.scrollTop = 0; classifica(); };   // girar o aparelho zera o zoom
+  addEventListener('resize', gira);
   z.append(palco, barra); document.body.append(z);
   const tq = toqueZoom.t > Date.now() - 1500 ? toqueZoom : { x: innerWidth / 2, y: innerHeight / 2 };   // de onde ela tocou
   if (z.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -12440,9 +12493,9 @@ function abreZoom(src, path, listaFotos) {   // listaFotos: as fotos do álbum (
   const mostraCont = () => { cont.style.visibility = i < 0 || lista.length < 2 ? 'hidden' : ''; cont.textContent = (i + 1) + ' / ' + lista.length; };   // escondido sem sair do lugar: o Salvar e o X ficam sempre à direita
   mostraCont();
   let ocupado = false;
-  const vai = async dir => {   // dir: -1 anterior, +1 seguinte; pula foto que já saiu do repo
+  const vai = async dir => {   // dir: -1 anterior, +1 seguinte; pula foto que já saiu do repo (404); outra falha diz o que houve
     if (i < 0 || ocupado) return; ocupado = true;
-    try { for (let k = i + dir; k >= 0 && k < lista.length; k += dir) { try { const u = await fotoUrl(lista[k]); i = k; im.src = u; mostraCont(); if (im.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) im.animate([{ transform: 'translateX(' + (dir * 60) + '%) scale(.96)' }, { transform: 'none' }], { duration: 280, easing: 'cubic-bezier(.2,.8,.2,1)' }); break; } catch (e) {} } }   // a foto nova entra deslizando do lado (May, 07/11/2026 12:52)
+    try { for (let k = i + dir; k >= 0 && k < lista.length; k += dir) { try { const u = await fotoUrl(lista[k], true); i = k; im.src = u; mostraCont(); if (im.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) im.animate([{ transform: 'translateX(' + (dir * 60) + '%) scale(.96)' }, { transform: 'none' }], { duration: 280, easing: 'cubic-bezier(.2,.8,.2,1)' }); break; } catch (e) { if (e && e.status === 404) continue; aviso(msgCatch('foto: trocar', e, 'abrir a outra foto'), true); break; } } }   // a foto nova entra deslizando do lado (May, 07/11/2026 12:52)
     finally { ocupado = false; }
   };
   salvar.onclick = async e => {
@@ -12456,31 +12509,88 @@ function abreZoom(src, path, listaFotos) {   // listaFotos: as fotos do álbum (
     } catch (err) { if (err && err.name !== 'AbortError') showNote(msgFalha('guardar foto', err, 'guardar a foto', 'A foto não foi guardada no aparelho. Toca de novo.'), true); }
   };
   x.onclick = e => { e.stopPropagation(); fecha(); };
-  const fecha = () => { document.removeEventListener('keydown', esc); if (z.classList.contains('saindo')) return; z.classList.add('saindo'); setTimeout(() => z.remove(), 260); };   // a foto desce e encolhe antes de sair (#110), nunca some do nada
-  const esc = e => { if (e.key === 'Escape') { if (ehReal()) poeReal(false); else fecha(); } else if (ehReal()) return; else if (e.key === 'ArrowLeft') vai(-1); else if (e.key === 'ArrowRight') vai(1); };
+  const fecha = () => { document.removeEventListener('keydown', esc); removeEventListener('resize', gira); clearTimeout(fechaT); if (z.classList.contains('saindo')) return; z.classList.add('saindo'); setTimeout(() => z.remove(), 260); };   // a foto desce e encolhe antes de sair (#110), nunca some do nada
+  const esc = e => { if (e.key === 'Escape') { if (v) desamplia(); else fecha(); } else if (v) return; else if (e.key === 'ArrowLeft') vai(-1); else if (e.key === 'ArrowRight') vai(1); };
   let t0 = null;
   let horiz = null;   // a foto anda junto com o dedo pro lado e só troca quando solta (May, 07/11/2026 15:29: "a foto mexe junto com meu dedo")
-  const temFoto = dir => i >= 0 && i + dir >= 0 && i + dir < lista.length, semMovZ = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  z.addEventListener('touchstart', e => { t0 = e.touches.length === 1 && !ehReal() ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null; horiz = null; }, { passive: true });
+  const temFoto = dir => i >= 0 && i + dir >= 0 && i + dir < lista.length;
+  let gesto = null, dedos = false, foco = null, swT = 0, fechaT = 0, toqueAnt = null, segundo = false, ultimoToque = 0;   // dedos: houve dois nesta sequência, então ela não vira troca nem fechamento
+  const marcaSw = () => { z.dataset.sw = '1'; clearTimeout(swT); swT = setTimeout(() => { delete z.dataset.sw; }, 400); };
+  const esqueceToque = () => { clearTimeout(fechaT); toqueAnt = null; segundo = false; };
+  const baseia = ts => {   // a cada dedo que entra ou sai, o gesto recomeça de onde a foto está
+    gesto = null;
+    if (ts.length > 1) { if (!liga()) return; const a = noPalco(ts[0]), b = noPalco(ts[1]); foco = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; gesto = { n: 2, v0: v, m: foco, d: Math.hypot(a.x - b.x, a.y - b.y) || 1 }; }
+    else if (ts.length === 1 && v) gesto = { n: 1, cru: zoomSolta(v, base, tela), p: noPalco(ts[0]), andou: dedos };
+  };
+  fechaPuxando(z, () => fecha(), () => v ? { scrollTop: 1 } : palco, () => im);   // antes dos gestos daqui: o que a pinça faz na foto vale por último
+  ['gesturestart', 'gesturechange', 'gestureend'].forEach(n => z.addEventListener(n, e => e.preventDefault()));   // Safari: a pinça não amplia a página
+  z.addEventListener('touchstart', e => {
+    const um = e.touches.length === 1;
+    if (um) { dedos = false; segundo = !!toqueAnt && Date.now() - toqueAnt.t < 300; clearTimeout(fechaT); } else { dedos = true; esqueceToque(); im.style.transform = ''; }
+    interrompe();
+    t0 = um && !v ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null; horiz = null;
+    baseia(e.touches);
+  }, { passive: true });
+  z.addEventListener('touchmove', e => {
+    if (e.touches.length > 1) e.preventDefault();
+    if (!gesto || !v) return;
+    if (gesto.n === 2) {
+      if (e.touches.length < 2) return; const a = noPalco(e.touches[0]), b = noPalco(e.touches[1]); foco = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      v = zoomAncora(gesto.v0, zoomElastico(gesto.v0.s * Math.hypot(a.x - b.x, a.y - b.y) / gesto.d, max), gesto.m, foco); desenha(); return;
+    }
+    const p = noPalco(e.touches[0]);
+    if (!gesto.andou) { if (Math.hypot(p.x - gesto.p.x, p.y - gesto.p.y) < 8) return; gesto.andou = true; gesto.p = p; esqueceToque(); }
+    e.preventDefault(); marcaSw();
+    v = zoomPrende({ s: gesto.cru.s, x: gesto.cru.x + p.x - gesto.p.x, y: gesto.cru.y + p.y - gesto.p.y }, base, tela, ZOOM_FOLGA); desenha();
+  }, { passive: false });
+  const solta = e => {
+    ultimoToque = Date.now();
+    if (dedos) marcaSw();
+    if (e.touches.length) { baseia(e.touches); return; }
+    gesto = null; if (v) pousa(zoomFim(v, max, foco || meioTela(), base, tela, rola())); foco = null;
+  };
+  z.addEventListener('touchend', solta); z.addEventListener('touchcancel', e => { t0 = null; if (!v) im.style.transform = ''; solta(e); });
   z.addEventListener('touchmove', e => {
     if (!t0 || semMovZ) return; const dx = e.touches[0].clientX - t0.x, dy = e.touches[0].clientY - t0.y;
-    if (horiz === null) { if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return; horiz = lista.length > 1 && Math.abs(dx) > Math.abs(dy) * 1.2; }
+    if (horiz === null) { if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return; esqueceToque(); horiz = lista.length > 1 && Math.abs(dx) > Math.abs(dy) * 1.2; }
     if (!horiz) return;
     const k = temFoto(dx < 0 ? 1 : -1) ? 1 : .3; im.style.transition = 'none'; im.style.transform = 'translateX(' + (dx * k) + 'px) scale(' + (1 - Math.min(.06, Math.abs(dx) / 3000)) + ')';
   }, { passive: true });
   z.addEventListener('touchend', e => {
     if (!t0) return; const t = e.changedTouches[0], dx = t.clientX - t0.x, dy = t.clientY - t0.y; t0 = null;
     if (horiz || (semMovZ && Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5)) {
-      z.dataset.sw = '1'; setTimeout(() => { delete z.dataset.sw; }, 400);
+      marcaSw(); esqueceToque();
       const dir = dx < 0 ? 1 : -1;
-      if (Math.abs(dx) > 60 && temFoto(dir)) { if (semMovZ) { vai(dir); return; } im.style.transition = 'transform .18s ease-in'; im.style.transform = 'translateX(' + (-dir * innerWidth) + 'px)'; setTimeout(() => { im.style.transition = 'none'; im.style.transform = ''; vai(dir); }, 180); }
+      if (Math.abs(dx) > 60 && temFoto(dir)) { if (semMovZ) { vai(dir); return; } im.style.transition = 'transform .18s ease-in'; im.style.transform = 'translateX(' + (-dir * innerWidth) + 'px)'; saindoFoto = true; setTimeout(() => { saindoFoto = false; im.style.transition = 'none'; im.style.transform = ''; vai(dir); }, 180); }
       else { im.style.transition = 'transform .25s cubic-bezier(.2,.8,.2,1)'; im.style.transform = ''; }
       horiz = null; return;
     }
-    if (Math.abs(dy) > 12) { z.dataset.sw = '1'; setTimeout(() => { delete z.dataset.sw; }, 400); }   // puxar pra baixo: quem fecha é o fechaPuxando, seguindo o dedo
+    if (Math.abs(dy) > 12) { marcaSw(); esqueceToque(); }   // puxar pra baixo: quem fecha é o fechaPuxando, seguindo o dedo
   });
-  z.onclick = () => { if (!z.dataset.sw && !ehReal()) fecha(); };
-  fechaPuxando(z, fecha, () => ehReal() ? { scrollTop: 1 } : palco, () => im);
+  // toque: espera o possível segundo (amplia / volta) antes de fechar; clique do computador fecha na hora, como sempre
+  z.onclick = e => {
+    if (z.dataset.sw) return;
+    if (Date.now() - ultimoToque > 800) { if (!v) fecha(); return; }
+    if (segundo && toqueAnt && Math.hypot(e.clientX - toqueAnt.x, e.clientY - toqueAnt.y) < 40) { esqueceToque(); duplo(noPalco(e)); return; }
+    esqueceToque(); toqueAnt = { t: Date.now(), x: e.clientX, y: e.clientY };
+    fechaT = setTimeout(() => { toqueAnt = null; if (!v) fecha(); }, 260);
+  };
+  // computador: a rodinha amplia no ponto do mouse (no print comprido ela rola; Ctrl + rodinha amplia) e arrastar passeia
+  let rodaT = 0;
+  z.addEventListener('wheel', e => {
+    if (!v && rola() && !e.ctrlKey) return;
+    e.preventDefault(); interrompe(); if (!v && (e.deltaY >= 0 || !liga())) return;
+    const p = noPalco(e), s = Math.min(max, Math.max(1, v.s * Math.exp(-e.deltaY * (e.deltaMode === 1 ? 16 : 1) * (e.ctrlKey ? .01 : .0016))));
+    v = zoomPrende(zoomAncora(v, s, p, p), base, tela); desenha();
+    clearTimeout(rodaT); rodaT = setTimeout(() => { if (v && !gesto) chega(zoomFim(v, max, p, base, tela, rola())); }, 160);
+  }, { passive: false });
+  palco.addEventListener('pointerdown', e => {
+    if (e.pointerType !== 'mouse' || e.button || !v) return; e.preventDefault(); interrompe(); if (!v) return;
+    const cru = zoomSolta(v, base, tela), x0 = e.clientX, y0 = e.clientY; let andou = false;
+    const move = ev => { if (!v || (!andou && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 4)) return; andou = true; v = zoomPrende({ s: cru.s, x: cru.x + ev.clientX - x0, y: cru.y + ev.clientY - y0 }, base, tela, ZOOM_FOLGA); desenha(); };
+    const fim = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', fim); removeEventListener('pointercancel', fim); if (andou) marcaSw(); if (v) pousa(zoomFim(v, max, meioTela(), base, tela, rola())); };
+    addEventListener('pointermove', move); addEventListener('pointerup', fim); addEventListener('pointercancel', fim);
+  });
   document.addEventListener('keydown', esc);
 }
 // Nova conversa: popup da própria página com nome e foto do grupo
