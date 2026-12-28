@@ -11214,27 +11214,31 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
     const rlGrava = async (p, t, novo, repinta, desfazendo) => {
       const k = rlChave(p, t), ant = rlDec(p, t), ver = (t || p.video).versao || 1, nome = (t ? (t.id === 'legenda' ? 'legenda' : 'trilha "' + t.nome + '"') : 'vídeo') + ' de ' + p.titulo + ' (versão ' + ver + ')', dono = t ? (t.dono || 'Orfeu') : (p.video.dono || 'Hermes');
       const nv = await gravaJson(RM_ARQ, dd => { dd.decisoes = dd.decisoes || {}; if (novo) dd.decisoes[k] = novo; else delete dd.decisoes[k]; }, 'Reels: ' + (desfazendo ? 'desfez ' : novo.status === 'aprovado' ? 'aprovou ' : 'pediu ajuste em ') + k + ' pelo app', { decisoes: {} });
-      if (!nv) { showNote(msgGrava('guardar a decisão'), true); return; }
+      if (!nv) { showNote(msgGrava('guardar a decisão'), true); return false; }
       RM = nv; repinta(); rlMonta();
       const lin = desfazendo ? ' Desfeito no Estúdio de criação: ' + nome + ' (vale o de antes, ignora a linha anterior).' : novo.status === 'aprovado' ? ' Aprovado no Estúdio de criação: ' + nome + '.' : ' Ajuste pedido no Estúdio de criação, ' + nome + ': ' + novo.nota;
       gravaLinha(GERAL.arq, '- [' + stamp(new Date()) + '] @' + dono + lin);
       if (!desfazendo) edFaixaDesfazer(novo.status === 'aprovado' ? 'Aprovado' : 'Ajuste pedido', () => rlGrava(p, t, ant, repinta, true));
+      return true;
     };
     const rlAjuste = (p, t, repinta) => {
-      const ov = elD('div', 'fixa-pop rl-pop'), card = elD('div', 'pp-card'), ops = elD('div', 'pp-ops'), ta = elD('textarea', 'rl-ta'); ov.style.setProperty('--c', '#D6245F'); rlTema(ov); ta.placeholder = 'Ex.: música mais baixa na fala, trocar a capa'; ta.setAttribute('aria-label', 'O que ajustar');
-      const sim = bt('pp-op rec', 'Mandar', () => { const n = ta.value.trim().replace(/\s+/g, ' '); if (!n) { ta.focus(); return; } ov.remove(); rlGrava(p, t, { status: 'ajuste', quando: edAgora(), nota: n }, repinta); });
-      ops.style.marginTop = '16px'; ops.append(bt('pp-op volta-nao', 'Agora não', () => ov.remove()), sim); card.append(elD('div', 'pp-perg', 'O que ajustar?'), ta, ops); ov.append(card); ov.onclick = e => { if (e.target === ov && !ta.value.trim()) ov.remove(); }; document.body.append(ov); ta.focus();
+      const ov = elD('div', 'fixa-pop rl-pop'), card = elD('div', 'pp-card'), ops = elD('div', 'pp-ops'), ta = elD('textarea', 'rl-ta'); ov.style.setProperty('--c', '#D6245F'); rlTema(ov); ta.placeholder = 'Ex.: música mais baixa na fala, trocar a capa'; ta.setAttribute('aria-label', 'O que ajustar'); const msg = elD('small', 'rl-novo-msg'); msg.setAttribute('role', 'alert');
+      const sim = bt('pp-op rec', 'Mandar', async () => { const n = ta.value.trim().replace(/\s+/g, ' '); if (!n) { ta.focus(); return; } if (sim.disabled) return; sim.disabled = true; sim.textContent = 'Mandando...'; msg.textContent = '';
+        if (await rlGrava(p, t, { status: 'ajuste', quando: edAgora(), nota: n }, repinta)) { ov.remove(); return; }
+        sim.disabled = false; sim.textContent = 'Mandar'; msg.textContent = msgGrava('guardar a decisão') + ' O que você escreveu continua aqui.'; });   // M1 (F12): o popup só fecha com a decisão gravada
+      ops.style.marginTop = '16px'; ops.append(bt('pp-op volta-nao', 'Agora não', () => ov.remove()), sim); card.append(elD('div', 'pp-perg', 'O que ajustar?'), ta, msg, ops); ov.append(card); ov.onclick = e => { if (e.target === ov && !ta.value.trim()) ov.remove(); }; document.body.append(ov); ta.focus();
     };
     const rlCopia = s => { const velho = () => { try { const ta = elD('textarea'); ta.value = s; ta.style.cssText = 'position:fixed;top:-9999px;left:-9999px'; document.body.append(ta); ta.focus(); ta.select(); document.execCommand('copy'); ta.remove(); } catch (e) { showNote('Não copiou. Segura o dedo no texto pra selecionar.', true); } }; try { navigator.clipboard.writeText(s).catch(velho); } catch (e) { velho(); } showNote('Copiada'); };   // Safari do iPhone: writeText direto no toque, sem await antes
     const rlEdita = (p, repinta) => {
-      const ov = elD('div', 'fixa-pop rl-pop'), card = elD('div', 'pp-card'), ops = elD('div', 'pp-ops'), ta = elD('textarea', 'rl-ta rl-ta-leg'); ov.style.setProperty('--c', '#D6245F'); rlTema(ov); ta.value = rlLegTx(p); ta.setAttribute('aria-label', 'Legenda'); const veio = ta.value;
+      const ov = elD('div', 'fixa-pop rl-pop'), card = elD('div', 'pp-card'), ops = elD('div', 'pp-ops'), ta = elD('textarea', 'rl-ta rl-ta-leg'); ov.style.setProperty('--c', '#D6245F'); rlTema(ov); ta.value = rlLegTx(p); ta.setAttribute('aria-label', 'Legenda'); const veio = ta.value, msg = elD('small', 'rl-novo-msg'); msg.setAttribute('role', 'alert');
       const sim = bt('pp-op rec', 'Guardar', async () => {
-        const n = ta.value.trim(); if (!n) { ta.focus(); return; } ov.remove(); if (n === rlLegTx(p)) return;
+        const n = ta.value.trim(); if (!n) { ta.focus(); return; } if (sim.disabled) return; if (n === rlLegTx(p)) { ov.remove(); return; }
+        sim.disabled = true; sim.textContent = 'Guardando...'; msg.textContent = '';
         const nv = await gravaJson(RM_ARQ, dd => { dd.legendas = dd.legendas || {}; dd.legendas[p.id] = { texto: n, quando: edAgora(), versao: p.legenda.versao || 1 }; }, 'Reels: editou a legenda de ' + p.id + ' pelo app', { decisoes: {} });
-        if (!nv) { showNote(msgGrava('guardar a legenda'), true); return; }
-        RM = nv; repinta(); gravaLinha(GERAL.arq, '- [' + stamp(new Date()) + '] @' + (p.legenda.dono || 'Orfeu') + ' Legenda editada no Estúdio de criação (' + p.titulo + '): ' + n.replace(/\s+/g, ' '));
+        if (!nv) { sim.disabled = false; sim.textContent = 'Guardar'; msg.textContent = msgGrava('guardar a legenda') + ' O que você escreveu continua aqui.'; showNote(msgGrava('guardar a legenda'), true); return; }   // M1 (F12)
+        ov.remove(); RM = nv; repinta(); gravaLinha(GERAL.arq, '- [' + stamp(new Date()) + '] @' + (p.legenda.dono || 'Orfeu') + ' Legenda editada no Estúdio de criação (' + p.titulo + '): ' + n.replace(/\s+/g, ' '));
       });
-      ops.style.marginTop = '16px'; ops.append(bt('pp-op volta-nao', 'Agora não', () => ov.remove()), sim); card.append(elD('div', 'pp-perg', 'Editar a legenda'), ta, ops); ov.append(card); ov.onclick = e => { if (e.target === ov && ta.value === veio) ov.remove(); }; document.body.append(ov); ta.focus();
+      ops.style.marginTop = '16px'; ops.append(bt('pp-op volta-nao', 'Agora não', () => ov.remove()), sim); card.append(elD('div', 'pp-perg', 'Editar a legenda'), ta, msg, ops); ov.append(card); ov.onclick = e => { if (e.target === ov && ta.value === veio) ov.remove(); }; document.body.append(ov); ta.focus();
     };
     const rlLinha = (p, t, repinta) => {
       const L = elD('section', 'rl-lin'), top = elD('div', 'rl-lin-top'), tx = elD('div'), d = rlDec(p, t), ver = (t || p.video).versao, lg = t && t.id === 'legenda', ed = lg && ((RM && RM.legendas) || {})[p.id];
