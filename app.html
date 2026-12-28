@@ -342,7 +342,7 @@ function pedeChaveNaCara() {
   fundo.className = 'chave-cara'; card.className = 'chave-card'; t.textContent = 'A chave do GitHub venceu'; p.textContent = 'Cola aqui a chave nova pra o app voltar a funcionar.';
   inp.type = 'password'; inp.placeholder = 'Chave nova'; inp.autocomplete = 'off'; inp.spellcheck = false; ok.type = 'button'; ok.textContent = 'Guardar chave'; err.className = 'chave-erro';
   ok.onclick = async () => { const nova = inp.value.trim(); if (!nova) { inp.focus(); return; } const velha = token; ok.disabled = true; ok.textContent = 'Conferindo…'; err.textContent = '';
-    token = nova; try { await carregaLista(true); store.set('gh-token', nova); fundo.remove(); start(); avisoCurto('Chave nova salva'); }
+    token = nova; try { await carregaLista(true); store.set('gh-token', nova); fundo.remove(); start(); retomaGuardados(); avisoCurto('Chave nova salva'); }
     catch (e) { token = velha; ok.disabled = false; ok.textContent = 'Guardar chave'; if (!recusouChave(e)) registraErro('conferir a chave nova', e, e && e.status); err.textContent = recusouChave(e) ? 'Essa chave não abriu o repositório. Confere e cola de novo.' : msgErro(e || {}, 'conferir a chave'); } };
   inp.addEventListener('keydown', e => { if (e.key === 'Enter') ok.click(); });
   card.append(t, p, inp, ok, err); fundo.append(card); document.body.append(fundo); setTimeout(() => inp.focus(), 50);
@@ -897,10 +897,12 @@ async function copiaTexto(texto) {
   let ok = true;
   try { await navigator.clipboard.writeText(texto); }
   catch (e) {
+    const foco = document.activeElement, ta = document.createElement('textarea'); ok = false;
     try {
-      const ta = document.createElement('textarea'); ta.value = texto; ta.style.position = 'fixed'; ta.style.top = '-9999px'; ta.style.left = '-9999px';
-      document.body.append(ta); ta.focus(); ta.select(); document.execCommand('copy'); ta.remove();
-    } catch (e2) { ok = false; }
+      ta.value = texto; ta.style.position = 'fixed'; ta.style.top = '-9999px'; ta.style.left = '-9999px';
+      document.body.append(ta); ta.focus(); ta.select(); ok = document.execCommand('copy') === true;
+    } catch (e2) { registraErro('copiar texto', e2); }
+    finally { ta.remove(); if (foco && foco.focus) foco.focus({ preventScroll: true }); }   // o textarea rouba o foco (fechava o teclado)
   }
   showNote(ok ? 'Copiado!' : 'Não foi possível copiar. Segura o dedo no texto pra selecionar.', !ok);
   return ok;   // P5-29 (28/12): quem chama sabe se copiou (o "Copiar prompt" da Obra mostrava "Copiado" junto com o aviso de que não copiou)
@@ -2026,8 +2028,8 @@ async function enviar(p, el) {
     }
   } finally {
     p.pondoLinha = false; p.corta = null;
-    // B1: esta linha agora é desta mensagem: outra pendente com o mesmo texto passa a contar uma a mais antes de se dar por gravada
-    if (ok) Object.values(pendentes).forEach(({ p: q }) => { if (q === p || q.arq !== p.arq) return; const iguais = (p.linhas || []).filter(l => [q.linhas, ...(q.linhasAntes || [])].some(x => x && x.includes(l))); if (!iguais.length) return; q.antes = q.antes || {}; iguais.forEach(l => { q.antes[l] = (q.antes[l] || 0) + 1; }); guardaPendente(q); });
+    // B1: esta linha agora é desta mensagem: outra pendente com o mesmo texto passa a contar uma a mais antes de se dar por gravada (se a contagem dela já não incluía esta: contar 2 vezes gravava a mesma linha 3 vezes)
+    if (ok) Object.values(pendentes).forEach(({ p: q }) => { if (q === p || q.arq !== p.arq) return; const iguais = (p.linhas || []).filter(l => [q.linhas, ...(q.linhasAntes || [])].some(x => x && x.includes(l))); if (!iguais.length) return; q.antes = q.antes || {}; iguais.forEach(l => { if ((q.antes[l] || 0) <= ((p.antes || {})[l] || 0)) q.antes[l] = (q.antes[l] || 0) + 1; }); guardaPendente(q); });
     if (ok) { apagaDaFila(p); delete pendentes[p.id]; tiraPendente(p.id); el.remove(); desenhaEscrita(p.arq, ok); Som.foi(); relataFalhas(); if (p.arq === GERAL.arq && FILE === GERAL.arq) mostraJuntando(); if (seloFalhou) { seloFalhou = false; checaStatus(true); } }   // v854: o GitHub acabou de aceitar a mensagem: se o selo do topo ainda mostra falha, relê agora e mostra a resposta de verdade   // v853: "Juntando" só depois que o GitHub aceitou a mensagem (envio normal, áudio e reenvio); falhou = só o balão "não foi: motivo" e o aviso com o motivo
     else if (p.descartado) { p.fotos.forEach(f => { delete f.b64; }); }   // descartado: calado, sem balão "não foi" nem registro de falha; solta a memória do arquivo
     else { registraFalha(p, erro, trilha); guardaPendente(p); marcaPend(el, p, true); if (FILE === p.arq && !el.isConnected) recolocaPendentes(); if (FILE === p.arq) showNote(erro && erro.audioPerdido ? 'O áudio não ficou guardado no aparelho. Descarta e grava de novo.' : erro && erro.arquivoPerdido ? 'A foto ou o vídeo não ficou guardado no aparelho e se perdeu. Descarta este balão e escolhe de novo.' : msgErro(erro || {}, p.audio && !p.audio.subiu ? 'mandar o áudio' : 'salvar'), true); }   // v827: o aviso só aparece na conversa do item (o balão dele já mostra o motivo)
@@ -3078,14 +3080,22 @@ function carregaFixas() {
 }
 let gravandoN = 0;   // C1 (28/12): gravações no ar agora (gravaFixa, gravaLinha, gravaJson, criaArquivo, gravaComSha e a fila do edAbre); a atualização automática e a saída pra outra página só acontecem com zero
 const gravandoAlgo = () => gravandoN > 0 || avisosQuadro.size > 0;
+// Defeito só vale com a leitura completa (bytes = tamanho do arquivo) e conteúdo que não é um objeto JSON: aí segue vazio e a gravação conserta o arquivo (o anterior fica no histórico do git).
+// Leitura vazia ou grande demais é o conteudoSeguro que barra; leitura cortada estoura e tenta de novo. Nenhuma das duas grava por cima.
+function leFixas(j) {
+  const txt = conteudoSeguro(j); let atual, causa;
+  try { atual = JSON.parse(txt); if (atual && typeof atual === 'object' && !Array.isArray(atual)) return { atual }; causa = new Error('não é um objeto'); } catch (e) { causa = e; }
+  const veio = atob(j.content.replace(/\n/g, '')).length; if (veio !== j.size) throw Object.assign(new Error('fixas.json veio cortado (' + veio + ' de ' + j.size + ' bytes)'), { rede: true });
+  registraErro('fixas.json com defeito: regravado (' + j.size + ' bytes, sha ' + String(j.sha).slice(0, 7) + ')', causa); return { atual: {}, defeito: true };
+}
 async function gravaFixa(k, on) {   // lê o mais novo e grava por cima com o sha dele; 409 = alguém gravou junto, tenta de novo (escada única)
-  gravandoN++; try {
+  let defeito = false; gravandoN++; try {
   ultimaFalhaGrava = null;
   for (let t = 0; t < TENTATIVAS; t++) {
     try {
       const r = await api(apiDe(ARQ_FIXAS)); let atual = {}, sha;
-      if (r.ok) { const j = await r.json(); sha = j.sha; atual = JSON.parse(conteudoSeguro(j) || '{}'); } else if (r.status !== 404) throw erroDe(r.status, { gh: r.gh });
-      Object.keys(atual).forEach(c => { if (Date.now() - Date.parse(atual[c].em) > 30 * 864e5) delete atual[c]; });   // 30 dias e some
+      if (r.ok) { const j = await r.json(); sha = j.sha; const lido = leFixas(j); atual = lido.atual; if (lido.defeito) defeito = true; } else if (r.status !== 404) throw erroDe(r.status, { gh: r.gh });
+      Object.keys(atual).forEach(c => { if (!atual[c] || Date.now() - Date.parse(atual[c].em) > 30 * 864e5) delete atual[c]; });   // 30 dias e some
       atual[k] = { on, em: new Date().toISOString(), por: 'may' };
       const corpo = { message: (on ? 'fixa ' : 'desafixa ') + 'mensagem na Geral', content: b64encode(JSON.stringify(atual, null, 1)) }; if (sha) corpo.sha = sha;
       const w = await api(apiDe(ARQ_FIXAS), { method: 'PUT', body: JSON.stringify(corpo) });
@@ -3098,7 +3108,7 @@ async function gravaFixa(k, on) {   // lê o mais novo e grava por cima com o sh
     await espera(t);
   }
   return false;
-  } finally { gravandoN--; }
+  } finally { gravandoN--; if (defeito) showNote('As fixadas antigas não puderam ser lidas (arquivo com defeito). O que estava nele continua no histórico do GitHub. Fixa de novo as que fizerem falta.', true); }
 }
 let fixaInsegura = false;
 function marcaFixa(k, on) { fixaLocal = fixaLocal.filter(x => Date.now() - x.em < 120000 && x.k !== k); if (on !== null) fixaLocal.push({ k, on, em: Date.now() }); try { localStorage.setItem('fixa-local', JSON.stringify(fixaLocal)); } catch (e) {} }
@@ -3112,7 +3122,7 @@ function estadoFixa(items) {   // chave -> momento em que foi fixada (a mais rec
   });
   // F8 A1: resposta dela ainda no aparelho (na fila ou "não foi") já solta a fixada: não pede a mesma resposta duas vezes. Descartou o balão, a pergunta volta
   Object.values(pendentes).forEach(({ p }) => { if (p.re && p.arq === GERAL.arq) { const b = baseFixa(p.re.nome, p.re.trecho); ev.push({ b, on: false, t: Math.max(p.em, (ultOn[b] || 0) + 1) }); } });
-  Object.keys(FIXAS).forEach(k => ev.push({ k, on: !!FIXAS[k].on, t: Date.parse(FIXAS[k].em) || 0 }));
+  Object.keys(FIXAS).forEach(k => FIXAS[k] && ev.push({ k, on: !!FIXAS[k].on, t: Date.parse(FIXAS[k].em) || 0 }));
   fixaLocal.filter(x => Date.now() - x.em < 120000).forEach(x => ev.push({ k: x.k, on: x.on, t: x.em }));
   ev.sort((a, b) => a.t - b.t);
   const st = {};
@@ -3673,7 +3683,7 @@ function askToken() {
   feed.replaceChildren(document.getElementById('setup-tpl').content.cloneNode(true));
   document.getElementById('salvar-token').onclick = async () => {
     token = document.getElementById('token').value.trim(); if (!token) return;
-    try { await carregaLista(true); store.set('gh-token', token); start(); }
+    try { await carregaLista(true); store.set('gh-token', token); start(); retomaGuardados(); }
     catch (e) {
       token = '';
       if (recusouChave(e)) { askToken(); showNote('Essa chave não abriu o repositório Inst. Confere e cola de novo.', true); return; }
@@ -6860,7 +6870,8 @@ function abreMusica(m) {
     const sobeGrav = async id => {   // sobe o áudio, grava em gravacoes[] e só então solta do aparelho; falhou = fica guardado com "Tentar de novo"
       let p = pendMus().find(x => x.id === id); if (!p || subindo.has(id)) return; subindo.add(id); pinta();
       const acerta = v => { p = Object.assign(p, v); poePend(pendMus().map(x => x.id === id ? p : x)); }, sai = (msg, err) => { subindo.delete(id); pinta(); if (msg) showNote(msg, err); };
-      const blob = memGrav.get(id) || await audioGuardado(id); if (!blob && !p.arq) { poePend(pendMus().filter(x => x.id !== id)); return sai('Esse áudio não está mais no aparelho.', true); }
+      let blob; try { blob = p.arq ? null : memGrav.get(id) || await audioGuardado(id); } catch (e) { acerta({ falhou: edAgora() }); registraErro('música: ler o áudio guardado', e && e.causa ? e.causa : e); return sai('O aparelho não respondeu ao ler o áudio. Ele continua guardado: toca em "Tentar de novo". Se repetir, fecha o app e abre de novo.', true); }   // M1 (revisão 28/12): leitura do aparelho que falha não deixa a gravação presa em "Subindo"; já subiu (p.arq) nem precisa ler
+      if (!blob && !p.arq) { poePend(pendMus().filter(x => x.id !== id)); return sai('Esse áudio não está mais no aparelho.', true); }
       if (!p.arq) { const tentou = !!p.arqT, arq = p.arqT || nomeArq('musica/audios', new Date(), 0, p.ext); if (!tentou) acerta({ arqT: arq });   // MU5: o nome do arquivo é escolhido uma vez e guardado antes do envio; repetir não cria outro arquivo
         try { if (!blob) throw Object.assign(new Error('áudio perdido'), { audioPerdido: true }); const b64 = await new Promise((ok, erro) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1] || ''); fr.onerror = erro; fr.readAsDataURL(blob); }); try { await criaArquivo(apiDe(arq), { message: 'Música: ideia gravada pelo app', content: b64 }, 'música: subir áudio'); } catch (e) { if (!(tentou && e && e.status === 422)) throw e; } acerta({ arq }); }   // 422 numa repetição = o arquivo da tentativa anterior já está lá
         catch (e) { if (e && e.audioPerdido) { poePend(pendMus().filter(x => x.id !== id)); return sai('Esse áudio não está mais no aparelho.', true); } acerta({ falhou: edAgora() }); return sai(msgCatch('música: subir áudio', e, 'subir o áudio') + (memGrav.has(id) && semGuarda.has(id) ? ' Ele está só na memória: não feche o app e toca em "Tentar de novo".' : ' Ficou guardado no aparelho.'), true); } }
