@@ -895,6 +895,7 @@ async function copiaTexto(texto) {
     } catch (e2) { ok = false; }
   }
   showNote(ok ? 'Copiado!' : 'Não foi possível copiar. Segura o dedo no texto pra selecionar.', !ok);
+  return ok;   // P5-29 (28/12): quem chama sabe se copiou (o "Copiar prompt" da Obra mostrava "Copiado" junto com o aviso de que não copiou)
 }
 // Menu de opções da mensagem (igual WhatsApp: toca a setinha, abre "Copiar"). Um popup só, reaproveitado,
 // reposicionado perto do botão tocado — mais leve que ter um popup por mensagem.
@@ -7282,7 +7283,7 @@ function abreObra(m) {
         if (x.estado) el.append(elD('span', 'ob-chip' + (/escolhid|comprad/.test(x.estado) ? ' ok' : ''), x.comprado ? 'comprado ' + x.comprado.slice(0, 5) + ' às ' + x.comprado.slice(11, 16) + (x.valor_comprado ? ' · ' + x.valor_comprado : '') : x.estado));
         if (O) { const cb = elD('button', 'ob-anotar ob-comprei', x.comprado ? 'Desfazer comprado' : 'Marcar comprado'); cb.type = 'button';   // Compras: marcar comprado com dia e hora (Sigma #151, 12/11/2026); desfazer volta o estado de antes
           const grava = async v => { const antes = { estado: x.estado, comprado: x.comprado, estado_antes: x.estado_antes, valor_comprado: x.valor_comprado }; Object.assign(x, v); pinta(0); const des = O.desC || (O.desC = []), volta = () => Object.assign(x, antes); des.push(volta); O.aoMudar = () => { des.splice(0).reverse().forEach(f => f()); pinta(0); }; const p = O.op({ tipo: 'edita', id: chaveC(x), v, quando: edAgora() }, x.comprado ? 'Obra: ' + (x.titulo || 'peça') + ' marcada comprada pelo app' : 'Obra: comprado desfeito pelo app'); O.enviando.then(() => { const i = des.indexOf(volta); if (i >= 0) des.splice(i, 1); if (!des.length) O.aoMudar = null; }); await p; };   // P5-12 (28/12): o "voltar" de cada comprado só vale enquanto o envio DELE está na fila. Antes ficava para sempre (a falha de qualquer gravação posterior da Obra desmarcava na tela uma peça já gravada) e só o último toque voltava
-          cb.onclick = ev => { ev.stopPropagation(); if (x.comprado) return grava({ comprado: '', estado: x.estado_antes || 'escolhido', estado_antes: '', valor_comprado: '' });   // feito = dia e hora automáticos + valor opcional (regra da casa, Sigma #151 rodada 2)
+          cb.onclick = ev => { ev.stopPropagation(); if (x.comprado) return grava({ comprado: '', estado: x.estado_antes != null ? x.estado_antes : 'escolhido', estado_antes: '', valor_comprado: '' });   // P5-29 (28/12): estado_antes vazio = a peça não tinha estado e volta sem (antes virava "escolhido" e entrava em "Falta comprar"); sem o campo (comprado marcado por robô) continua "escolhido"     // feito = dia e hora automáticos + valor opcional (regra da casa, Sigma #151 rodada 2)
             edFormulario({ titulo: 'Comprado · ' + (x.titulo || 'peça'), campos: [{ nome: 'valor_comprado', rotulo: 'Quanto pagou (opcional)', tipo: 'valor' }], aoSalvar: async f => grava({ comprado: edAgora(), estado_antes: x.estado || '', estado: 'comprado', valor_comprado: String(f.valor_comprado || '').trim() }) }); };
           el.append(cb); }
         el.append(fonte(x.fonte));
@@ -7322,7 +7323,7 @@ function abreObra(m) {
             };
             bCopia.onclick = async () => {
               const t = String(x.prompt || '').trim(); if (!t) { showNote('Esta imagem ainda não tem prompt.', true); return; }
-              await copiaTexto(t); bCopia.classList.add('ok'); bCopia.innerHTML = icone('check') + ' Copiado'; setTimeout(() => { bCopia.classList.remove('ok'); bCopia.innerHTML = icone('clipboard') + ' Copiar prompt'; }, 1800);
+              if (!(await copiaTexto(t))) return; bCopia.classList.add('ok'); bCopia.innerHTML = icone('check') + ' Copiado'; setTimeout(() => { bCopia.classList.remove('ok'); bCopia.innerHTML = icone('clipboard') + ' Copiar prompt'; }, 1800);
             };
             bs.append(bSalva, bCopia); cd.append(elD('h3', 'ob-pl-tit', x.titulo || ''), im, bs); g.append(cd);
           });
