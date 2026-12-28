@@ -56,7 +56,7 @@
   <div class="mencoes" id="mencoes" hidden></div>
   <div class="juntando" id="juntando" role="status" hidden>Juntando suas mensagens… pode mandar mais, eu leio tudo de uma vez.</div>
   <form id="composer" autocomplete="off" hidden>
-    <button type="button" id="foto" class="clip" aria-label="Enviar foto da galeria">
+    <button type="button" id="foto" class="clip" aria-label="Anexar foto, vídeo ou arquivo">
       <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M21 12.5 12.6 20.9a5.5 5.5 0 0 1-7.8-7.8l8.5-8.5a3.7 3.7 0 0 1 5.2 5.2l-8.5 8.5a1.8 1.8 0 0 1-2.6-2.6l7.8-7.8"/></svg>
     </button>
     <input type="file" id="arquivo" accept="image/*,video/*,.zip,application/zip,application/x-zip-compressed,.pdf,application/pdf,audio/*,.mp3,.m4a,.wav,.aac,.ogg,.flac" multiple hidden>
@@ -92,9 +92,9 @@
 <template id="setup-tpl">
   <div class="setup">
     <strong>Primeira vez neste aparelho</strong>
-    <span>Cola a chave do GitHub (token com acesso só ao repositório Inst). Ela fica guardada só neste aparelho.</span>
+    <span>Cola a chave do app. Ela fica guardada só neste aparelho.</span>
     <input id="token" type="password" aria-label="Chave do GitHub" placeholder="github_pat_…" autocomplete="off">
-    <button id="salvar-token" type="button">Salvar chave</button>
+    <button id="salvar-token" type="button">Guardar chave</button>
   </div>
 </template>
 
@@ -337,11 +337,11 @@ function chaveVenceu() {
 function pedeChaveNaCara() {
   if (document.querySelector('.chave-cara')) return;
   const fundo = document.createElement('div'), card = document.createElement('div'), t = document.createElement('b'), p = document.createElement('p'), inp = document.createElement('input'), ok = document.createElement('button'), err = document.createElement('p');
-  fundo.className = 'chave-cara'; card.className = 'chave-card'; t.textContent = 'A chave do GitHub venceu'; p.textContent = 'Cola aqui a chave nova para o app voltar a funcionar.';
-  inp.type = 'password'; inp.placeholder = 'Chave nova'; inp.autocomplete = 'off'; inp.spellcheck = false; ok.type = 'button'; ok.textContent = 'Salvar chave'; err.className = 'chave-erro';
+  fundo.className = 'chave-cara'; card.className = 'chave-card'; t.textContent = 'A chave do GitHub venceu'; p.textContent = 'Cola aqui a chave nova pra o app voltar a funcionar.';
+  inp.type = 'password'; inp.placeholder = 'Chave nova'; inp.autocomplete = 'off'; inp.spellcheck = false; ok.type = 'button'; ok.textContent = 'Guardar chave'; err.className = 'chave-erro';
   ok.onclick = async () => { const nova = inp.value.trim(); if (!nova) { inp.focus(); return; } const velha = token; ok.disabled = true; ok.textContent = 'Conferindo…'; err.textContent = '';
     token = nova; try { await carregaLista(true); store.set('gh-token', nova); fundo.remove(); start(); avisoCurto('Chave nova salva'); }
-    catch (e) { token = velha; ok.disabled = false; ok.textContent = 'Salvar chave'; err.textContent = 'Essa chave não abriu o repositório. Confere e cola de novo.'; } };
+    catch (e) { token = velha; ok.disabled = false; ok.textContent = 'Guardar chave'; err.textContent = 'Essa chave não abriu o repositório. Confere e cola de novo.'; } };
   inp.addEventListener('keydown', e => { if (e.key === 'Enter') ok.click(); });
   card.append(t, p, inp, ok, err); fundo.append(card); document.body.append(fundo); setTimeout(() => inp.focus(), 50);
 }
@@ -357,13 +357,16 @@ function msgErro(e, acao) {
   if (e.rede || navigator.onLine === false) return 'Sem internet. Não foi possível ' + acao + '.';
   if (e.timeout) return 'O GitHub demorou demais. Não foi possível ' + acao + ', tenta de novo.';
   if (e.status >= 500) return 'O GitHub está instável agora. Não foi possível ' + acao + ', tenta daqui a pouco.';
-  if (e.status === 404) return 'Não foi possível ' + acao + ': o arquivo não está no repositório (foi apagado ou mudou de lugar).';
+  if (e.status === 404) return 'Não foi possível ' + acao + ': o arquivo não foi encontrado (foi apagado ou mudou de lugar).';
   if (e instanceof SyntaxError) return 'Não foi possível ' + acao + ': o arquivo veio com defeito. Abre de novo; se continuar, ele precisa ser regravado.';
   if (e.status === 409) return 'Outra gravação aconteceu ao mesmo tempo e tentei ' + TENTATIVAS + ' vezes. Toca para\u00a0tentar\u00a0de\u00a0novo.';
   if (e.status === 422) return 'O GitHub não aceitou o pedido para ' + acao + ' (o arquivo mudou). Abre a tela de novo e tenta outra vez.';
   if (e.status) return 'Não foi possível ' + acao + ': o GitHub não aceitou o pedido. Abre de novo daqui a pouco e tenta outra vez.';
   return 'Não foi possível ' + acao + '. O GitHub não respondeu direito; abre de novo daqui a pouco.';
 }
+const qt = (n, um, varios) => n + ' ' + (+n === 1 ? um : varios);   // T1: conta com o nome no número certo
+// T5: erro de rede/GitHub diz a causa (msgCatch); o resto (foto ou arquivo que não abre) diz a saída; os dois vão pro registro
+const msgFalha = (tela, e, acao, saida) => { const m = msgCatch(tela, e, acao); return e && (e.status || e.rede || e.timeout) || navigator.onLine === false ? m : saida; };
 // versão curta pro selo de status no topo
 const msgGrava = acao => msgErro(ultimaFalhaGrava || {}, acao);   // v831: a causa REAL da última gravação que não deu (chave, sem internet, demora, GitHub instável...), nunca "confere a internet" fixo
 const msgCatch = (tela, e, acao) => { try { registraErro(tela, e == null || e === 0 ? 'falhou' : e, e && e.status); } catch (x) {} return msgErro(e && typeof e === 'object' ? e : {}, acao); };   // v831: o mesmo pra erro pego num catch; registra no anel e devolve a mensagem certa
@@ -853,7 +856,7 @@ async function abreCracha(chave) {
   trilho.addEventListener('touchend', e => { if (ty0 === null || girando) return; const t = e.changedTouches[0], dy = t.clientY - ty0, dx = t.clientX - tx0; ty0 = null; const p = puxa; puxa = 0; if (Math.abs(dy) > 90 && (p || Math.abs(dx) < 70) && ((dy > 0 && rol.topo) || (dy < 0 && rol.fim))) fechaCt(dy > 0 ? 1 : -1); else if (p) { ct.style.transition = 'transform .28s cubic-bezier(.2,.8,.2,1), opacity .28s'; ct.style.transform = ''; ct.style.opacity = ''; } }, { passive: true });
   const fechaCt = dir => { if (semMov) { pop.remove(); return; } ct.style.transition = 'transform .22s ease-in, opacity .22s ease-in'; ct.style.transform = 'translateY(' + (dir * 60) + 'vh)'; ct.style.opacity = '0'; setTimeout(() => pop.remove(), 220); };
   const COMUNS_EXP = { 'Foco': 'Fica no que importa até terminar, sem se perder no meio.', 'Rapidez': 'Entrega sem enrolar.', 'Capricho': 'Faz bem feito, nos detalhes, e confere antes de dizer que acabou.', 'Comunicação': 'Avisa o que fez, explica direito e responde quando chamam.', 'Iniciativa': 'Resolve sem esperar alguém pedir.' };
-  const explica = (tit, txt) => { ct.querySelector('.ct-exp')?.remove(); const w = el('div', 'ct-exp'), c = el('div', 'ct-exp-c'); w.setAttribute('role', 'dialog'); w.setAttribute('aria-label', tit); c.append(el('b', '', tit), el('p', '', txt), el('small', '', 'Toque pra fechar')); w.append(c); w.onclick = e => { e.stopPropagation(); w.remove(); }; ct.append(w); };
+  const explica = (tit, txt) => { ct.querySelector('.ct-exp')?.remove(); const w = el('div', 'ct-exp'), c = el('div', 'ct-exp-c'); w.setAttribute('role', 'dialog'); w.setAttribute('aria-label', tit); c.append(el('b', '', tit), el('p', '', txt), el('small', '', 'Toca pra fechar')); w.append(c); w.onclick = e => { e.stopPropagation(); w.remove(); }; ct.append(w); };
   const ex = f.explica || {};
   trilho.addEventListener('click', e => {
     if (acabouDeArrastar || e.target.closest('button, a, [role=button]')) return;
@@ -914,22 +917,22 @@ function conteudoSeguro(f) {
 // apontava pra mensagem de outra pessoa. Não achou = não apaga nada. Leva junto a transcrição e as continuações (nunca fala de outro).
 async function excluirMensagem(it) {
   fechaMenuMsg();
-  overlay.hidden = false; overlayTxt.textContent = 'Excluindo…';
+  overlay.hidden = false; overlayTxt.textContent = 'Apagando…';
   for (let tentativa = 0; tentativa < TENTATIVAS; tentativa++) {
     try {
       const f = await gh('GET');
       const md = conteudoSeguro(f), eol = md.includes('\r\n') ? '\r\n' : '\n';   // arquivo salvo no Windows continua \r\n
       const achados = parse(md, FILE).filter(x => x._raw === it._raw).sort((a, b) => Math.abs(a._linha - it._linha) - Math.abs(b._linha - it._linha));
-      if (!achados.length) { overlay.hidden = true; showNote('Essa mensagem mudou ou já saiu da caixa. Não excluí nada.', true); forcar = true; load().catch(() => {}); return; }
+      if (!achados.length) { overlay.hidden = true; showNote('Essa mensagem mudou ou já saiu da caixa. Não apaguei nada.', true); forcar = true; load().catch(() => {}); return; }
       const alvo = achados[0], linhas = md.split(/\r?\n/);
       [alvo._linha, ...alvo._extras].sort((a, b) => b - a).forEach(idx => linhas.splice(idx, 1));   // de trás pra frente, pra não desalinhar os outros índices
       await gh('PUT', { message: 'exclui mensagem', content: b64encode(linhas.join(eol)), sha: f.sha });
       descartaLeituras(); gravado = null;   // GET em voo de antes do PUT ainda traria a mensagem apagada
-      overlay.hidden = true; forcar = true; load().catch(() => {}); showNote('Mensagem excluída.');
+      overlay.hidden = true; forcar = true; load().catch(() => {}); showNote('Mensagem apagada.');
       return;
     } catch (err) {
       if (repete(err) && tentativa < TENTATIVAS - 1) { await espera(tentativa); continue; }
-      registraErro('excluir mensagem', err, err.status); overlay.hidden = true; showNote(msgErro(err, 'excluir'), true); return;
+      registraErro('excluir mensagem', err, err.status); overlay.hidden = true; showNote(msgErro(err, 'apagar'), true); return;
     }
   }
 }
@@ -939,6 +942,9 @@ const SVG_EXCLUIR = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none"
 const SVG_FIXAR = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 3h6l-1 6 4 4v2H6v-2l4-4z"/></svg>';
 function abreMenuMsg(btn, it) {
   msgMenuPop.replaceChildren();
+  const rp = document.createElement('button'); rp.type = 'button'; rp.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 6 6v3"/></svg><span>Responder</span>';
+  rp.addEventListener('click', e => { e.stopPropagation(); fechaMenuMsg(); responder(it); });
+  msgMenuPop.append(rp);
   const op = document.createElement('button'); op.type = 'button'; op.innerHTML = SVG_COPIAR + '<span>Copiar</span>';
   op.addEventListener('click', e => { e.stopPropagation(); fechaMenuMsg(); copiaTexto(it.text); });
   msgMenuPop.append(op);
@@ -949,9 +955,9 @@ function abreMenuMsg(btn, it) {
     msgMenuPop.append(fx);
   }
   if (it._linha !== undefined) {
-    const ex = document.createElement('button'); ex.type = 'button'; ex.innerHTML = SVG_EXCLUIR + '<span>Excluir</span>';
+    const ex = document.createElement('button'); ex.type = 'button'; ex.innerHTML = SVG_EXCLUIR + '<span>Apagar</span>';
     // segundo toque confirma: um toque sem querer no menu não apaga mensagem
-    ex.addEventListener('click', e => { e.stopPropagation(); if (ex.dataset.conf) { excluirMensagem(it); return; } ex.dataset.conf = '1'; ex.classList.add('confirma'); ex.innerHTML = SVG_EXCLUIR + '<span>Toca de novo pra excluir</span>'; });
+    ex.addEventListener('click', e => { e.stopPropagation(); if (ex.dataset.conf) { excluirMensagem(it); return; } ex.dataset.conf = '1'; ex.classList.add('confirma'); ex.innerHTML = SVG_EXCLUIR + '<span>Toca de novo pra apagar</span>'; });
     msgMenuPop.append(ex);
   }
   const r = btn.getBoundingClientRect();
@@ -979,7 +985,7 @@ function ouvirAudio(pl) {
     return tocou;
   }).catch(err => {
     au._baixando = false; au.removeAttribute('src'); au.load(); pl._pinta();
-    showNote(err.status === 404 ? 'Esse áudio já saiu do repositório.' : 'Não foi possível baixar o áudio.', true);
+    showNote(err.status === 404 ? 'Esse áudio foi apagado ou mudou de lugar.' : msgFalha('baixar áudio', err, 'baixar o áudio', 'O áudio não baixou. Toca de novo.'), true);
   });
 }
 function tocaAudio(au) {
@@ -1219,7 +1225,7 @@ function cartaoModelo(path) {
   const vis = elD('span', 'm3d-mini');
   vis.innerHTML = '<svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.8 20.5 7.5v9L12 21.2 3.5 16.5v-9z"/><path d="M3.5 7.5 12 12.2l8.5-4.7M12 12.2v9"/></svg>';
   miniDe(b, path, u => { vis.innerHTML = ''; vis.classList.add('pronta'); vis.style.backgroundImage = 'url(' + u + ')'; });
-  const tx = elD('span', 'm3d-tx'); tx.append(elD('b', '', 'Modelo 3D'), elD('small', '', path.split('/').pop()), elD('small', 'm3d-dica', 'Toque pra girar e dar zoom'));
+  const tx = elD('span', 'm3d-tx'); tx.append(elD('b', '', 'Modelo 3D'), elD('small', '', path.split('/').pop()), elD('small', 'm3d-dica', 'Toca pra girar e dar zoom'));
   b.append(vis, tx);
   b.addEventListener('click', e => { e.stopPropagation(); abreModelo(path); });
   return b;
@@ -1355,7 +1361,7 @@ function montaQuem(g, chave) {
 function avisoAlbum(prontas, total, apagadas, falharam) {
   if (prontas >= total) return '';
   const esperando = total - prontas - apagadas - falharam, partes = [];
-  if (falharam) partes.push(falharam + (falharam === 1 ? ' não carregou (toca nela para tentar de novo)' : ' não carregaram (toca nelas para tentar de novo)'));
+  if (falharam) partes.push(falharam + (falharam === 1 ? ' não carregou (toca nela pra tentar de novo)' : ' não carregaram (toca nelas pra tentar de novo)'));
   if (apagadas) partes.push(apagadas + (apagadas === 1 ? ' foi apagada' : ' foram apagadas'));
   if (esperando > 0) partes.push(esperando + (esperando === 1 ? ' ainda está carregando (espera um pouco e toca de novo)' : ' ainda estão carregando (espera um pouco e toca de novo)'));
   return (prontas ? 'Vou salvar ' + prontas + ' de ' + total + ' fotos: ' : 'Nenhuma das ' + total + ' fotos está pronta: ') + partes.join('; ') + '.';
@@ -1605,7 +1611,7 @@ function marcaLidas() {
 const RELOGIO = '<svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M12 7v5l3 2" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>';
 // ---- Envio (05/11/2026): cada mensagem vira um pendente { id, arq, text, re, fotos, audio, linhas } até o GitHub confirmar.
 // Guardado no aparelho assim que nasce (o iOS pode matar o app no meio do PUT) e tirado só no sucesso: texto, citação, só os
-// CAMINHOS das fotos que já subiram (nunca base64) e o áudio gravado no IndexedDB. Não foi = balão "não foi, toque para reenviar",
+// CAMINHOS das fotos que já subiram (nunca base64) e o áudio gravado no IndexedDB. Não foi = balão "não foi, toca pra reenviar",
 // inclusive depois de recarregar. O render recoloca os balões no fim (antes o replaceChildren arrancava).
 const pendentes = {};   // id -> { p, el }
 const PEND_KEY = 'pendentes';
@@ -1633,7 +1639,7 @@ async function guardaAudio(id, blob) { try { const buf = await blob.arrayBuffer(
 // v833: o áudio que não ficou guardado no aparelho avisa a causa e o que fazer (cota cheia, modo privado ou bloqueio do navegador), como a foto e o vídeo já avisavam
 function avisoGuardaAudio() {
   const e = erroGuardaAudio || {}, nm = String(e.name || ''), cheio = nm === 'QuotaExceededError' || /quota|storage.*full/i.test(String(e.message || ''));
-  return (cheio ? 'O aparelho está sem espaço para guardar o áudio' : 'O navegador não deixou guardar o áudio no aparelho (modo privado ou armazenamento bloqueado)') + '; se fechar o app antes de subir, ele se perde. ' + (cheio ? 'Libera espaço no celular e grava de novo se o envio falhar.' : 'Abre o app pelo ícone da tela de início e, se o envio falhar, grava de novo.');
+  return (cheio ? 'O aparelho está sem espaço pra guardar o áudio' : 'O navegador não deixou guardar o áudio no aparelho (modo privado ou armazenamento bloqueado)') + '; se fechar o app antes de subir, ele se perde. ' + (cheio ? 'Libera espaço no celular e grava de novo se o envio falhar.' : 'Abre o app pelo ícone da tela de início e, se o envio falhar, grava de novo.');
 }
 async function audioGuardado(id) { try { const r = await idbAudios('readonly', st => st.get(id)); return r && r.buf ? new Blob([r.buf], { type: r.tipo || 'audio/mp4' }) : null; } catch (e) { return null; } }
 function tiraAudio(id) { idbAudios('readwrite', st => st.delete(id)).catch(() => {}); }
@@ -1669,7 +1675,7 @@ async function guardaFotos(p, el) {
   if (!falhas.length) return;
   const um = falhas.length === 1 ? falhas[0] : null, cheio = falhas.some(f => f.cheio);
   const msg = !um ? falhas.length + ' arquivos não ficaram guardados no aparelho; se fechar o app antes de subir, eles se perdem.'
-    : um.vid ? (cheio ? 'O vídeo é grande demais para guardar no aparelho' : 'O vídeo não ficou guardado no aparelho') + '; se fechar o app antes de subir, ele se perde.'
+    : um.vid ? (cheio ? 'O vídeo é grande demais pra guardar no aparelho' : 'O vídeo não ficou guardado no aparelho') + '; se fechar o app antes de subir, ele se perde.'
     : um.doc ? (cheio ? 'O arquivo não coube no aparelho' : 'O arquivo não ficou guardado no aparelho') + '; se fechar o app antes de subir, ele se perde.'
     : (cheio ? 'A foto não coube no aparelho' : 'A foto não ficou guardada no aparelho') + '; se fechar o app antes de subir, ela se perde.';
   p.avisoGuarda = msg;
@@ -1709,7 +1715,7 @@ function bolhaPendente(p) {
   return el;
 }
 const maius = t => t.charAt(0).toUpperCase() + t.slice(1);
-function fraseFalha(f) {   // v854: "Não enviou: sem internet. Toque para tentar de novo."
+function fraseFalha(f) {   // v854: "Não enviou: sem internet. Toca pra tentar de novo."
   const m = f && f.motivo;
   if (f && f.status === 401) return 'Não enviou: a chave do GitHub venceu. Troque a chave no menu e toque para\u00a0tentar\u00a0de\u00a0novo.';
   if (f && (f.perdido || m === 'áudio não ficou guardado no aparelho' || m === 'arquivo não ficou guardado no aparelho')) return 'Não enviou: ' + m + '. Descarte e escolha de novo.';
@@ -1723,7 +1729,7 @@ const infoPend = (el, t) => { const s = el.querySelector('.meta span'); if (s) s
 function marcaPend(el, p, falhou) {
   el.classList.toggle('falhou', falhou);
   const tk = el.querySelector('.tick');
-  if (falhou) { tk.classList.remove('relogio', 'tentando'); tk.innerHTML = icone('warn') + ' ' + fraseFalha(p.falha); tk.title = 'Não foi enviada. Toque para tentar de novo'; }   // v854: frase inteira com a causa e o próximo passo (antes: "não foi: motivo, toque para reenviar", só depois de ~20 s de tentativas)
+  if (falhou) { tk.classList.remove('relogio', 'tentando'); tk.innerHTML = icone('warn') + ' ' + fraseFalha(p.falha); tk.title = 'Não foi enviada. Toca pra tentar de novo'; }   // v854: frase inteira com a causa e o próximo passo (antes: "não foi: motivo, toca pra reenviar", só depois de ~20 s de tentativas)
   else { tk.classList.add('relogio'); tk.classList.remove('tentando'); tk.innerHTML = RELOGIO; tk.title = 'Enviando'; }
   infoPend(el, falhou && p.perdidas ? (p.perdidas > 1 ? p.perdidas + ' fotos não subiram' : '1 foto não subiu') : horaDe(p.em));
 }
@@ -1825,10 +1831,10 @@ function recolocaPendentes() {
 // 'conferir' = uma tentativa anterior chegou a mandar a linha: some e confere na conversa se ela gravou, para não dizer que descartou o que está lá
 function estadoDescarte(p) { return p.pondoLinha ? 'gravando' : p.linhas && p.linhas.length ? 'conferir' : 'livre'; }
 async function confereDescartado(p) {
-  try { const md = conteudoSeguro(await (await apiOk(apiDe(p.arq))).json()); if (jaGravadoAlgum(md, p)) showNote('Esta mensagem já tinha sido gravada na conversa antes do descarte. Para tirar, use Excluir nela.', true); }
-  catch (e) { registraErro('descartar: conferir se a linha já estava gravada', e, e && e.status); showNote('Não deu para conferir se esta mensagem já tinha sido gravada. Se ela aparecer na conversa, use Excluir nela.', true); }
+  try { const md = conteudoSeguro(await (await apiOk(apiDe(p.arq))).json()); if (jaGravadoAlgum(md, p)) showNote('Esta mensagem já tinha sido gravada na conversa antes do descarte. Pra tirar, use Apagar nela.', true); }
+  catch (e) { registraErro('descartar: conferir se a linha já estava gravada', e, e && e.status); showNote('Não deu para conferir se esta mensagem já tinha sido gravada. Se ela aparecer na conversa, use Apagar nela.', true); }
 }
-function largaPendente(id) { const x = pendentes[id]; if (!x) return; const est = estadoDescarte(x.p); if (est === 'gravando') { showNote('Esta mensagem já está sendo gravada na conversa, não dá mais para descartar. Quando ela aparecer, use Excluir nela.', true); return; } x.p.descartado = true; if (x.p.corta) x.p.corta.abort(); if (est === 'conferir') confereDescartado(x.p); apagaDaFila(x.p); delete pendentes[id]; tiraPendente(id); x.el.remove(); feed.querySelectorAll('.day[data-pend="' + id + '"]').forEach(d => d.remove()); }
+function largaPendente(id) { const x = pendentes[id]; if (!x) return; const est = estadoDescarte(x.p); if (est === 'gravando') { showNote('Esta mensagem já está sendo gravada na conversa, não dá mais para descartar. Quando ela aparecer, use Apagar nela.', true); return; } x.p.descartado = true; if (x.p.corta) x.p.corta.abort(); if (est === 'conferir') confereDescartado(x.p); apagaDaFila(x.p); delete pendentes[id]; tiraPendente(id); x.el.remove(); feed.querySelectorAll('.day[data-pend="' + id + '"]').forEach(d => d.remove()); }
 async function reenviar(id) {   // tocou numa que não foi: reenvia TODAS as que não foram, na ordem em que ela escreveu (May, 06/11/2026 20:4x)
   if (!pendentes[id]) return;
   const fila = Object.values(pendentes).filter(x => !x.p.naFila && (x.p.id === id || x.el.classList.contains('falhou'))).sort((a, b) => a.p.em - b.p.em);
@@ -1881,7 +1887,7 @@ function enfileira(p, el) {
   const vez = filaEnvio.then(async () => {
     if (!pendentes[p.id]) return false;   // descartado enquanto esperava a vez
     try { return await enviar(p, el); }
-    catch (e) { registraErro('envio: item da fila', e); p.falha = { motivo: 'não deu para enviar agora' }; try { guardaPendente(p); marcaPend(el, p, true); } catch (e2) {} return false; }
+    catch (e) { registraErro('envio: item da fila', e); p.falha = { motivo: 'não deu pra enviar agora' }; try { guardaPendente(p); marcaPend(el, p, true); } catch (e2) {} return false; }
     finally { p.naFila = false; naFilaQtd--; }
   });
   filaEnvio = vez.catch(() => false);
@@ -2407,7 +2413,7 @@ function hdBotao(cheio, op = {}) {
           barra = elD('i'); pg.append(barra); pg.setAttribute('role', 'progressbar'); pg.setAttribute('aria-label', 'Baixando o vídeo'); texto = elD('b'); lin.append(texto, cancelar()); cx.append(pg, lin);
         } else if (j.estado === 'fila') {
           const lin = elD('div', 'hd-linha'); lin.append(elD('b', '', 'Na fila'), cancelar());
-          if (j.cheio) cx.append(elD('p', 'hd-msg', 'Muito vídeo esperando para salvar. Toca em Salvar nos que já baixaram: este começa sozinho.'));
+          if (j.cheio) cx.append(elD('p', 'hd-msg', 'Muito vídeo esperando pra salvar. Toca em Salvar nos que já baixaram: este começa sozinho.'));
           cx.append(lin);
           if (j.cheio) cx.append(botao('Baixar assim mesmo', () => hdFura(j), 'download'));   // v862: o iPhone pode salvar e não avisar; sem isto pedia um 2º Salvar (2ª cópia)
         } else if (j.estado === 'pronto') {
@@ -2548,7 +2554,7 @@ function desenhaBandeja() {
     else if (a.video) { im = document.createElement('video'); im.muted = true; im.playsInline = true; im.setAttribute('playsinline', ''); im.preload = 'metadata'; im.src = a.url + '#t=0.3'; d.classList.add('vid'); }
     else if (a.rot !== undefined) { d.classList.add('doc'); im = document.createElement('div'); im.innerHTML = icone('doc'); const [nm, tm] = a.rot.split(' · '); im.append(elD('b', '', nm || 'Arquivo'), elD('span', '', tm || '')); }
     else { im = document.createElement('img'); im.src = a.url; im.alt = 'Foto ' + (i + 1); }
-    const x = document.createElement('button'); x.type = 'button'; x.innerHTML = icone('close'); x.setAttribute('aria-label', a.rot !== undefined ? 'Tirar este arquivo' : 'Tirar esta foto');
+    const x = document.createElement('button'); x.type = 'button'; x.setAttribute('aria-label', 'Fechar'); x.innerHTML = icone('close'); x.setAttribute('aria-label', a.rot !== undefined ? 'Tirar este arquivo' : 'Tirar esta foto');
     x.onclick = () => {   // tirar: o cartão desce pra fora da bandeja e os do lado andam pro lugar dele, nada some do nada (Sigma #445)
       if (a.tirado) return; a.tirado = true;
       const fim = () => { if (a.url) URL.revokeObjectURL(a.url); const k = anexos.indexOf(a); if (k >= 0) anexos.splice(k, 1); desenhaBandeja(); };
@@ -2560,7 +2566,7 @@ function desenhaBandeja() {
     d.append(im, x);
     if (a.video && !a.espera && !a.recusa && a.tam) d.append(elD('small', 'anexo-tam', tamanhoLegivel(a.tam) + (a.reduzido ? ' · 720p' : '')));
     if (!a.video && a.rot === undefined) { const c = document.createElement('button'); c.type = 'button'; c.className = 'anexo-corta'; c.setAttribute('aria-label', 'Cortar esta foto'); c.innerHTML = TESOURA;   // #325 (May 14/11 08:29): cortar antes de enviar
-      c.onclick = async () => { const fonte = a.orig || await (await fetch(a.url)).blob(), novo = await abreCorte(fonte); if (!novo) return; try { const rd = await reduzir(novo); URL.revokeObjectURL(a.url); Object.assign(a, { b64: rd.b64, ext: rd.ext, url: URL.createObjectURL(novo), orig: novo }); desenhaBandeja(); } catch (e) { showNote('Não foi possível cortar essa foto.', true); } };
+      c.onclick = async () => { const fonte = a.orig || await (await fetch(a.url)).blob(), novo = await abreCorte(fonte); if (!novo) return; try { const rd = await reduzir(novo); URL.revokeObjectURL(a.url); Object.assign(a, { b64: rd.b64, ext: rd.ext, url: URL.createObjectURL(novo), orig: novo }); desenhaBandeja(); } catch (e) { registraErro('cortar foto', e || 'falhou'); showNote('Essa foto cortada não abriu aqui. Corta de novo ou manda sem cortar.', true); } };
       d.append(c); }
     bandeja.append(d);
   });
@@ -2665,7 +2671,7 @@ async function trataArquivos(files, cartoes) {
       if (f.size > LIMITE_ARQ) { showNote(f.name + ' tem ' + tamanhoLegivel(f.size) + '; o limite é ' + tamanhoLegivel(LIMITE_ARQ) + '. Divide em partes menores e manda de novo.', true); continue; }
       showNote('Preparando ' + f.name + '…');
       try { const b64 = await new Promise((ok, erro) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1] || ''); fr.onerror = erro; fr.readAsDataURL(f); }); anexos.push({ b64, ext: (f.name.match(/\.(zip|pdf|mp3|m4a|wav|aac|ogg|flac)$/i) || [0, /pdf/i.test(f.type) ? 'pdf' : /^audio\//i.test(f.type) ? ((f.type.split('/')[1] || 'mp3').replace(/^mpeg$/, 'mp3').replace(/^(x-)?m4a$|^mp4$/, 'm4a')) : 'zip'])[1].toLowerCase(), url: '', rot: f.name.replace(/[\[\]·\r\n]/g, ' ').trim() + ' · ' + tamanhoLegivel(f.size) }); showNote(''); }
-      catch (e) { showNote('Não foi possível abrir ' + f.name + '.', true); }
+      catch (e) { showNote(msgFalha('abrir arquivo', e, 'abrir ' + f.name, 'O arquivo ' + f.name + ' não abriu aqui. Toca de novo.'), true); }
       continue;
     }
     if (cartoes.has(f)) {   // vídeo sobe INTEIRO em recados-videos/ (Sigma #221, May 13/11 13:07); cada um tem o seu cartão parado na bandeja com o estado (#445), recusado fica até ela tirar
@@ -2802,7 +2808,7 @@ async function enviaAudio(blob, arqGrav) {
   if (blob.size < 1500) { showNote('Áudio curto demais.', true); return; }
   // revisão 28/12 C8: áudio gravado não é mais descartado calado. Saiu da conversa = vai para a conversa onde foi gravado; app guardando foto/vídeo = espera liberar
   const arqAudio = arqGrav || FILE;
-  if (!arqAudio) { registraErro('áudio da conversa: sem conversa de destino', tamanhoLegivel(blob.size) + ' · ' + (blob.type || 'sem tipo')); showNote('O áudio foi gravado, mas nenhuma conversa estava aberta para receber. Abre a conversa e grava de novo.', true); return; }
+  if (!arqAudio) { registraErro('áudio da conversa: sem conversa de destino', tamanhoLegivel(blob.size) + ' · ' + (blob.type || 'sem tipo')); showNote('O áudio foi gravado, mas nenhuma conversa estava aberta pra receber. Abre a conversa e grava de novo.', true); return; }
   for (let t = 0; ocupado && t < 200; t++) await new Promise(r => setTimeout(r, 100));
   if (ocupado) registraErro('áudio da conversa: esperou 20 s o app terminar de guardar outro arquivo', 'seguiu mesmo assim · ' + tamanhoLegivel(blob.size));
   ocupado = true; syncBtn();   // segura outro envio só enquanto grava no IndexedDB
@@ -2919,7 +2925,7 @@ async function mandaFixa(it, on, comOk) {   // comOk = texto da resposta ("✅ s
   fixaInsegura = false; let foi = await gravaFixa(k, on);
   if (!foi && !fixaInsegura) { try { const r = await api(apiDe(ARQ_FIXAS)); if (r.ok) { const j = await r.json(), a = JSON.parse(conteudoSeguro(j) || '{}'); if (a[k] && !!a[k].on === !!on) { FIXAS = a; foi = true; } } } catch (e) {} }   // v833: o "ok" da gravação pode ter se perdido na volta: relê e confere o estado real antes de dizer que não deu
   if (!foi) { marcaFixa(k, null); render(lastItems, true); showNote(fixaInsegura ? AVISO_INSEGURO : on ? 'Não deu pra fixar: toca de novo quando a internet voltar.' : 'Não foi: a mensagem continua fixada até dar certo.', true); return; }
-  if (comOk) { const antes = respondendo; respondendo = { nome: nomeCita(it), trecho: trechoDe(it) }; const x = novoPendente(comOk === true ? '✅ ok' : comOk, [], FILE); respondendo = antes; const enviou = await enviar(x.p, x.el); if (!enviou) showNote('A mensagem já ' + (on ? 'está fixada' : 'saiu da fixação') + ', mas a resposta "' + (comOk === true ? '✅ ok' : comOk) + '" não foi. Ela ficou no balão com "não foi": toca nele para tentar de novo.', true); }   // v833: a fixação já tinha gravado; só a resposta falhou, e a mensagem diz isso
+  if (comOk) { const antes = respondendo; respondendo = { nome: nomeCita(it), trecho: trechoDe(it) }; const x = novoPendente(comOk === true ? '✅ ok' : comOk, [], FILE); respondendo = antes; const enviou = await enviar(x.p, x.el); if (!enviou) showNote('A mensagem já ' + (on ? 'está fixada' : 'saiu da fixação') + ', mas a resposta "' + (comOk === true ? '✅ ok' : comOk) + '" não foi. Ela ficou no balão com "não foi": toca nele pra tentar de novo.', true); }   // v833: a fixação já tinha gravado; só a resposta falhou, e a mensagem diz isso
 }
 let fixaVer = 0, pergsNaFila = []; const fixaPopVista = new Set();   // pergunta que já saltou como popup nesta abertura do app   // qual da fila ela está vendo (0 = a mais recente)
 function alternativasDe(txt) {   // "a) uma coisa b) outra" -> [['a','uma coisa'], ['b','outra']]; só letras a-d (número costuma ser lista de perguntas)
@@ -2952,7 +2958,7 @@ function abrePergunta(it, g, alts, k, conta) {   // padrão aprovado no HOUSE-BR
   else ops.style.setProperty('--n', lista.length === 4 ? 2 : lista.length), lista.some(([t]) => t.length > 22) && ops.classList.add('lista'), lista.forEach(([t, v, rec]) => {   // alternativa comprida: uma por linha, deitada   // 4 = 2 por linha, pra palavra não quebrar no meio
    const b = document.createElement('button'); b.type = 'button'; b.className = 'pp-op' + (rec ? ' rec' : ''); b.textContent = t; b.onclick = () => manda(v); ops.append(b); });
   const outra = document.createElement('div'); outra.className = 'pp-outra';
-  const ta = document.createElement('textarea'); ta.rows = 1; ta.placeholder = 'Ou escreve a tua resposta'; ta.enterKeyHint = 'send';
+  const ta = document.createElement('textarea'); ta.rows = 1; ta.placeholder = 'Ou escreve sua resposta'; ta.enterKeyHint = 'send';
   ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); const t = ta.value.trim(); if (t) manda(t); } });
   ta.addEventListener('input', () => { ta.style.height = 'auto'; ta.style.height = Math.min(120, ta.scrollHeight) + 'px'; });
   const env = document.createElement('button'); env.type = 'button'; env.setAttribute('aria-label', 'Mandar'); env.innerHTML = icone('reply'); env.onclick = () => { const t = ta.value.trim(); if (t) manda(t); };
@@ -3027,7 +3033,7 @@ function responderUltima() {
 }
 function convPorArq(arq) { return arq === TRAB.arq ? TRAB : arq === GERAL.arq ? GERAL : (conversas.find(x => x.arq === arq) || GERAL); }   // a Geral é sempre o GERAL (o item da lista não tem participantes)
 function abreRespondendo(arq, foto) {
-  const c = convPorArq(arq || GERAL.arq), fim = () => { if (foto) { fotoUrl(foto).then(u => abreZoom(u, foto)).catch(() => showNote('Essa foto já saiu do repositório.', true)); irProFim(); } else responderUltima(); };
+  const c = convPorArq(arq || GERAL.arq), fim = () => { if (foto) { fotoUrl(foto).then(u => abreZoom(u, foto)).catch(() => showNote('Essa foto foi apagada ou mudou de lugar.', true)); irProFim(); } else responderUltima(); };
   return (FILE === c.arq ? load() : abrir(c)).then(fim).catch(fim);
 }
 let rapidoAte = 0, rapidoT = null;
@@ -3107,7 +3113,7 @@ function lemTelaLote(k, its, trab) {
     tl.remove(); if (n < its.length) lemLoteAdiado.add(k); setTimeout(mostraProximoLembrete, 400); };
   topo.append(elD('b', '', lemLoteTitulo(its)), cont, fecha); tl.append(topo, grade); conta(); document.body.append(tl);
 }
-const lemMotivo = () => { const e = ultimaFalhaGrava || {}; return chaveVencida || e.status === 401 ? 'a chave venceu: menu, Trocar chave' : navigator.onLine === false ? 'sem internet' : e.status === 409 ? 'outra gravação aconteceu ao mesmo tempo; tentei ' + TENTATIVAS + ' vezes' : e.status === 403 ? 'a chave não tem permissão' : e.status === 404 ? 'o arquivo não está no repositório' : e.status === 422 ? 'o GitHub não aceitou o pedido' : e.status >= 500 ? 'o GitHub está instável agora' : e.rede ? 'sem conexão com o GitHub' : 'o GitHub não respondeu agora'; };   // v819: motivo em português do que não gravou
+const lemMotivo = () => { const e = ultimaFalhaGrava || {}; return chaveVencida || e.status === 401 ? 'a chave venceu: menu, Trocar chave' : navigator.onLine === false ? 'sem internet' : e.status === 409 ? 'outra gravação aconteceu ao mesmo tempo; tentei ' + TENTATIVAS + ' vezes' : e.status === 403 ? 'a chave não tem permissão' : e.status === 404 ? 'o arquivo não foi encontrado' : e.status === 422 ? 'o GitHub não aceitou o pedido' : e.status >= 500 ? 'o GitHub está instável agora' : e.rede ? 'sem conexão com o GitHub' : 'o GitHub não respondeu agora'; };   // v819: motivo em português do que não gravou
 function mostraProximoLembrete() {
   if (!token || chaveVencida || document.querySelector('.lote-tela')) return;
   const trab = document.body.classList.contains('modo-trab'), aberto = document.querySelector('.lem-fundo');
@@ -3147,7 +3153,7 @@ function mostraProximoLembrete() {
   if (perg) {   // pergunta com 2 a 4 alternativas (#lembrete=t=pergunta&q=texto&ops=A|B|C): tocar numa grava a resposta na conversa; "Depois" mantém na fila
     bts.classList.add('pergunta'); const q = h.get('q') || 'Pergunta', ops = (h.get('ops') || '').split('|').map(x => x.trim()).filter(Boolean).slice(0, 4);
     ops.forEach(alt => { const b = bt(alt, 'rec', async () => { if (gravando) return; bts.querySelectorAll('button').forEach(x => { x.disabled = true; }); const linha = '- [' + stamp(new Date()) + '] @Lyra ' + alt + ' ⟪re: ' + q.replace(/[⟪⟫:\n]/g, ' ').slice(0, 60) + '⟫'; if (await gravaLinha(GERAL.arq, linha)) { if (await resolvido(alt, b)) showNote('Resposta enviada: ' + alt); } else { bts.querySelectorAll('button').forEach(x => { x.disabled = false; }); showNote('Não enviei (' + lemMotivo() + '). Toca de novo.', true); } }); });
-    const outra = elD('div', 'lem-outra'), ta = elD('textarea'); ta.rows = 2; ta.placeholder = 'Ou escreve a tua resposta aqui…';   // espaço pra ela digitar a própria resposta (May 13/11 11:22)
+    const outra = elD('div', 'lem-outra'), ta = elD('textarea'); ta.rows = 2; ta.placeholder = 'Ou escreve sua resposta aqui…';   // espaço pra ela digitar a própria resposta (May 13/11 11:22)
     const manda = elD('button', 'pp-op rec', 'Mandar'); manda.type = 'button'; manda.dataset.t = 'Mandar'; outra.append(ta, manda); bts.before(outra);
     manda.onclick = async () => { if (gravando) return; const t = ta.value.trim().replace(/\s+/g, ' '); if (!t) { ta.focus(); return; } manda.disabled = true; manda.textContent = 'Mandando…'; const linha = '- [' + stamp(new Date()) + '] ' + t + ' ⟪re: ' + q.replace(/[⟪⟫:\n]/g, ' ').slice(0, 60) + '⟫'; if (await gravaLinha(GERAL.arq, linha)) { if (await resolvido(t, manda)) showNote('Resposta enviada.'); } else { manda.disabled = false; manda.textContent = 'Mandar'; showNote('Não enviei (' + lemMotivo() + '). Toca de novo.', true); } };
     bt('Depois', 'depois', esconde); ov.append(card); document.body.append(ov); return;
@@ -3909,7 +3915,7 @@ function abreInfoConversa() {
         const nomeArq = a.valor.split('/').pop();
         if (qual === 'link') { let host = a.valor; try { host = new URL(a.valor).host.replace(/^www\./, ''); } catch (e) {} area.append(botao('link', host, a.valor.replace(/^https?:\/\//, '').slice(0, 80) + ' · ' + quando(a), () => window.open(a.valor, '_blank', 'noopener'))); return; }
         if (qual === 'audio') {
-          const b = botao('mic', nomeArq, quando(a), () => { if (b.querySelector('audio')) return; const au = document.createElement('audio'); au.controls = true; b.querySelector('.tx').append(au); b.classList.add('ig-audio'); fotoUrl(a.valor, true).then(u => { au.src = u; au.play().catch(() => {}); }).catch(() => showNote('Não foi possível abrir esse áudio.', true)); });
+          const b = botao('mic', nomeArq, quando(a), () => { if (b.querySelector('audio')) return; const au = document.createElement('audio'); au.controls = true; b.querySelector('.tx').append(au); b.classList.add('ig-audio'); fotoUrl(a.valor, true).then(u => { au.src = u; au.play().catch(() => {}); }).catch(e => showNote(msgFalha('abrir áudio', e, 'abrir esse áudio', 'Esse áudio não abriu aqui. Toca de novo.'), true)); });
           area.append(b); return;
         }
         area.append(botao('doc', nomeArq, a.valor.split('/').slice(0, -1).join('/') + ' · ' + quando(a), async () => {
@@ -4131,7 +4137,7 @@ function painelPcs(dia) {
   const ind = dia.indicadores; if (!ind) return null;
   const corPc = pc => { const p = dia.pcs.find(x => x.pc === pc), g = p && GRUPO[p.robo]; return g ? 'color-mix(in srgb, ' + g.cor + ' 72%, #fff)' : 'var(--accent)'; };
   const d = elD('div', 'rel'), cab = elD('div', 'rel-cab'), tit = elD('div'), h = horasDesde(dia), selo = elD('span', 'rel-selo');
-  tit.append(elD('b', '', 'Relatório dos PCs'), elD('span', '', dia.pcs.length + ' máquinas · ' + dia.data));
+  tit.append(elD('b', '', 'Relatório dos PCs'), elD('span', '', qt(dia.pcs.length, 'máquina', 'máquinas') + ' · ' + dia.data));
   selo.style.setProperty('--ec', TOM_PC[h != null && h <= 6 ? 'ok' : 'atencao']); selo.append(elD('i'), 'medido ' + txtHoras(h)); cab.append(tit, selo); d.append(cab);
   const k = elD('div', 'rel-kpis'), tile = (rot, val, sub, nota, tom) => { const t = elD('div', 'rel-kpi'), b = elD('b', '', val), sm = elD('small'); t.style.setProperty('--ec', TOM_PC[tom] || 'var(--accent)'); if (sub) b.append(' ', elD('em', '', sub)); sm.append(elD('i'), nota); t.append(elD('span', '', rot), b, sm); k.append(t); };
   const fora = dia.pcs.filter(p => p.estado !== 'ok').map(p => p.pc);
@@ -4340,7 +4346,7 @@ function dpMonta(raw) {
   const cfg = dpCfgNorm(raw.ruim[DP_CFG] ? null : a[DP_CFG]); cfg.ruim = !!raw.ruim[DP_CFG]; cfg.cru = raw.ruim[DP_CFG] ? null : (a[DP_CFG] === undefined ? null : a[DP_CFG]); cfg.falha = (raw.falhaArq || {})[DP_CFG] || ''; cfg.velha = (raw.velhos || []).includes(DP_CFG);
   const ativos = todosIds.filter(id => !(cfg.pcs[id] && cfg.pcs[id].ativo === false)), ids = ativos.length ? ativos : todosIds;   // config.json escolhe quais PCs entram
   const todos = todosIds.map(id => { const rg = dia && (dia.pcs || []).find(x => x.pc === id); return { id, apel: apel[id] || (rg && rg.papel) || '', cor: DP_COR[id] || DP_NEUTRA }; });
-  let aviso = raw.causa ? dpFrase(raw.causa, raw.temCopia ? raw.quando : 0) : raw.usouCopiaCad ? 'O cadastro dos computadores não foi encontrado no repositório: mostrando a cópia de ' + dpDataHora(raw.quando) + '.' : '';
+  let aviso = raw.causa ? dpFrase(raw.causa, raw.temCopia ? raw.quando : 0) : raw.usouCopiaCad ? 'O cadastro dos computadores não foi encontrado: mostrando a cópia de ' + dpDataHora(raw.quando) + '.' : '';
   if (!ids.length) return { vazio: true, pcs: [], dia, lido: Date.now(), aviso, causa: raw.causa, cadastrados: 0, cfg, todos };
   const pcs = ids.map(id => {
     const cam = { med: DP_BASE + 'medido/' + id + '.json', uso: DP_BASE + 'coleta/' + id + '/uso.json', his: DP_BASE + 'historico/' + id + '.json' };
@@ -4940,7 +4946,7 @@ function dpHSerie(p, g, jan) {   // { pts: [{ x, y, rot, src }], nada, ultima }
     const falhas = [], vel = [];
     dpCsvArqs([p]).forEach(a => { const it = dpCsv && dpCsv.itens[a.arq]; if (!it) return; if (it.falha) falhas.push(it.falha); if (it.velho) vel.push(it); if (it.t) dpCsvLinhas(it.t, a.arq).forEach(l => pts.push(l)); });
     if (!pts.length && falhas.length) return { pts: [], nada: dpMin1((DP_CAUSA_TXT[falhas[0]] || DP_CAUSA_TXT.rede)[0]) + ' (não foi possível ler a coleta de 5 minutos agora; isso não é problema do PC)', falhaCsv: true };
-    if (!pts.length && dpCsv && dpCsv.carregando) return { pts: [], nada: 'lendo a coleta de 5 minutos...' };
+    if (!pts.length && dpCsv && dpCsv.carregando) return { pts: [], nada: 'lendo a coleta de 5 minutos…' };
     const out = [];
     pts.sort((a, b) => a.x - b.x).forEach(l => {
       if (l.x < jan.ini || l.x > jan.fim) return;
@@ -5046,7 +5052,7 @@ function dpHistorico(pcs, dados) {
       dpCsv = dpCsvDeCopia(sel) || { itens: {}, carregando: true };
       dpCsvCarga = dpCsvBusca(pcs).then(r => { dpCsv = r; }).catch(() => { dpCsv = { itens: {}, carregando: false, erro: true }; }).finally(() => { dpCsvCarga = null; if (dpArea === 'hist' && w.isConnected) desenha(); });
     }
-    if (jan.modo === 'hora' && dpCsv && dpCsv.carregando) info.textContent += ' Atualizando a coleta de 5 minutos...';
+    if (jan.modo === 'hora' && dpCsv && dpCsv.carregando) info.textContent += ' Atualizando a coleta de 5 minutos…';
     const avs = elD('details', 'dp-avisos'), aviso2 = t => avs.append(elD('p', 'dp-aviso', t));
     sel.forEach(p => {
       if (p.velho && dados.causa) aviso2(p.id + ': ' + dados.causaTxt + '; mostrando a última cópia guardada neste aparelho (' + dpDataHora(dados.copiaEm) + ').');
@@ -5218,8 +5224,8 @@ function dpFerramentas(pcs, dados) {
     corpo.append(elD('p', 'dp-nota dp-fer-info', p.id + (p.nome ? ' (' + p.nome + ')' : '') + ': coletor ligado, última coleta enviada em ' + p.uso.atualizado + '. Os pedidos entram na fila e o coletor os busca a cada ' + DP_VOLTA_MIN + ' minutos, com o computador ligado.'));
     if (dpFMsg) { const m = elD('p', dpFMsg.ok ? 'dp-fer-ok' : 'dp-aviso', dpFMsg.t); m.setAttribute('role', dpFMsg.ok ? 'status' : 'alert'); corpo.append(m); }
     if (d.aviso) corpo.append(elD('p', 'dp-aviso', d.aviso));
-    corpo.append(dpSecao('Pedidos deste computador', itens.length ? dpVez(itens.length, 'pedido', 'pedidos') + ' (' + itens.filter(dpFAtivo).length + ' em andamento)' + (d.lendo ? ' · atualizando...' : '') : ''));
-    if (!itens.length) corpo.append(elD('p', 'dp-nota', d.lendo || !d.quando && !d.aviso ? 'Lendo os pedidos deste computador...' : 'Nenhum pedido ainda. Escolha uma ferramenta abaixo.'));
+    corpo.append(dpSecao('Pedidos deste computador', itens.length ? dpVez(itens.length, 'pedido', 'pedidos') + ' (' + itens.filter(dpFAtivo).length + ' em andamento)' + (d.lendo ? ' · atualizando…' : '') : ''));
+    if (!itens.length) corpo.append(elD('p', 'dp-nota', d.lendo || !d.quando && !d.aviso ? 'Lendo os pedidos deste computador…' : 'Nenhum pedido ainda. Escolha uma ferramenta abaixo.'));
     else { const lst = elD('div', 'dp-fer-lista'); let prim = true; itens.forEach(i => { lst.append(dpFItem(i, prim && dpFEstado(i) === 'concluido')); if (dpFEstado(i) === 'concluido') prim = false; }); corpo.append(lst); }
     corpo.append(dpSecao('Ferramentas', 'Tocar grava um pedido; nada roda no computador sem passar pela fila'));
     const g = elD('div', 'dp-fer-grade'); DP_FERR.forEach(f => g.append(cartao(p, f, itens))); corpo.append(g);
@@ -5413,14 +5419,14 @@ function dpCfgValida(r, todos) {   // devolve a lista de problemas (campo + mens
   return e;
 }
 const DP_CFG_GRAVA = {
-  rede: 'Sem internet agora. As configurações não foram salvas e o que você digitou continua aqui: toque em Salvar quando a conexão voltar.',
-  chave: 'A chave do GitHub venceu. As configurações não foram salvas e o que você digitou continua aqui: cole a chave nova no campo que apareceu e toque em Salvar.',
-  limite: 'O GitHub segurou a conexão por excesso de uso. As configurações não foram salvas e o que você digitou continua aqui: espere alguns minutos e toque em Salvar.',
+  rede: 'Sem internet agora. As configurações não foram salvas e o que você digitou continua aqui: toque em Guardar quando a conexão voltar.',
+  chave: 'A chave do GitHub venceu. As configurações não foram salvas e o que você digitou continua aqui: cole a chave nova no campo que apareceu e toque em Guardar.',
+  limite: 'O GitHub segurou a conexão por excesso de uso. As configurações não foram salvas e o que você digitou continua aqui: espere alguns minutos e toque em Guardar.',
   permissao: 'A chave do app não tem permissão para gravar no repositório. As configurações não foram salvas e o que você digitou continua aqui: confira a chave nas configurações do app.',
-  github: 'O GitHub está fora do ar agora. As configurações não foram salvas e o que você digitou continua aqui: toque em Salvar daqui a pouco.',
-  lento: 'O GitHub demorou demais para responder, então não dá para saber se as configurações foram salvas. Toque em Atualizar e confira os valores antes de salvar de novo.'
+  github: 'O GitHub está fora do ar agora. As configurações não foram salvas e o que você digitou continua aqui: toque em Guardar daqui a pouco.',
+  lento: 'O GitHub demorou demais para responder, então não dá para saber se as configurações foram salvas. Toque em Atualizar e confira os valores antes de guardar de novo.'
 };
-const dpCfgTxtGrava = e => e.status === 404 ? 'O GitHub não achou o repositório ou a pasta do diagnóstico (a chave do app pode ter perdido o acesso a ele). As configurações não foram salvas e o que você digitou continua aqui: confira a chave nas configurações do app e toque em Salvar.'
+const dpCfgTxtGrava = e => e.status === 404 ? 'O GitHub não achou o repositório ou a pasta do diagnóstico (a chave do app pode ter perdido o acesso a ele). As configurações não foram salvas e o que você digitou continua aqui: confira a chave nas configurações do app e toque em Guardar.'
   : e.status === 409 || e.status === 422 ? 'O GitHub recusou a gravação porque o arquivo mudou no meio do caminho (outro aparelho salvou junto). Nada foi alterado: toque em Atualizar para ver a versão salva e refaça a mudança.' : DP_CFG_GRAVA[dpCausa(e)] || DP_CFG_GRAVA.rede;
 async function dpCfgSalvar(r, dados) {   // lê o arquivo atual (sha), recusa se mudou desde que abri, e grava pelo mesmo caminho dos pedidos da fila (contents API, PUT)
   const pcs = dados.todos.map(t => { const x = r.pcs[t.id]; return { id: t.id, nome: x.nome.trim(), apelido: x.apelido.trim(), cor: x.cor.toLowerCase(), ativo: x.ativo }; }), limites = {};
@@ -5446,9 +5452,9 @@ function dpAreaConf(pcs, dados) {
   const msgBox = elD('div', 'dp-cf-msg'); msgBox.hidden = true;
   const mostra = (ok, t, lista, mudou) => { msgBox.hidden = false; msgBox.dataset.tom = ok ? 'ok' : 'ruim'; msgBox.setAttribute('role', ok ? 'status' : 'alert'); msgBox.replaceChildren(elD('b', '', ok ? 'Salvo' : lista ? 'Não salvei: corrija ' + (lista.length === 1 ? 'este ponto' : 'estes ' + lista.length + ' pontos') : 'Não salvei')); if (t) msgBox.append(elD('p', '', t)); if (lista) { const ul = elD('ul', 'dp-cf-erros'); lista.forEach(x => ul.append(elD('li', '', x.t))); msgBox.append(ul); } if (mudou) { const b = elD('button', 'dp-btn dp-btn-sec', 'Ver a versão salva'); b.type = 'button'; b.onclick = () => { dpCfgR = null; dpCfgMsg = null; dpAtualiza(); }; msgBox.append(b); } };
   if (dpCfgMsg) mostra(dpCfgMsg.ok, dpCfgMsg.t, dpCfgMsg.lista, dpCfgMsg.mudou);
-  w.append(msgBox, elD('p', 'dp-nota', cfg.existe ? 'Última gravação: ' + (cfg.atualizado || 'data não registrada') + '. Vale para todos os aparelhos que abrem o diagnóstico.' : 'Ainda não há configuração gravada: estão valendo os padrões do app. Ao salvar, o arquivo casa/diagnostico/config.json é criado.'));
+  w.append(msgBox, elD('p', 'dp-nota', cfg.existe ? 'Última gravação: ' + (cfg.atualizado || 'data não registrada') + '. Vale para todos os aparelhos que abrem o diagnóstico.' : 'Ainda não há configuração gravada: estão valendo os padrões do app. Ao guardar, o arquivo casa/diagnostico/config.json é criado.'));
   cfg.avisos.forEach(a => w.append(elD('p', 'dp-aviso', a)));
-  if (cfg.ruim) w.append(elD('p', 'dp-aviso', 'O arquivo config.json está ilegível agora, então valem os padrões. Ao salvar, ele é reescrito com o que estiver nesta tela.'));
+  if (cfg.ruim) w.append(elD('p', 'dp-aviso', 'O arquivo config.json está ilegível agora, então valem os padrões. Ao guardar, ele é reescrito com o que estiver nesta tela.'));
   if (cfg.falha) w.append(elD('p', 'dp-aviso', (DP_CAUSA_TXT[cfg.falha] || DP_CAUSA_TXT.rede)[0] + ': não foi possível ler o config.json agora' + (cfg.velha ? ', e esta tela mostra a cópia guardada neste aparelho' : ', e esta tela mostra os padrões') + '. Antes de gravar, o app confere o arquivo atual e recusa se ele for diferente do que você vê aqui.'));
   let atualizaBt = () => {};
   const campo = (chave, rot, valor, op) => {
@@ -5476,9 +5482,9 @@ function dpAreaConf(pcs, dados) {
     li.append(cab, ins); if (l.d) li.append(elD('small', 'dp-nota', l.d)); gl.append(li);
   });
   w.append(gl);
-  const ac = elD('div', 'dp-cf-ac'), sv = elD('button', 'dp-btn dp-btn-p', 'Salvar'), pd = elD('button', 'dp-btn dp-btn-sec', 'Voltar aos padrões'), de = elD('button', 'dp-btn dp-btn-sec', 'Descartar mudanças'); sv.type = pd.type = de.type = 'button';
-  atualizaBt = () => { const s = dpCfgSujo(r); de.disabled = !s; sv.disabled = !!sv.dataset.ocupado || (!s && cfg.existe && !cfg.ruim); sv.title = sv.disabled && !sv.dataset.ocupado ? 'Sem mudanças para salvar' : ''; };
-  pd.onclick = () => { const p0 = dpCfgRasc(dpCfgNorm(null), todos); todos.forEach(t => { r.pcs[t.id] = p0.pcs[t.id]; }); r.lim = p0.lim; dpCfgMsg = { ok: true, t: 'Os padrões foram colocados na tela, mas ainda não foram gravados: toque em Salvar para valerem.' }; dpDesenha(); };
+  const ac = elD('div', 'dp-cf-ac'), sv = elD('button', 'dp-btn dp-btn-p', 'Guardar'), pd = elD('button', 'dp-btn dp-btn-sec', 'Voltar aos padrões'), de = elD('button', 'dp-btn dp-btn-sec', 'Descartar mudanças'); sv.type = pd.type = de.type = 'button';
+  atualizaBt = () => { const s = dpCfgSujo(r); de.disabled = !s; sv.disabled = !!sv.dataset.ocupado || (!s && cfg.existe && !cfg.ruim); sv.title = sv.disabled && !sv.dataset.ocupado ? 'Sem mudanças para guardar' : ''; };
+  pd.onclick = () => { const p0 = dpCfgRasc(dpCfgNorm(null), todos); todos.forEach(t => { r.pcs[t.id] = p0.pcs[t.id]; }); r.lim = p0.lim; dpCfgMsg = { ok: true, t: 'Os padrões foram colocados na tela, mas ainda não foram gravados: toque em Guardar para valerem.' }; dpDesenha(); };
   de.onclick = () => { dpCfgR = null; dpCfgMsg = null; dpDesenha(); };
   sv.onclick = async () => {
     const er = dpCfgValida(r, todos);
@@ -5671,7 +5677,7 @@ async function dpAtualiza() {
   const r = dpRaiz; if (!r) return; r.msg = ''; r.relMsg = '';
   if (dpDados && !dpDados.causa && Date.now() - dpToqueAt < 6000) { dpToqueAt = Date.now(); r.msg = 'Já está atualizado: a leitura de ' + dpDataHora(dpDados.lido) + ' é de agora há pouco.'; dpDesenha(); return; }   // toques repetidos seguidos não releem tudo
   dpToqueAt = Date.now(); dpCsv = null;
-  r.btn.disabled = true; r.btn.textContent = 'Atualizando...';
+  r.btn.disabled = true; r.btn.textContent = 'Atualizando…';
   const antes = dpDados && dpDados.pcs ? Math.max(0, ...dpDados.pcs.map(p => p.ts)) : 0;
   try { await dpCarrega(); } catch (e) { dpDados = dpDados || null; r.msg = DP_MSG_DADO; }
   if (!r.btn.isConnected) return; r.btn.disabled = false; r.btn.textContent = 'Atualizar';
@@ -5687,7 +5693,7 @@ function abreDiagnostico(m) {
     const raiz = elD('div', 'dp'), lado = elD('nav', 'dp-nav'), centro = elD('div', 'dp-centro'), topo = elD('div', 'dp-topo'), tit = elD('div', 'dp-tit'), cont = elD('div', 'dp-conts'), main = elD('main', 'dp-main');
     lado.setAttribute('aria-label', 'Áreas do Diagnóstico Pro');
     DP_AREAS.forEach(a => { const b = elD('button', 'dp-aba'); b.type = 'button'; b.dataset.area = a[0]; b.append(elD('span', '', a[1])); b.onclick = () => { dpRaiz && (dpRaiz.relMsg = ''); dpArea = a[0]; dpSel = null; dpFConf = ''; dpFMsg = null; dpCfgMsg = null; dpAlNv = ''; dpDesenha(); }; lado.append(b); });
-    const sub = elD('small', 'dp-sub', 'Lendo as medições...'), btn = elD('button', 'dp-btn dp-btn-p', 'Atualizar'), aviso = elD('p', 'dp-aviso-topo'); btn.type = 'button'; aviso.hidden = true; btn.onclick = () => dpAtualiza();
+    const sub = elD('small', 'dp-sub', 'Lendo as medições…'), btn = elD('button', 'dp-btn dp-btn-p', 'Atualizar'), aviso = elD('p', 'dp-aviso-topo'); btn.type = 'button'; aviso.hidden = true; btn.onclick = () => dpAtualiza();
     tit.append(elD('h2', '', 'Diagnóstico Pro'), sub); topo.append(tit, btn); centro.append(topo, cont, aviso, main); raiz.append(lado, centro); c.append(raiz);
     dpRaiz = { nav: lado, cont, main, sub, btn, aviso, msg: '' };
     if (!dpDados) { const cp = dpCopiaLer(); if (cp) { dpDados = dpMonta({ quando: cp.quando, a: cp.a, ruim: {}, lista: cp.lista, causa: null, velhos: [], temCopia: true, emCopia: true, falhaArq: {} }); dpRaiz.msg = 'Atualizando... mostrando a cópia guardada de ' + dpDataHora(cp.quando) + '.'; } }   // abre na hora com a última cópia e atualiza quando a rede responder
@@ -5728,7 +5734,7 @@ function abreProjetos(m) {
     lerArquivo(m.arq).then(t => JSON.parse(t)).then(dg => {
       const dia = (dg.dias || [dg])[0] || {}, pcs = dia.pcs || [], pj = x => PROJ_T[(x.robo || '').toLowerCase()] || ['#059669', 'doc'];
       const esperam = pcs.reduce((n, x) => n + (x.peca || []).length, 0), atencao = pcs.filter(x => x.estado && x.estado !== 'ok').length;
-      cabecalho({ sub: pcs.length + ' projetos' });
+      cabecalho({ sub: qt(pcs.length, 'projeto', 'projetos') });
       grade.removeAttribute('aria-busy'); grade.replaceChildren();
       if (pn) {
         const tot = pcs.length, ordem = tot - atencao, mostrador = (v, de, cor, r) => { const d = elD('div', 'dgi-mostr ' + cor); d.style.setProperty('--p', de ? v / de : 0); const ar = elD('span', 'dgi-arco'); ar.append(elD('b', '', String(v)), elD('small', '', 'de ' + de)); d.append(ar, elD('span', 'dgi-rot', r)); return d; };
@@ -6027,7 +6033,7 @@ async function ovPronto(arq, acao) { try { return await ovAbre(arq); } catch (e)
 function edEscolhe(titulo, ops) {
   return new Promise(ok => {
     const ov = elD('div', 'fixa-pop'), card = elD('div', 'pp-card ed-card'), x = elD('button', 'pp-x'), l = elD('div', 'pp-ops lista');
-    x.type = 'button'; x.innerHTML = icone('close'); const fecha = v => { ov.remove(); ok(v); }; x.onclick = () => fecha(null); ov.onclick = e => { if (e.target === ov) fecha(null); };
+    x.type = 'button'; x.setAttribute('aria-label', 'Fechar'); x.innerHTML = icone('close'); const fecha = v => { ov.remove(); ok(v); }; x.onclick = () => fecha(null); ov.onclick = e => { if (e.target === ov) fecha(null); };
     ops.forEach(([v, t]) => { const b = elD('button', 'pp-op', t); b.type = 'button'; b.onclick = () => fecha(v); l.append(b); });
     card.append(x, elD('div', 'pp-perg', titulo), l); ov.append(card); document.body.append(ov);
   });
@@ -6043,7 +6049,7 @@ function edFaixaDesfazer(txt, desfaz, ms = 8000) {
 function edPedeValor(titulo, sugestao) {
   return new Promise(ok => {
     const ov = elD('div', 'fixa-pop'), card = elD('div', 'pp-card ed-card'), x = elD('button', 'pp-x'), inp = elD('input'), bt = elD('button', 'pp-op rec', 'Marcar');
-    x.type = 'button'; x.innerHTML = icone('close'); inp.type = 'text'; inp.inputMode = 'decimal'; inp.placeholder = 'Valor (opcional)'; inp.value = sugestao != null ? String(edNumTxt(sugestao)) : ''; bt.type = 'button';
+    x.type = 'button'; x.setAttribute('aria-label', 'Fechar'); x.innerHTML = icone('close'); inp.type = 'text'; inp.inputMode = 'decimal'; inp.placeholder = 'Valor (opcional)'; inp.value = sugestao != null ? String(edNumTxt(sugestao)) : ''; bt.type = 'button';
     const fecha = v => { ov.remove(); ok(v); };
     const veio = inp.value; x.onclick = () => fecha(null); ov.onclick = e => { if (e.target === ov && inp.value === veio) fecha(null); };   // M5: com valor digitado, o toque fora não fecha (o X fecha)
     const er = elD('p', 'ed-erro'); er.hidden = true;
@@ -6070,10 +6076,24 @@ function afinaLe(txt) {
   return out;
 }
 VALIDA.afinacao = t => !!afinaLe(t);
+// U6: campo de texto "DD/MM/AAAA" vira seletor de dia (e hora); o gravado continua "DD/MM/AAAA" ou "DD/MM/AAAA HH:MM"
+function edDiaPartes(t, comHora) {   // null = formato livre ou dia que não existe: o campo continua de texto, sem perder nada
+  t = String(t == null ? '' : t).trim(); if (!t) return { d: '', h: '' };
+  const m = t.match(/^(\d\d)\/(\d\d)\/(\d{4})(?: ((?:[01]\d|2[0-3]):[0-5]\d))?$/);
+  return m && VALIDA.data(m[1] + '/' + m[2] + '/' + m[3]) && (comHora || !m[4]) ? { d: m[3] + '-' + m[2] + '-' + m[1], h: m[4] || '' } : null;
+}
+const edDiaTxt = (d, h) => d ? edDataBr(d) + (h ? ' ' + h : '') : '';
+function edCampoDia(p, comHora) {
+  const el = elD('div', 'ed-dia'), d = elD('input'), h = comHora ? elD('input') : null;
+  d.type = 'date'; d.value = p.d; d.setAttribute('aria-label', 'Dia'); el.append(d);
+  if (h) { h.type = 'time'; h.value = p.h; h.setAttribute('aria-label', 'Hora'); el.append(h); }
+  Object.defineProperty(el, 'value', { get: () => edDiaTxt(d.value, h ? h.value : ''), set() {} });
+  return el;
+}
 function apagaNome(t) { t = String(t || '').trim().split('\n')[0]; return t ? 'Apagar ' + (t.length > 26 ? t.slice(0, 25).trim() + '…' : t) : 'Apagar item'; }   // #471: o botão diz o que apaga pelo nome do item
 function edFormulario({ titulo, campos, v = {}, aoSalvar, aoApagar, rodape, apagarForte }) {   // apagarForte: texto do botão vermelho separado no fim (Finanças, Sigma 25/11); sem ele fica o link Apagar
   const ov = elD('div', 'fixa-pop ed-pop'), card = elD('div', 'pp-card ed-card'), x = elD('button', 'pp-x'), form = elD('form', 'ed-form'), els = {};
-  x.type = 'button'; x.innerHTML = icone('close'); const fecha = () => ov.remove();
+  x.type = 'button'; x.setAttribute('aria-label', 'Fechar'); x.innerHTML = icone('close'); const fecha = () => ov.remove();
   // M5 (28/12): com algo escrito, o toque fora não fecha (esbarrão ou toque pra baixar o teclado apagava o texto); o X pede o 2º toque pra descartar
   const marca = e => e.type === 'file' ? ((e.files && e.files.length) || 0) : e.lista ? e.lista().map(f => f && typeof f === 'object' ? f.arq || f.name || 'novo' : f).join('|') : e.value, retrato = () => JSON.stringify(Object.keys(els).map(k => marca(els[k]))); let aberto = null, certo = false;
   const mudou = () => aberto !== null && retrato() !== aberto;
@@ -6092,7 +6112,9 @@ function edFormulario({ titulo, campos, v = {}, aoSalvar, aoApagar, rodape, apag
   campos.filter(c => c.nome !== 'id' && c.tipo !== 'oculto').forEach(c => {
     const lb = elD('label', 'ed-campo' + (c.meia ? ' meia' : '')); lb.append(elD('span', '', edRotulo(c) + (c.obrigatorio ? ' *' : ''))); lbs[c.nome] = lb;
     let el;
-    if (c.tipo === 'texto_longo') { el = elD('textarea'); el.rows = 3; }
+    const comHora = /DD\/MM\/AAAA HH:MM/.test(c.rotulo || ''), dia = c.tipo === 'texto' && /DD\/MM\/AAAA/.test(c.rotulo || '') ? edDiaPartes(v[c.nome] != null ? v[c.nome] : c.padrao, comHora) : null;
+    if (dia) { el = edCampoDia(dia, comHora); lb.firstChild.textContent = lb.firstChild.textContent.replace(' (DD/MM/AAAA HH:MM)', '').replace(' (DD/MM/AAAA)', '').replace('DD/MM/AAAA, ', ''); }
+    else if (c.tipo === 'texto_longo') { el = elD('textarea'); el.rows = 3; }
     else if (c.tipo === 'escolha') { el = elD('select'); (c.opcoes || []).forEach(o => { const [val, tx] = Array.isArray(o) ? o : [o, o]; const op = elD('option', '', maiusc(tx)); op.value = val; el.append(op); }); }
     else if (c.tipo === 'chips') { const sel = new Set(Array.isArray(v[c.nome]) ? v[c.nome] : []); el = elD('div', 'ed-chips'); (c.opcoes || []).forEach(([val, tx]) => { const b = elD('button', 'ed-chip' + (sel.has(val) ? ' on' : ''), tx); b.type = 'button'; b.setAttribute('aria-pressed', String(sel.has(val))); b.onclick = () => { sel.has(val) ? sel.delete(val) : sel.add(val); b.classList.toggle('on', sel.has(val)); b.setAttribute('aria-pressed', String(sel.has(val))); }; el.append(b); }); Object.defineProperty(el, 'value', { get: () => [...sel].join(', '), set() {} }); el.lista = () => [...sel]; }   // várias escolhas por toque (instrumentos da música, 2c-2)
     else if (c.tipo === 'foto') { el = elD('input'); el.type = 'file'; el.accept = 'image/*'; el.dataset.atual = v[c.nome] || ''; const im = elD('img', 'ed-previa'); im.alt = ''; im.hidden = true; if (v[c.nome]) fotoUrl(v[c.nome]).then(u => { im.src = u; im.hidden = false; }).catch(() => {}); const fb = elD('button', 'ed-foto-bt', v[c.nome] ? 'Trocar foto' : 'Escolher foto'); fb.type = 'button'; fb.onclick = () => el.click(); el.classList.add('ed-foto-arq'); el.addEventListener('change', () => { const f = el.files && el.files[0]; if (f) { im.src = URL.createObjectURL(f); im.hidden = false; fb.textContent = 'Trocar foto'; } }); lb.append(im, fb); }
@@ -6119,7 +6141,7 @@ function edFormulario({ titulo, campos, v = {}, aoSalvar, aoApagar, rodape, apag
       arq.addEventListener('change', () => { [...(arq.files || [])].forEach(f => novos.push(f)); arq.value = ''; pinta(); });
       el = elD('div', 'ed-fotos-campo'); el.append(fb, diz, lis, arq); if (ja.length) el.append(elD('small', 'ed-au-dica', 'Pra ouvir ou apagar, toca na ideia.')); Object.defineProperty(el, 'value', { get: () => '', set() {} }); el.lista = () => novos; pinta();
     }
-    else { el = elD('input'); el.type = c.tipo === 'data' ? 'date' : c.tipo === 'mes' ? 'month' : c.tipo === 'url_imagem' ? 'url' : 'text'; if (c.tipo === 'numero' || c.tipo === 'valor') el.inputMode = 'decimal'; }
+    else { el = elD('input'); el.type = c.tipo === 'data' ? 'date' : c.tipo === 'hora' ? 'time' : c.tipo === 'mes' ? 'month' : c.tipo === 'url_imagem' ? 'url' : 'text'; if (c.tipo === 'numero' || c.tipo === 'valor') el.inputMode = 'decimal'; else if (c.modo) el.inputMode = c.modo; }
     if (c.tipo !== 'foto' && c.tipo !== 'fotos') { const ini = v[c.nome] != null ? v[c.nome] : (c.padrao != null ? c.padrao : ''); el.value = c.tipo === 'numero' || c.tipo === 'valor' ? edNumTxt(ini) : ini; } els[c.nome] = el; lb.append(el);
     if (c.tipo === 'mes' && !el.value) { el.type = 'text'; el.placeholder = 'Mês e ano'; el.addEventListener('focus', () => { el.type = 'month'; try { el.showPicker(); } catch (e) {} }); el.addEventListener('blur', () => { if (!el.value) el.type = 'text'; }); }   // campo de mês vazio mostra "Mês e ano", não o "--- de ---" do navegador (Sigma 25/11)
     if (c.tipo === 'url_imagem') { const im = elD('img', 'ed-previa'); im.alt = ''; im.hidden = true; const mostra = () => { im.hidden = !/^https?:/i.test(el.value); if (!im.hidden) im.src = el.value; }; im.onerror = () => { im.hidden = true; }; el.addEventListener('change', mostra); mostra(); lb.append(im); }
@@ -6211,7 +6233,7 @@ function abreSaudeLista(m, soGrupo) {   // soGrupo: tela filha com um grupo só 
       const hojeZ = new Date(); hojeZ.setHours(0, 0, 0, 0); const domZ = new Date(hojeZ); domZ.setDate(hojeZ.getDate() - hojeZ.getDay());   // a semana do Autocuidado começa no domingo (May 15/11/2026 18:58)
       E.itens.forEach(x => { if (!x.zera || !x.feito) return; const nd = /^(\d+)dias$/.exec(x.zera); const m2 = String(x.feito).match(/(\d{2})\/(\d{2})\/(\d{4})/); if (!m2) return; const dF = new Date(+m2[3], +m2[2] - 1, +m2[1]); if (nd) { const dN = new Date(dF); dN.setDate(dN.getDate() + +nd[1]); if (dN <= hojeZ) x.feito = ''; } else if (dF < (x.zera === 'semana' ? domZ : hojeZ)) x.feito = ''; });
       const todosVis = E.itens.filter(x => !x.apagado), vis = soGrupo != null ? todosVis.filter(x => (x.grupo || '') === soGrupo) : todosVis, grupos = [...new Set(vis.map(x => x.grupo || ''))], itensM = vis.filter(x => x.tipo !== 'nota');
-      cabecalho({ sub: marcavel ? itensM.filter(x => x.feito).length + ' de ' + itensM.length + ' feitos' : vis.length + ' itens', acao: { icone: 'plus', rotulo: 'Novo', fn: lanca } });
+      cabecalho({ sub: marcavel ? itensM.filter(x => x.feito).length + ' de ' + itensM.length + ' feitos' : qt(vis.length, 'item', 'itens'), acao: { icone: 'plus', rotulo: 'Novo', fn: lanca } });
       if (!grupos.includes(aba)) aba = grupos[0] || '';
       // 4 grupos ou mais: submenu com o nome de cada lista antes, no lugar da fileira de abas (May, 10/11/2026: "era melhor ter um submenu antes com o nome das listas")
       if (soGrupo == null && !semAbas && grupos.length >= 4) {
@@ -6225,7 +6247,7 @@ function abreSaudeLista(m, soGrupo) {   // soGrupo: tela filha com um grupo só 
         gs.forEach(g => { const its = vis.filter(x => (x.grupo || '') === g && x.tipo !== 'nota'), b = elD('button', 'sl-item sl-grupo'), tx = elD('div', 'sl-tx'); b.type = 'button'; tx.append(elD('span', 'sl-t', g || 'Geral')); if (marcavel && its.length) tx.append(elD('small', 'sl-feito', its.filter(x => x.feito).length + ' de ' + its.length + ' feitos')); b.append(tx, elD('i', 'sl-seta', '›')); b.onclick = () => abreSaudeLista({ ...m, nome: g || m.nome }, g); card.append(b); });
         if (gs.length) w.append(card); return;
       }
-      const trabSl = document.body.classList.contains('modo-trab') && semAbas; c.classList.toggle('tr-rot', trabSl); if (trabSl && !c.querySelector('.nx-cab')) c.prepend(cabNx('Trabalho', m.nome, 'Horários e regras fixas do dia a dia. Toque em uma regra para mudar.'));
+      const trabSl = document.body.classList.contains('modo-trab') && semAbas; c.classList.toggle('tr-rot', trabSl); if (trabSl && !c.querySelector('.nx-cab')) c.prepend(cabNx('Trabalho', m.nome, 'Horários e regras fixas do dia a dia. Toca em uma regra pra mudar.'));
       abasEl.replaceChildren(); abasEl.hidden = semAbas || grupos.length < 2;   // sem_abas (Autocuidado, May 18/11/2026): página única rolando, uma seção por grupo
       if (!semAbas) grupos.forEach(g => { const b = elD('button', 'sl-aba' + (g === aba ? ' on' : ''), g); b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(g === aba)); b.onclick = () => { aba = g; pinta(); pCorpo.scrollTop = 0; }; abasEl.append(b); });
       w.replaceChildren();
@@ -6248,7 +6270,7 @@ function abreSaudeLista(m, soGrupo) {   // soGrupo: tela filha com um grupo só 
           if (x.perguntada) tx.append(elD('small', 'sl-feito', 'Perguntada em ' + edQuando(x.perguntada)));
           if (x.tipo !== 'nota' && (campos || []).some(k => k.nome === 'resposta')) {   // resposta do médico, escrita no app depois da consulta (May, 11/11/2026): toque abre o campo embaixo da pergunta
             if (abertoR === x.id) {
-              const cx = elD('div', 'sl-resp-ed'), ta = elD('textarea'), bs = elD('div', 'sl-resp-bt'), sv = elD('button', 'sl-resp-salva', 'Salvar'), ca = elD('button', 'sl-resp-cancela', 'Cancelar');
+              const cx = elD('div', 'sl-resp-ed'), ta = elD('textarea'), bs = elD('div', 'sl-resp-bt'), sv = elD('button', 'sl-resp-salva', 'Guardar'), ca = elD('button', 'sl-resp-cancela', 'Cancelar');
               ta.value = x.resposta || ''; ta.rows = 4; ta.placeholder = 'Escreva a resposta. Pode usar o microfone do teclado.'; ta.setAttribute('aria-label', 'Resposta'); sv.type = ca.type = 'button';
               sv.onclick = async () => { const v = ta.value.trim(); abertoR = ''; if (v === (x.resposta || '').trim()) { pinta(); return; } await E.edita(x.id, v ? { resposta: v, respondida: x.resposta && x.respondida ? x.respondida : edAgora() } : { resposta: '', respondida: '' }); pinta(); };   // salvar sem mexer não regrava a hora; corrigir o texto mantém a hora da consulta (Sigma #224)
               ca.onclick = () => { abertoR = ''; pinta(); }; bs.append(sv, ca); cx.append(ta, bs); tx.append(cx);
@@ -6394,7 +6416,7 @@ function abreMusica(m) {
       const sug = [], ja = new Set(), poe = (id, s) => { if (sug.length < 3 && !ja.has(id)) { ja.add(id); sug.push(s); } };
       anda.filter(x => prazo(x) != null && prazo(x) <= 2).sort((a, b) => prazo(a) - prazo(b)).forEach(x => { const n = prazo(x); poe(x.id, { tipo: 'musica', x, tit: x.nome, sub: n < 0 ? 'Prazo passou há ' + pl(-n, 'dia', 'dias') : n === 0 ? 'Prazo é hoje' : 'Prazo em ' + pl(n, 'dia', 'dias') }); });
       anda.filter(x => x.prioridade === 'alta').forEach(x => poe(x.id, { tipo: 'musica', x, tit: x.nome, sub: 'Prioridade alta · ' + (x.falta ? 'Falta: ' + x.falta : ET[(x.etapa || 1) - 1]) }));
-      if (paradas[0]) poe(paradas[0].id, { tipo: 'musica', x: paradas[0], tit: paradas[0].nome, sub: 'Parada há ' + dias(paradas[0]) + ' dias' + (paradas[0].falta ? ' · Falta: ' + paradas[0].falta : '') });
+      if (paradas[0]) poe(paradas[0].id, { tipo: 'musica', x: paradas[0], tit: paradas[0].nome, sub: 'Parada há ' + qt(dias(paradas[0]), 'dia', 'dias') + (paradas[0].falta ? ' · Falta: ' + paradas[0].falta : '') });
       cuid.filter(e => e.falta <= 7).forEach(e => poe('c-' + e.x.id + e.rot, { tipo: 'manut', tit: e.rot + ' · ' + e.x.nome, sub: e.falta < 0 ? 'Atrasado ' + pl(-e.falta, 'dia', 'dias') : e.falta === 0 ? 'É pra hoje' : 'Em ' + pl(e.falta, 'dia', 'dias') }));
       const quando = x => P.daQ(x.atualizado || x.criado), ult = d.itens.filter(x => !x.apagado && quando(x)).sort((a, b) => quando(b) - quando(a))[0], grav = mus.filter(x => x.audio && P.daQ(x.criado)).sort((a, b) => P.daQ(b.criado) - P.daQ(a.criado))[0];
       const ideias = vivos('ideia'), recentes = ideias.filter(x => P.daQ(x.criado)).sort((a, b) => P.daQ(b.criado) - P.daQ(a.criado)).concat(ideias.filter(x => !P.daQ(x.criado)).reverse()).slice(0, 3);
@@ -6417,7 +6439,7 @@ function abreMusica(m) {
       filaVai = false; if (!nv) return false; const resta = leL(FILA_K).filter(e => !F.some(f => f.id === e.id && f.hora === e.hora)); resta.forEach(e => { const f = F.find(f => f.id === e.id); if (f && !briga.some(b => b.id === e.id)) e.base = f.item; }); poeL(FILA_K, resta);
       if (briga.length) poeL(NSUB_K, leL(NSUB_K).filter(e => !briga.some(b => b.id === e.id)).concat(briga));
       d.itens.splice(0, d.itens.length, ...nv.itens); resta.forEach(e => poeItem(d.itens, e)); pinta(); if (resta.length) setTimeout(filaSobe, 0);
-      showNote(briga.length ? (briga.length === 1 ? '1 edição não subiu: mudou no git depois. Painel, Cópia e exportar.' : briga.length + ' edições não subiram: mudaram no git depois. Painel, Cópia e exportar.') : 'Edição feita sem internet subiu.', !!briga.length); return true; };
+      showNote(briga.length ? (briga.length === 1 ? '1 edição não subiu: mudou em outro aparelho depois. Painel, Cópia e exportar.' : briga.length + ' edições não subiram: mudaram em outro aparelho depois. Painel, Cópia e exportar.') : 'Edição feita sem internet subiu.', !!briga.length); return true; };
     const grava = async (fn, msg) => { let antes = JSON.parse(JSON.stringify(d.itens)); fn(d.itens); pinta();
       const naoCoube = pre => { d.itens.splice(0, d.itens.length, ...antes); pinta(); showNote(pre + ' E o aparelho não conseguiu guardar (armazenamento cheio ou bloqueado): voltou como estava. Tenta de novo quando a internet voltar.', true); return false; };   // P5-5: antes dizia "guardado no aparelho" sem saber se guardou
       if (navigator.onLine !== false && leL(FILA_K).length) { const subiu = await filaSobe();   // P5-1 (28/12): o que ela editou sem internet sobe ANTES; a mudança nova entra por cima (antes ia direto e a fila virava "Não subiu" por causa de uma edição dela mesma)
@@ -6531,7 +6553,7 @@ function abreMusica(m) {
       let rec = null, partes = [], pausado = false, acum = 0, t0 = Date.now(), relogio = null, url = '', fim = null, feito = 0; const durs = [], urlsP = [];   // P5-15: durs = duração de cada parte (pelo relógio da tela)
       const fecha = () => { clearInterval(relogio); if (rec && rec.state !== 'inactive') { rec.onstop = null; try { rec.stop(); } catch (e) {} } soltaMicStream(); if (url) URL.revokeObjectURL(url); urlsP.forEach(u => URL.revokeObjectURL(u)); ov.remove(); };
       const descarta = () => pergunta(fim || urlsP.length ? 'Descartar esta gravação?' : 'Parar e descartar a gravação?', 'Descartar', fecha);
-      x.type = 'button'; x.innerHTML = icone('close'); x.setAttribute('aria-label', 'Fechar'); x.onclick = descarta; ov.onclick = e => { if (e.target === ov) descarta(); };
+      x.type = 'button'; x.setAttribute('aria-label', 'Fechar'); x.innerHTML = icone('close'); x.setAttribute('aria-label', 'Fechar'); x.onclick = descarta; ov.onclick = e => { if (e.target === ov) descarta(); };
       const novoRec = () => { partes = []; rec = new MediaRecorder(stream, tipo ? { mimeType: tipo } : undefined); rec.ondataavailable = e => { if (e.data.size) partes.push(e.data); }; rec.start(1000); };
       const fimSeg = () => new Promise(ok => { const r = rec; r.onstop = () => { segs.push(new Blob(partes, { type: r.mimeType || tipo || 'audio/mp4' })); durs.push(Math.max(0, Math.round((acum - feito) / 1000))); feito = acum; ok(); }; r.stop(); });
       const seg = () => Math.floor((acum + (pausado ? 0 : Date.now() - t0)) / 1000);
@@ -6560,7 +6582,7 @@ function abreMusica(m) {
         url = URL.createObjectURL(fim.blob); const au = elD('audio', 'tm-gp-au'); au.controls = true; au.src = url; au.preload = 'metadata';
         const agora = new Date(), lb = (rot, el) => { const l = elD('label', 'ed-campo'); l.append(elD('span', '', rot), el); return l; }, nm = elD('input'), ds = elD('select'), ob = elD('textarea'); nm.type = 'text'; nm.value = 'Ideia ' + pad(agora.getDate()) + '/' + pad(agora.getMonth() + 1) + ' ' + pad(agora.getHours()) + ':' + pad(agora.getMinutes()); ob.rows = 2;
         { const o = elD('option', '', 'Música nova'); o.value = ''; ds.append(o); [['Músicas', vivos('musica')], ['Ideias', vivos('ideia')]].forEach(([rot, l]) => { if (!l.length) return; const g = elD('optgroup'); g.label = rot; l.forEach(y => { const o = elD('option', '', y.nome); o.value = y.id; g.append(o); }); ds.append(g); }); }   // 5b: a gravação pode ir pra uma ideia, sem criar música
-        const info = elD('small', 'tm-gp-info', mmss(fim.dur) + (fim.blob.size > 10485760 ? ' · ' + tam(fim.blob.size) + ' pra subir' : '')), ops = elD('div', 'tm-gp-ops'), sv = elD('button', 'tm-gp-bt rec', 'Salvar'), dc = elD('button', 'tm-gp-bt', 'Descartar'); sv.type = dc.type = 'button'; dc.onclick = descarta;
+        const info = elD('small', 'tm-gp-info', mmss(fim.dur) + (fim.blob.size > 10485760 ? ' · ' + tam(fim.blob.size) + ' pra subir' : '')), ops = elD('div', 'tm-gp-ops'), sv = elD('button', 'tm-gp-bt rec', 'Guardar'), dc = elD('button', 'tm-gp-bt', 'Descartar'); sv.type = dc.type = 'button'; dc.onclick = descarta;
         au.addEventListener('loadedmetadata', () => { if (isFinite(au.duration) && au.duration > 0) { fim.dur = Math.floor(au.duration); info.firstChild.textContent = mmss(fim.dur) + (fim.blob.size > 10485760 ? ' · ' + tam(fim.blob.size) + ' pra subir' : ''); } });   // o rótulo segue o tempo do próprio player (Sigma 12:06: 0:04 x 0:05)
         sv.onclick = async () => { const nome = nm.value.trim(); if (!nome) { nm.focus(); return; } sv.disabled = true; const id = fim.id || (fim.id = 'mg-' + Date.now()), t = fim.blob.type;
           if (!fim.posto) { memGrav.set(id, fim.blob); fim.guardou = await guardaMus(id, fim.blob); fim.posto = true;
@@ -6569,7 +6591,7 @@ function abreMusica(m) {
           dc.disabled = true; info.textContent = avisoGuardaAudio() + ' Subindo agora…'; await sobeGrav(id);   // MU4: só na memória = a tela fica aberta até subir
           if (!pendMus().some(y => y.id === id)) { fecha(); return; }
           info.textContent = 'Não subiu, e o aparelho não deixou guardar. Não feche o app e toca em "Tentar de novo".'; sv.textContent = 'Tentar de novo'; sv.disabled = dc.disabled = false; };
-        ops.append(dc, sv); miolo.replaceChildren(elD('div', 'pp-perg', 'Ouvir antes de salvar'), au, info, lb('Nome', nm), lb('Vai pra', ds), lb('Obs', ob), ops);
+        ops.append(dc, sv); miolo.replaceChildren(elD('div', 'pp-perg', 'Ouvir antes de guardar'), au, info, lb('Nome', nm), lb('Vai pra', ds), lb('Obs', ob), ops);
       };
       card.append(x, miolo); ov.append(card); document.body.append(ov);
       try { novoRec(); t0 = Date.now(); if (CFG.vibracao !== false && navigator.vibrate) navigator.vibrate(20); desenhaGrav(); } catch (e) { fecha(); showNote('Não deu pra gravar (' + ((e && e.name) || 'erro') + ').', true); }
@@ -6694,8 +6716,8 @@ function abreMusica(m) {
       const hojeN = () => { const x = new Date(); return pad(x.getDate()) + '-' + pad(x.getMonth() + 1) + '-' + x.getFullYear(); }, nomeE = e => (e.item || e.base || {}).nome || 'Registro';
       const pend = (e, ...b) => { const p = elD('div', 'tm-dd-pend'); p.append(elD('b', '', nomeE(e)), elD('small', '', 'Editado ' + e.hora), ops(...b)); return p; };
       const F = leL(FILA_K), NS = leL(NSUB_K);
-      if (NS.length) bloco('Não subiu (' + NS.length + ')', 'Mudou no git depois que você editou sem internet. Ficou o do git; escolha se quer o seu.', ...NS.map(e => pend(e, bt('Usar o meu', async () => { if (await grava(its => poeItem(its, e), 'Música: usou a edição feita sem internet pelo app')) { poeL(NSUB_K, leL(NSUB_K).filter(f => f.id !== e.id)); reabre(); } }), bt('Descartar', () => confirma('Descartar a sua edição?', nomeE(e) + ' fica como está no git.', 'Descartar', () => { poeL(NSUB_K, leL(NSUB_K).filter(f => f.id !== e.id)); reabre(); })))));
-      if (F.length) bloco('Esperando internet (' + F.length + ')', 'Editado sem internet. Sobe sozinho quando ela voltar.', ...F.map(e => pend(e, bt('Descartar', () => confirma('Descartar esta edição?', nomeE(e) + ' volta como está no git.', 'Descartar', () => { poeL(FILA_K, leL(FILA_K).filter(f => f.id !== e.id)); poeItem(d.itens, { id: e.id, item: e.base }); pinta(); reabre(); })))));
+      if (NS.length) bloco('Não subiu (' + NS.length + ')', 'Mudou em outro aparelho depois que você editou sem internet. Ficou o do outro aparelho; escolha se quer o seu.', ...NS.map(e => pend(e, bt('Usar o meu', async () => { if (await grava(its => poeItem(its, e), 'Música: usou a edição feita sem internet pelo app')) { poeL(NSUB_K, leL(NSUB_K).filter(f => f.id !== e.id)); reabre(); } }), bt('Descartar', () => confirma('Descartar a sua edição?', nomeE(e) + ' fica como está no outro aparelho.', 'Descartar', () => { poeL(NSUB_K, leL(NSUB_K).filter(f => f.id !== e.id)); reabre(); })))));
+      if (F.length) bloco('Esperando internet (' + F.length + ')', 'Editado sem internet. Sobe sozinho quando ela voltar.', ...F.map(e => pend(e, bt('Descartar', () => confirma('Descartar esta edição?', nomeE(e) + ' volta como está no outro aparelho.', 'Descartar', () => { poeL(FILA_K, leL(FILA_K).filter(f => f.id !== e.id)); poeItem(d.itens, { id: e.id, item: e.base }); pinta(); reabre(); })))));
       bloco('Baixar cópia', 'Tudo do estúdio num arquivo .json, pra guardar onde quiser.', ops(bt('Baixar cópia', async () => { try { baixaArquivo(new Blob([await lerArquivo(m.arq)], { type: 'application/json' }), 'estudio-' + hojeN() + '.json'); showNote('Cópia baixada.'); } catch (e) { showNote(msgCatch('estúdio: baixar cópia', e, 'baixar a cópia'), true); } })));
       const troca = nv => { Object.keys(d).forEach(k => delete d[k]); Object.assign(d, nv); if (Array.isArray(d.itens)) leL(FILA_K).forEach(e => poeItem(d.itens, e)); pinta(); };   // P5-6: o que ainda está na fila sem internet continua na tela (antes sumia da tela e seguia na fila)
       const SEC_EST = ['musica', 'ideia', 'setup', 'serie', 'pratica', 'manut', 'timbre', 'repertorio', 'exercicio'], copiaEst = x => !!x && Array.isArray(x.itens) && x.itens.length > 0 && x.itens.filter(i => i && SEC_EST.includes(i.secao)).length * 2 > x.itens.length;   // P5-6: "De um arquivo" só aceita cópia do estúdio (a maioria dos itens com seção daqui); antes qualquer JSON com "itens" (o de outra tela) trocava o estúdio inteiro
@@ -6712,7 +6734,7 @@ function abreMusica(m) {
             if (!v) showNote(msgGrava('desfazer a volta'), true); else if (mudou) { troca(v); showNote('O estúdio mudou depois da volta (você ou um robô gravou), então não desfiz pra não apagar isso. Pra voltar mesmo assim: Painel, Cópia e exportar, Ver versões.', true); } else { troca(v); showNote('Voltou como estava.'); } }, 20000); }, undefined, fl === 'subiu' ? reabre : undefined); };
       const vers = elD('div', 'tm-dd-vers'), arqIn = elD('input'); arqIn.type = 'file'; arqIn.accept = '.json,application/json'; arqIn.hidden = true;
       arqIn.onchange = async () => { const f = arqIn.files[0]; arqIn.value = ''; if (!f) return; let x; try { x = JSON.parse(await f.text()); } catch (e) { x = null; } if (!copiaEst(x)) { showNote(x && Array.isArray(x.itens) && x.itens.length ? 'Esse arquivo é de outra tela, não é uma cópia do estúdio. Nada mudou. A cópia do estúdio é a do botão "Baixar cópia".' : 'Esse arquivo não é uma cópia do estúdio. Nada mudou.', true); return; } volta(x, 'a cópia ' + f.name); };
-      const verVers = async () => { vers.replaceChildren(elD('small', 'tm-dd-carga', 'Procurando versões...')); try { const r = await api('https://api.github.com/repos/' + REPO + '/commits?path=' + encodeURIComponent(m.arq) + '&per_page=11'); if (!r.ok) throw erroDe(r.status, { gh: r.gh }); const L = (await r.json()).slice(1); vers.replaceChildren();
+      const verVers = async () => { vers.replaceChildren(elD('small', 'tm-dd-carga', 'Procurando versões…')); try { const r = await api('https://api.github.com/repos/' + REPO + '/commits?path=' + encodeURIComponent(m.arq) + '&per_page=11'); if (!r.ok) throw erroDe(r.status, { gh: r.gh }); const L = (await r.json()).slice(1); vers.replaceChildren();
           if (!L.length) vers.append(elD('small', 'tm-dd-carga', 'Nenhuma versão antiga ainda.'));
           L.forEach(c => { const q = new Date(c.commit.author.date), rot = pad(q.getDate()) + '/' + pad(q.getMonth() + 1) + ' ' + pad(q.getHours()) + ':' + pad(q.getMinutes()), b = elD('button', 'tm-sug'), tx = elD('div'); b.type = 'button'; tx.append(elD('b', '', rot), elD('small', '', (c.commit.message || '').split('\n')[0].replace(/^Música: /, '').replace(/ pelo app$/, ''))); b.append(tx); b.insertAdjacentHTML('beforeend', SETA);
             b.onclick = async () => { try { const j = await (await apiOk(apiDe(m.arq) + '?ref=' + c.sha)).json(); volta(JSON.parse(b64decode(j.content)), rot); } catch (e) { showNote(msgCatch('estúdio: abrir versão', e, 'abrir essa versão'), true); } }; vers.append(b); });
@@ -6804,7 +6826,7 @@ function abreMusica(m) {
         corpo.append(grade);
         const linha = (rot, val, sub, fn) => { const b = elD(fn ? 'button' : 'div', 'tm-pn-lin'), tx = elD('div'); if (fn) { b.type = 'button'; b.onclick = fn; } tx.append(elD('small', '', rot), elD('b', '', val)); if (sub) tx.append(elD('span', '', sub)); b.append(tx); if (fn) b.insertAdjacentHTML('beforeend', SETA); corpo.append(b); };
         const p1 = R.sug[0] || R.prox; linha('Próxima tarefa', p1 ? p1.tit : 'Nada pendente', p1 ? p1.sub : '', p1 ? () => vaiSug(p1) : null);
-        linha('Meta da semana', R.P.semana + ' de ' + R.P.meta + ' vezes', R.P.semana >= R.P.meta ? 'Meta batida' : R.P.meta - R.P.semana === 1 ? 'Falta 1 vez' : 'Faltam ' + (R.P.meta - R.P.semana) + ' vezes', () => trocaAba('pratica'));
+        linha('Meta da semana', R.P.semana + ' de ' + qt(R.P.meta, 'vez', 'vezes'), R.P.semana >= R.P.meta ? 'Meta batida' : R.P.meta - R.P.semana === 1 ? 'Falta 1 vez' : 'Faltam ' + (R.P.meta - R.P.semana) + ' vezes', () => trocaAba('pratica'));
         const pm = R.cuid[0]; linha('Próxima manutenção', pm ? pm.rot + ' · ' + pm.x.nome : 'Nenhum cuidado com data', pm ? (pm.falta < 0 ? 'Atrasada ' + (-pm.falta) + (pm.falta === -1 ? ' dia' : ' dias') : pm.falta === 0 ? 'É pra hoje' : 'Em ' + pm.falta + (pm.falta === 1 ? ' dia' : ' dias')) : '', () => { cuSub = 'cuidados'; store.set('mus-cuidar', 'cuidados'); trocaAba('manut'); });
         linha('Última gravação', R.grav ? R.grav.nome : 'Nenhuma ainda', R.grav ? R.grav.criado : '', R.grav ? () => trocaAba('musica') : null);
         const nomeDe = x => x.nome || (x.secao === 'pratica' ? 'Tocou ' + ((d.itens.find(y => y.id === x.instrumento) || {}).nome || 'um instrumento') : x.secao === 'manut' ? 'Cuidado de ' + ((d.itens.find(y => y.id === x.instrumento) || {}).nome || 'instrumento') : 'Registro');
@@ -6881,7 +6903,7 @@ function abreMusica(m) {
           const mais = elD('button', 'tm-mais', '+ Música no repertório'); mais.type = 'button'; mais.onclick = () => form('repertorio', null); miolo.append(mais);
         };
         const exe = () => {   // 3b: exercícios com BPM alvo e atual; cada BPM novo fica no bpm_hist
-          const l = vivos('exercicio'); if (!l.length) miolo.append(elD('div', 'tm-vazio', 'Nenhum exercício ainda.'));
+          const l = vivos('exercicio'); if (!l.length) miolo.append(elD('div', 'tm-vazio', 'Nenhum exercício ainda. Toca em + Exercício pra criar o primeiro.'));
           l.forEach(x => { const a = elD('article', 'tm-aparelho tp-item'), tx = elD('div'), h = x.bpm_hist || []; tx.append(elD('h3', '', x.nome));
             if (x.bpm_atual || x.bpm_alvo) { tx.append(elD('p', 'tp-dc', (x.bpm_atual ? x.bpm_atual + ' BPM' : 'Sem BPM atual') + (x.bpm_alvo ? ' de ' + x.bpm_alvo : ''))); if (x.bpm_atual && x.bpm_alvo) { const br = elD('div', 'tp-barra'), f = elD('i'); f.style.width = Math.min(100, Math.round(x.bpm_atual / x.bpm_alvo * 100)) + '%'; br.append(f); tx.append(br); } }
             if (h.length > 1) tx.append(elD('p', '', 'Começou em ' + h[0].bpm + ' BPM (' + String(h[0].quando).slice(0, 5) + ')'));
@@ -6928,7 +6950,7 @@ function abreMusica(m) {
         const PRONTOS = [['Revisão elétrica', 365], ['Ajustes', 90]];   // 4a (#449, Sigma 13:54): as 2 categorias do texto dela viram opção pronta; intervalo é sugestão editável e a última começa vazia
         const novoCuidado = x => { const ov = elD('div', 'fixa-pop tm-pr-pop'), card = elD('div', 'pp-card tm-pr-card'), xb = elD('button', 'pp-x'), bts = elD('div', 'tv-fiz-ops'); xb.type = 'button'; xb.innerHTML = icone('close'); xb.setAttribute('aria-label', 'Fechar'); xb.onclick = () => ov.remove(); ov.onclick = e => { if (e.target === ov) ov.remove(); };
           const tem = nm => servicos(x).some(sv => String(sv[1]).toLowerCase() === nm.toLowerCase());
-          PRONTOS.forEach(([nm, dias]) => { const ja = tem(nm), b = elD('button', 'pp-op' + (ja ? ' desl' : ' rec'), ja ? nm + ' (já tem)' : nm + ' · a cada ' + dias + ' dias'); b.type = 'button'; b.disabled = ja; b.onclick = () => { ov.remove(); formCuidado(x, nm, dias); }; bts.append(b); });
+          PRONTOS.forEach(([nm, dias]) => { const ja = tem(nm), b = elD('button', 'pp-op' + (ja ? ' desl' : ' rec'), ja ? nm + ' (já tem)' : nm + ' · a cada ' + qt(dias, 'dia', 'dias')); b.type = 'button'; b.disabled = ja; b.onclick = () => { ov.remove(); formCuidado(x, nm, dias); }; bts.append(b); });
           const ou = elD('button', 'pp-op', 'Outro cuidado'); ou.type = 'button'; ou.onclick = () => { ov.remove(); formCuidado(x, '', 90); }; bts.append(ou);
           card.append(xb, elD('b', 'tm-pr-tit', 'Que cuidado?'), elD('small', 'tm-pr-rot', x.nome), bts); ov.append(card); document.body.append(ov); };
         const formCuidado = (x, nm, dias) => edFormulario({ titulo: 'Novo cuidado · ' + x.nome, campos: [{ nome: 'nome', rotulo: 'Nome do cuidado (ex.: Revisão elétrica)', tipo: 'texto', obrigatorio: true }, CAMPO_DATA, Object.assign({}, CAMPO_CADA, { padrao: String(dias) }), CAMPO_OBS], v: { nome: nm, cada_dias: String(dias) },
@@ -6940,7 +6962,7 @@ function abreMusica(m) {
             top.append(ic, ed); q.append(top, elD('b', 'tc-s-nome', rot));
             const num = elD('div', 'tc-s-num'); if (!ult) num.textContent = '—'; else if (falta === 0) num.textContent = 'Hoje'; else { num.textContent = String(Math.abs(falta)); num.append(elD('small', '', Math.abs(falta) === 1 ? 'dia' : 'dias')); }
             const bar = elD('div', 'tc-bar'), enche = elD('i'); enche.style.width = (ult ? Math.min(100, Math.max(4, (1 - falta / cada) * 100)) : 0) + '%'; bar.append(enche);
-            q.append(num, elD('small', 'tc-s-sub', !ult ? 'A cada ' + cada + ' dias' : at ? 'Atrasada' : falta === 0 ? 'É pra hoje' : perto ? 'Chegando' : 'Em dia'), bar, elD('small', 'tc-s-ult', ult ? 'Última ' + br(ult).slice(0, 5) : 'Sem data'));
+            q.append(num, elD('small', 'tc-s-sub', !ult ? 'A cada ' + qt(cada, 'dia', 'dias') : at ? 'Atrasada' : falta === 0 ? 'É pra hoje' : perto ? 'Chegando' : 'Em dia'), bar, elD('small', 'tc-s-ult', ult ? 'Última ' + br(ult).slice(0, 5) : 'Sem data'));
             const fiz = elD('button', 'tc-fiz' + (fezHoje ? ' feito' : ''), fezHoje ? 'Feito hoje' : 'Fiz hoje'); fiz.type = 'button'; fiz.disabled = !!fezHoje;
             fiz.onclick = () => grava(l => { const r = achaReg(l, x, sv); const qd = br(new Date()); if (r) { r.ultima = qd; r.atualizado = edAgora(); } else l.push({ id: 'manut-' + x.id + '-' + sv, secao: 'manut', instrumento: x.id, servico: sv, ultima: qd, cada_dias: cada, criado: edAgora() }); }, 'Música: ' + rot + ' de ' + x.nome + ' feita hoje pelo app');
             q.append(fiz); sv3.append(q); }); if (!(vit && lista.length > 3)) return sv3; const w = elD('div', 'tv-serv-w'), pts = elD('div', 'tv-pontos'), pags = Math.ceil(lista.length / 3); pts.setAttribute('aria-label', 'Arraste pro lado: ' + lista.length + ' cuidados'); for (let k = 0; k < pags; k++) pts.append(elD('i', k ? '' : 'on')); pts.append(elD('small', '', '+' + (lista.length - 3) + ' →')); sv3.addEventListener('scroll', () => { const k = Math.round(sv3.scrollLeft / Math.max(1, sv3.clientWidth)); pts.querySelectorAll('i').forEach((b, j) => b.classList.toggle('on', j === k)); }, { passive: true }); w.append(sv3, pts); return w; };
@@ -6977,7 +6999,7 @@ function abreMusica(m) {
           const pa = elD('div', 'tm-pauta tv-hist'), ul = elD('ul');
           regs.forEach(y => { const x = d.itens.find(z => z.id === y.instrumento) || { id: y.instrumento, nome: y.instrumento_nome || 'Instrumento' }, li = elD('li'), tx = elD('div'), pers = /^pers-/.test(y.servico || ''), r = pers ? y.nome || 'Cuidado' : rot[y.servico] || maiusc(y.servico || 'Cuidado'), cada = +(y.cada_dias || (SERV.find(s => s[0] === y.servico) || [0, 0, 30])[2]);
             const ed = edMini('note', 'Editar ' + r + ' de ' + x.nome, () => editaCuidado(x, y.servico, r, y, cada, pers)); ed.classList.add('tm-ed');
-            tx.append(ed, elD('b', '', r + ' · ' + x.nome), elD('small', '', 'Feito em ' + y.ultima + ' · a cada ' + cada + ' dias')); if (y.obs) tx.append(elD('small', '', y.obs)); li.append(tx); ul.append(li); });
+            tx.append(ed, elD('b', '', r + ' · ' + x.nome), elD('small', '', 'Feito em ' + y.ultima + ' · a cada ' + qt(cada, 'dia', 'dias'))); if (y.obs) tx.append(elD('small', '', y.obs)); li.append(tx); ul.append(li); });
           pa.append(ul); miolo.append(pa);
         };
         const vitrine = () => {
@@ -7262,7 +7284,7 @@ function abreConfig() {
 // Foto da obra abre como polaroid, com a legenda escrita embaixo contando o que tem nela (May, 07/11/2026 15:48); desliza pro lado troca, puxa pra baixo fecha
 function abrePolaroid(fotos, n, dia) {
   const ov = elD('div', 'pol-ov'), card = elD('div', 'pol-card'), im = elD('img'), leg = elD('p', 'pol-leg'), data = elD('small', 'pol-data'), cont = elD('small', 'pol-cont'), x = elD('button', 'pol-x');
-  x.type = 'button'; x.innerHTML = icone('close'); x.setAttribute('aria-label', 'Fechar'); card.append(x, im, data, leg, cont); ov.append(card); document.body.append(ov);
+  x.type = 'button'; x.setAttribute('aria-label', 'Fechar'); x.innerHTML = icone('close'); x.setAttribute('aria-label', 'Fechar'); card.append(x, im, data, leg, cont); ov.append(card); document.body.append(ov);
   const semMov = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const mostra = (k, dir) => {
     n = k; const fo = fotos[n]; fotoUrl(fo.arq).then(u => { im.src = u; }).catch(() => {});
@@ -7382,7 +7404,7 @@ function abreObra(m) {
         if (pc) { const lado = elD('div', 'ob-lado'); parede.append(lado); ['agora', 'pecas'].forEach(id => { const z = abas.find(q => q.id === id); if (!z) return; const sec = elD('section', 'ob-lado-sec'), gg = elD('div', 'ob-grade ob-grade-lado'); sec.append(elD('h3', 'ob-lado-tit', z.nome)); (z.cartoes || []).forEach((x, k) => gg.append(cartao(x, k, []))); sec.append(gg); lado.append(sec); }); }
         const anota = (dd, dia, sobre, rot) => {   // dia null = ela escolhe a data (lançar um dia que passou)   // o popup padrão do app, na cor da Obra: escreve e prega a anotação embaixo da coisa
           const ov = elD('div', 'fixa-pop'), card = elD('div', 'pp-card ob-pop'), x = elD('button', 'pp-x'), ta = elD('textarea'), b = elD('button', 'pp-op rec', 'Anotar'); card.style.setProperty('--quem', '#F97316');
-          x.type = b.type = 'button'; x.innerHTML = icone('close'); ta.rows = 3; ta.placeholder = dia ? 'Escreve aqui…' : 'O que teve nesse dia (quem veio, o que fez, o que comprou)…';
+          x.type = b.type = 'button'; x.setAttribute('aria-label', 'Fechar'); x.innerHTML = icone('close'); ta.rows = 3; ta.placeholder = dia ? 'Escreve aqui…' : 'O que teve nesse dia (quem veio, o que fez, o que comprou)…';
           const dtIn = elD('input', 'ob-data-in'), sem = elD('small', 'ob-data-sem'); dtIn.type = 'date'; dtIn.max = diaLocal(); dtIn.value = dtIn.max;   /* P5-28 (28/12): o dia é o do relógio dela; toISOString é a hora de Londres e, das 21h em diante, já vinha o dia de amanhã (e o máximo deixava escolher amanhã) */ const mostraSem = () => { const v = dtIn.value; sem.textContent = v ? ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'][new Date(v + 'T12:00').getDay()] : ''; }; dtIn.oninput = mostraSem; mostraSem();
           const fecha = () => ov.remove(); let certo = false; const tem = () => !!ta.value.trim();   // P5-12 (28/12): com texto escrito, o toque fora e o puxar pra baixo não fecham mais (esbarrão perdia o texto); o X fecha, pedindo o 2º toque (igual ao formulário, M5)
           x.onclick = () => { if (tem() && !certo) { certo = true; showNote('O que você escreveu não foi anotado. Toca no X de novo pra descartar.', true); return; } if (certo) showNote(''); fecha(); };
@@ -7496,11 +7518,11 @@ function abreIdeias(m) {
     nota.remove(); faltaLista(d, arq, ['postits'], c); d.postits = soObjetos(d.postits);   // v822
     const TELAS = { quadro: [['esperando', 'Esperando'], ['fazendo', 'Fazendo']], revisao: [['aguardando', 'Aguardando'], ['revisando', 'Revisando']] }, NOME_EST = { concluido: 'concluído', aguardando: 'aguardando revisão', revisando: 'Sigma revisando' };
     const abas = [['quadro', 'Planejado'], ['revisao', 'Revisão'], ['feitos', 'Concluído']], nav = elD('nav', 'ie-abas'), tr = elD('div', 'ie-trilho'), busca = elD('input', 'ie-busca'); busca.type = 'search'; busca.placeholder = 'Procurar em todas as tarefas (até nas concluídas)'; busca.enterKeyHint = 'search';
-    const caixa = elD('div', 'id-nova ie-nova'), ta = elD('textarea'); ta.rows = 1; ta.placeholder = 'Novo pedido (@Orfeu manda direto)'; ta.enterKeyHint = 'send';
-    const env = elD('button'); env.type = 'button'; env.setAttribute('aria-label', 'Pregar o post-it'); env.innerHTML = icone('send'); caixa.append(ta, env);
+    const caixa = elD('div', 'id-nova ie-nova'), ta = elD('textarea'); ta.rows = 1; ta.placeholder = 'Nova tarefa (@Orfeu manda direto)'; ta.enterKeyHint = 'send';
+    const env = elD('button'); env.type = 'button'; env.setAttribute('aria-label', 'Guardar a tarefa'); env.innerHTML = icone('send'); caixa.append(ta, env);
     const filtro = elD('div', 'ie-filtro'); let filtroIe = 'todos';   // v843: de quem é, com a conta, na aba aberta (só exibição)
     c.append(nav, busca, filtro, tr, caixa);
-    caixa.after(botaoNovo('Novo pedido com dono e prioridade', () => novaTarefa(), true));   // o campo acima é o pedido rápido; este abre o formulário completo
+    caixa.after(botaoNovo('Nova tarefa com dono e prioridade', () => novaTarefa(), true));   // o campo acima é o pedido rápido; este abre o formulário completo
     let aba = 'quadro';
     busca.addEventListener('input', () => pinta());
     const papel = p => { const g = GRUPO[p.dono]; return g ? 'color-mix(in srgb, ' + g.cor + ' 52%, #FFF8E7)' : '#FFFDF5'; };
@@ -7509,7 +7531,7 @@ function abreIdeias(m) {
     const abertos = () => daTela('quadro'), telaDe = p => Object.keys(TELAS).find(t => TELAS[t].some(([e]) => e === p.estado)) || 'feitos';
     const feitos = () => d.postits.filter(p => !p.apagado && p.estado === 'concluido').sort((a, b) => quandoNum(b.feito) - quandoNum(a.feito) || b.ordem - a.ordem);   // o que terminou por último em cima (May 16:20)
     const PRIO = { 1: ['altíssima', '#DC2626'], 2: ['alta', '#F97316'], 4: ['baixa', '#64748B'], 5: ['sem pressa', '#94A3B8'] };
-    const pop = (titulo, corpo, cor) => { const ov = elD('div', 'fixa-pop'), card = elD('div', 'pp-card ie-card'), x = elD('button', 'pp-x'); card.style.setProperty('--quem', cor || '#FACC15'); x.type = 'button'; x.innerHTML = icone('close'); const fecha = () => ov.remove(); x.onclick = fecha; ov.onclick = e => { if (e.target === ov) fecha(); }; card.append(x, elD('div', 'pp-perg', titulo), corpo); ov.append(card); document.body.append(ov); fechaPuxando(ov, fecha, () => card, () => card); return fecha; };   // o mesmo popup padrão, na cor do robô dono (May 17:02)
+    const pop = (titulo, corpo, cor) => { const ov = elD('div', 'fixa-pop'), card = elD('div', 'pp-card ie-card'), x = elD('button', 'pp-x'); card.style.setProperty('--quem', cor || '#FACC15'); x.type = 'button'; x.setAttribute('aria-label', 'Fechar'); x.innerHTML = icone('close'); const fecha = () => ov.remove(); x.onclick = fecha; ov.onclick = e => { if (e.target === ov) fecha(); }; card.append(x, elD('div', 'pp-perg', titulo), corpo); ov.append(card); document.body.append(ov); fechaPuxando(ov, fecha, () => card, () => card); return fecha; };   // o mesmo popup padrão, na cor do robô dono (May 17:02)
     const postit = (p, k) => {
       const el = elD('div', 'ie-post' + (p.estado === 'concluido' ? ' feito' : '')), g = GRUPO[p.dono], gi = GIRO[k % GIRO.length];
       el.dataset.id = p.id; el.dataset.r = gi; el.style.setProperty('--p', papel(p)); el.style.setProperty('--r', gi + 'deg');
@@ -7542,7 +7564,7 @@ function abreIdeias(m) {
       const links = elD('div', 'ed-links'), lk = (rot, fn) => { const b = elD('button', 'ed-link', rot); b.type = 'button'; b.onclick = () => { fecha(); fn(); }; links.append(b); };
       lk('Editar', () => editaTarefa(p)); if (p.estado !== 'concluido') lk('Marcar como feita', () => muda(p, 'concluido', { feito: agoraBr(), feitoPor: 'may' })); else lk('Desmarcar', () => muda(p, 'esperando', { feito: '' })); lk('Apagar', () => apagaTarefa(p));
       cp.append(links);
-      const fecha = pop('Pedido #' + p.id, cp, g && g.cor);
+      const fecha = pop('Tarefa #' + p.id, cp, g && g.cor);
     };
     const CAMPOS_T = [{ nome: 'texto', rotulo: 'O que fazer', tipo: 'texto_longo', obrigatorio: true }, { nome: 'dono', rotulo: 'Quem faz', tipo: 'escolha', opcoes: [['', 'Sem dono (o Sigma escolhe)'], ...ROBOS_IE.map(r => [r, r.charAt(0).toUpperCase() + r.slice(1)])] }, { nome: 'prioridade', rotulo: 'Prioridade', tipo: 'escolha', padrao: '3', opcoes: [['1', 'Altíssima'], ['2', 'Alta'], ['3', 'Normal'], ['4', 'Baixa'], ['5', 'Sem pressa']] }, { nome: 'assunto', rotulo: 'Assunto', tipo: 'texto' }, { nome: 'nota', rotulo: 'Nota', tipo: 'texto_longo' }];
     const NOMEP2 = { 1: 'altíssima', 2: 'alta', 3: 'normal', 4: 'baixa', 5: 'sem pressa' };
@@ -7550,9 +7572,9 @@ function abreIdeias(m) {
     const fotoT = ids => ids.map(id => d.postits.find(y => y.id === id)).filter(Boolean).map(x => JSON.parse(JSON.stringify(x)));
     const voltaT = fotos => { fotos.forEach(f => { const i = d.postits.findIndex(y => y.id === f.id); if (i >= 0) d.postits[i] = f; else d.postits.push(f); }); pinta(); showNote(msgGrava('guardar') + ' Voltou como estava.', true); };
     const grvT = async (op, msg) => { const fotos = fotoT([op.id]); edAplica(d.postits, op, false); pinta(); if (await gravaJson(arq, dd => { if (edAplica(dd.postits, op, false) === false) throw { sumiu: true }; }, msg)) return true; voltaT(fotos); return false; };   // falhou: o quadro volta como estava (Sigma #151)
-    const editaTarefa = p => edFormulario({ titulo: 'Editar pedido #' + p.id, campos: CAMPOS_T, v: p, aoSalvar: async v => { v.prioridade = +v.prioridade || 3; v.prioridadeNome = NOMEP2[v.prioridade]; await grvT({ tipo: 'edita', id: p.id, v, quando: agoraBr() }, 'Quadro: #' + p.id + ' editado pelo app'); }, apagarForte: 'Apagar pedido', aoApagar: () => apagaTarefa(p) });
-    const apagaTarefa = async p => { if (!(await grvT({ tipo: 'apaga', id: p.id, on: true, quando: agoraBr() }, 'Quadro: #' + p.id + ' apagado pelo app (fica guardado)'))) return; edFaixaDesfazer('Pedido apagado', () => grvT({ tipo: 'apaga', id: p.id, on: false }, 'Quadro: #' + p.id + ' voltou')); };
-    const novaTarefa = () => edFormulario({ titulo: 'Novo pedido', campos: CAMPOS_T, aoSalvar: async v => {
+    const editaTarefa = p => edFormulario({ titulo: 'Editar tarefa #' + p.id, campos: CAMPOS_T, v: p, aoSalvar: async v => { v.prioridade = +v.prioridade || 3; v.prioridadeNome = NOMEP2[v.prioridade]; await grvT({ tipo: 'edita', id: p.id, v, quando: agoraBr() }, 'Quadro: #' + p.id + ' editado pelo app'); }, apagarForte: 'Apagar tarefa', aoApagar: () => apagaTarefa(p) });
+    const apagaTarefa = async p => { if (!(await grvT({ tipo: 'apaga', id: p.id, on: true, quando: agoraBr() }, 'Quadro: #' + p.id + ' apagado pelo app (fica guardado)'))) return; edFaixaDesfazer('Tarefa apagada', () => grvT({ tipo: 'apaga', id: p.id, on: false }, 'Quadro: #' + p.id + ' voltou')); };
+    const novaTarefa = () => edFormulario({ titulo: 'Nova tarefa', campos: CAMPOS_T, aoSalvar: async v => {
       const t = String(v.texto).replace(/\s+/g, ' '), cid = cidNovo(), novo = dd => { const ja = dd.postits.find(x => x.cid === cid); if (ja) return ja; const n = Math.max(0, ...dd.postits.map(x => parseInt(x.id, 10) || 0)) + 1, ord = Math.max(0, ...dd.postits.map(x => x.ordem)) + 1, pr = +v.prioridade || 3; const q = { id: String(n), texto: t, quando: agoraBr(), estado: 'esperando', dono: v.dono || '', ordem: ord, nota: v.nota || '', categoria: '', assunto: v.assunto || '', prioridade: pr, prioridadeNome: NOMEP2[pr], cid }; dd.postits.push(q); return q; };
       const ok = await gravaJson(arq, dd => { novo(dd); }, 'Pedido novo da May pelo app (formulário)'); if (!ok) throw { avisa: msgGrava('guardar') + ' O que você escreveu continua aqui.' };   // M1 (28/12): não gravou = formulário aberto com o texto, e o cartão não aparece como se tivesse gravado
       d = objetoDe(ok); d.postits = soObjetos(Array.isArray(d.postits) ? d.postits : []); aba = 'quadro'; pinta(); } });   // M2 (28/12): a tela passa a ser o arquivo gravado (o número do pedido é o do arquivo, não o calculado na cópia velha da tela)
@@ -7598,7 +7620,7 @@ function abreIdeias(m) {
       return s;
     };
     const pinta = () => {
-      cabecalho({ icone: 'lampada', sub: abertos().length + ' planejadas · ' + daTela('revisao').length + ' na revisão', });
+      cabecalho({ icone: 'lampada', sub: qt(abertos().length, 'planejada', 'planejadas') + ' · ' + daTela('revisao').length + ' na revisão', });
       nav.replaceChildren(); tr.replaceChildren();
       abas.forEach(([id, rot]) => { const n = TELAS[id] ? daTela(id).length : feitos().length, b = elD('button', aba === id ? 'on' : '', rot + ' · ' + n); b.type = 'button'; b.onclick = () => { if (aba === id) return; const dir = abas.findIndex(a => a[0] === id) > abas.findIndex(a => a[0] === aba) ? 1 : -1; aba = id; pinta(); entraDoLado(tr, dir); }; nav.append(b); });
       const termo = busca.value.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -7956,7 +7978,7 @@ function abrePlanta(m) {   // planta com cara de AutoCAD (May 15:50); metade de 
       cx.classList.toggle('com-sel', !!k);   // cômodo aberto: a cadeia externa sai e ficam as cotas dele
       if (sel) { sel.g.classList.remove('on'); sel.gq.classList.remove('on'); sel.rot.forEach(t => t.classList.remove('apagado')); } if (selC) { if (selC.g) selC.g.classList.remove('on'); selC = null; } sel = k;
       if (!k) {
-        enquadra(0, 0, d.largura, d.altura, 0.8); nomeEl.textContent = 'Casa inteira'; sub.textContent = 'Terreno ' + num(d.largura) + ' × ' + num(d.altura) + ' m · ' + d.comodos.length + ' cômodos'; m2El.textContent = tz.area != null ? num(tz.area) + ' m²' : ''; m2El.hidden = tz.area == null; coord.textContent = 'TOCA PRA ABRIR'; inteira.hidden = true; cabecalho({ icone: 'home', sub: 'Toca num cômodo' });
+        enquadra(0, 0, d.largura, d.altura, 0.8); nomeEl.textContent = 'Casa inteira'; sub.textContent = 'Terreno ' + num(d.largura) + ' × ' + num(d.altura) + ' m · ' + qt(d.comodos.length, 'cômodo', 'cômodos'); m2El.textContent = tz.area != null ? num(tz.area) + ' m²' : ''; m2El.hidden = tz.area == null; coord.textContent = 'TOCA PRA ABRIR'; inteira.hidden = true; cabecalho({ icone: 'home', sub: 'Toca num cômodo' });
         pintaAbas([['Cômodos', cp => { const ul = elD('ul', 'pl-cards'); d.comodos.forEach((kk, ik) => { const li = elD('li', 'pl-card pl-toca'), nc = kk.coisas.length; li.dataset.k = ik; li.append(elD('b', '', kk.nome), elD('span', '', num(kk.w) + ' × ' + num(kk.h) + ' m'), elD('em', '', num(areaDe(kk)) + ' m² · ' + (nc ? nc + (nc === 1 ? ' coisa' : ' coisas') : 'sem coisas'))); li.onclick = () => toca(kk); ul.append(li); }); cp.append(ul); }],
           ['Medidas', cp => { const ul = elD('ul', 'pl-med'); d.comodos.forEach(kk => { const li = elD('li'); li.append(elD('span', '', kk.nome), elD('b', '', num(kk.w) + ' × ' + num(kk.h) + ' m · ' + num(areaDe(kk)) + ' m²')); li.onclick = () => toca(kk); ul.append(li); }); cp.append(ul); }],
           ['Legenda', legenda]]);
@@ -8075,7 +8097,7 @@ function finLista(S, M, hoje) {
     Object.keys(f.adiada).forEach(iso => { const nv = finData(f.adiada[iso]), o = finData(iso); if (nv && o && finChave(nv) === chave && finChave(o) !== chave) ocs.push({ o, iso, q: nv, para: null, de: o }); });
     ocs.forEach(({ o, iso, q, para, de }) => {
     const pago = f.pagos.filter(y => y.venc ? y.venc === iso : !multi && !de && y.chave === finChave(o)).slice(-1)[0] || null; if (passado && !pago && !para) return;
-    its.push({ id: f.id, ent: f, tipo: 'f', cat: f.tipo, lado: ent ? 'receber' : 'pagar', nome: f.nome, quando: q, venc: iso, para, de, valor: finParte(f), pago, estado: para && !pago ? 'adiada' : estadoDe(pago, q), sub: pago ? finPagoTxt(pago, ent ? 'receber' : 'pagar', true) : (f.metade ? 'tua metade ' + reaisFin(f.valor / 2) + ' · ' : '') + (f.de ? 'última: ' + f.de : '') + (f.nota ? (f.de ? ' · ' : '') + f.nota : ''), hist: f.pagos.length > (pago ? 1 : 0) ? 'Antes: ' + f.pagos.filter(y => y !== pago).slice(-3).map(y => String(y.data).slice(0, 5)).join(', ') : '' });
+    its.push({ id: f.id, ent: f, tipo: 'f', cat: f.tipo, lado: ent ? 'receber' : 'pagar', nome: f.nome, quando: q, venc: iso, para, de, valor: finParte(f), pago, estado: para && !pago ? 'adiada' : estadoDe(pago, q), sub: pago ? finPagoTxt(pago, ent ? 'receber' : 'pagar', true) : (f.metade ? 'sua metade ' + reaisFin(f.valor / 2) + ' · ' : '') + (f.de ? 'última: ' + f.de : '') + (f.nota ? (f.de ? ' · ' : '') + f.nota : ''), hist: f.pagos.length > (pago ? 1 : 0) ? 'Antes: ' + f.pagos.filter(y => y !== pago).slice(-3).map(y => String(y.data).slice(0, 5)).join(', ') : '' });
     });
   });
   S.pessoas.forEach(p => {
@@ -8096,7 +8118,7 @@ function finLista(S, M, hoje) {
 function finPedePago(titulo, sugestao, lado, forma) {
   return new Promise(ok => {
     const ov = elD('div', 'fixa-pop'), card = elD('div', 'pp-card ed-card'), x = elD('button', 'pp-x'), inp = elD('input'), sel = elD('select'), bt = elD('button', 'pp-op rec', lado === 'receber' ? 'Marcar recebido' : 'Marcar pago');
-    x.type = 'button'; x.innerHTML = icone('close'); inp.type = 'text'; inp.inputMode = 'decimal'; inp.placeholder = 'Valor'; inp.value = sugestao != null && sugestao !== '' ? String(Math.round(sugestao * 100) / 100).replace('.', ',') : ''; bt.type = 'button';
+    x.type = 'button'; x.setAttribute('aria-label', 'Fechar'); x.innerHTML = icone('close'); inp.type = 'text'; inp.inputMode = 'decimal'; inp.placeholder = 'Valor'; inp.value = sugestao != null && sugestao !== '' ? String(Math.round(sugestao * 100) / 100).replace('.', ',') : ''; bt.type = 'button';
     FIN_FORMAS.forEach(([v, t]) => { const o = elD('option', '', t); o.value = v; sel.append(o); }); if (forma) sel.value = forma;
     const fecha = v => { ov.remove(); ok(v); }; x.onclick = () => fecha(null); ov.onclick = e => { if (e.target === ov) fecha(null); };
     const er = elD('p', 'ed-erro'); er.hidden = true;
@@ -8150,7 +8172,7 @@ function abreFinancas(m) {
     nav.setAttribute('aria-label', 'Finanças'); fn.append(tri, nav); c.append(fn); marcaAba(0);
     const abertos = { pagas: false, devo: false, devem: false, outras: false };
     let filtro = 'todas';
-    const pop = (titulo, corpo) => { const ov = elD('div', 'fixa-pop fin-pop'), card = elD('div', 'pp-card fin-card'), x = elD('button', 'pp-x'); x.type = 'button'; x.innerHTML = icone('close'); const fecha = () => ov.remove(); x.onclick = fecha; ov.onclick = e => { if (e.target === ov) fecha(); }; card.append(x, elD('div', 'pp-perg', titulo), corpo); ov.append(card); document.body.append(ov); fechaPuxando(ov, fecha, () => card, () => card); return fecha; };
+    const pop = (titulo, corpo) => { const ov = elD('div', 'fixa-pop fin-pop'), card = elD('div', 'pp-card fin-card'), x = elD('button', 'pp-x'); x.type = 'button'; x.setAttribute('aria-label', 'Fechar'); x.innerHTML = icone('close'); const fecha = () => ov.remove(); x.onclick = fecha; ov.onclick = e => { if (e.target === ov) fecha(); }; card.append(x, elD('div', 'pp-perg', titulo), corpo); ov.append(card); document.body.append(ov); fechaPuxando(ov, fecha, () => card, () => card); return fecha; };
     const repinta = () => { monta(); pinta(); };
     // ---- ações (tudo grava no contas/financas.json com dia e hora)
     const marcaRapido = async it => {   // 1 toque no círculo: paga com o valor da conta; dá pra desfazer
@@ -8317,7 +8339,7 @@ function abreFinancas(m) {
           const c = m.chave || 'sem'; if (c !== ch) { ch = c; const dm = vs.filter(x => (x.chave || 'sem') === c), h = elD('div', 'fin-hmes'); h.append(elD('strong', '', c === 'sem' ? 'Sem data' : mesNome(c)), elD('small', '', fil === 'tudo' ? ['saiu ' + reaisFin(soma(dm.filter(x => x.k === 'sai'))), 'entrou ' + reaisFin(soma(dm.filter(x => x.k === 'ent'))), 'guardado ' + reaisFin(soma(dm.filter(x => x.k === 'meta')))].join(' · ') : 'total ' + reaisFin(soma(dm)))); bl = elD('div', 'fin-hlista'); lista.append(h, bl); }
           const l = elD('div', 'fin-hl k-' + m.k); l.append(elD('strong', '', m.nome), elD('b', '', (m.k === 'sai' ? '− ' : '+ ') + reaisFin(m.v)), elD('small', '', [m.y.quando ? edQuando(m.y.quando) : m.y.data || 'Sem data', m.k === 'meta' ? 'guardado' : '', m.y.forma, m.y.nota].filter(Boolean).join(' · '))); bl.append(l);
         });
-        if (!vs.length) lista.append(elD('p', 'fu-vazio', 'Nada aqui ainda.'));
+        if (!vs.length) lista.append(elD('p', 'fu-vazio', 'Nada aqui ainda. Aparece quando você marcar um pagamento ou guardar numa meta.'));
       };
       cp.append(bar, lista); pintaH(); pop('Histórico de movimentações', cp);
     };
@@ -8354,7 +8376,7 @@ function abreFinancas(m) {
       const I = doMes(new Date(hoje.getFullYear(), hoje.getMonth(), 1)), A = finChave(mesAt) === finChave(hoje) ? I : doMes(mesAt), atual = A === I;
       const devo = S.pessoas.filter(p => p.lado === 'pagar'), devem = S.pessoas.filter(p => p.lado === 'receber'), sd = devo.reduce((n, x) => n + x.falta, 0), sr = devem.reduce((n, x) => n + x.falta, 0);
       const ordF = ls => ls.slice().sort((a, b) => (b.falta > 0) - (a.falta > 0) || b.falta - a.falta);
-      const porPessoa = (ls, lado) => { const out = [], vistos = {}; ordF(ls).forEach(x => { const k = x.pessoa; if (k && ls.filter(y => y.pessoa === k).length > 1) { if (vistos[k]) return; vistos[k] = 1; const gs = ls.filter(y => y.pessoa === k), h = elD('div', 'fu-grupo'); h.append(elD('strong', '', k), elD('b', '', reaisFin(gs.reduce((n, y) => n + y.falta, 0)) + ' · ' + gs.length + ' dívidas')); out.push(h, ...gs.map(y => { const b = pessoa(y, lado); b.classList.add('no-grupo'); return b; })); } else out.push(pessoa(x, lado)); }); return out; };   // 2 dívidas da mesma pessoa juntas (May 24/11: o Vô tem o 1º empréstimo e o carro)
+      const porPessoa = (ls, lado) => { const out = [], vistos = {}; ordF(ls).forEach(x => { const k = x.pessoa; if (k && ls.filter(y => y.pessoa === k).length > 1) { if (vistos[k]) return; vistos[k] = 1; const gs = ls.filter(y => y.pessoa === k), h = elD('div', 'fu-grupo'); h.append(elD('strong', '', k), elD('b', '', reaisFin(gs.reduce((n, y) => n + y.falta, 0)) + ' · ' + qt(gs.length, 'dívida', 'dívidas'))); out.push(h, ...gs.map(y => { const b = pessoa(y, lado); b.classList.add('no-grupo'); return b; })); } else out.push(pessoa(x, lado)); }); return out; };   // 2 dívidas da mesma pessoa juntas (May 24/11: o Vô tem o 1º empréstimo e o carro)
       // ---- Início: falta pagar este mês, quanto dá pra gastar por dia, você deve / te devem, as próximas contas
       const ini = pag.inicio, her = elD('div', 'fu-heroi'), cal = elD('button', 'fn-cal'), bar = elD('div', 'fu-barra grande'), bi = elD('i');
       cal.type = 'button'; cal.setAttribute('aria-label', 'Ver as contas do mês'); cal.innerHTML = '<svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2.5"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>'; cal.onclick = () => vaiAba(1, true);
@@ -8420,10 +8442,10 @@ function abreFinancas(m) {
       // ---- Metas (fase 4): as dívidas por credor
       const dTot = devo.reduce((n, x) => n + x.total, 0), dPago = devo.reduce((n, x) => n + x.pago, 0), dPct = dTot ? Math.min(100, Math.round(dPago / dTot * 100)) : 100;
       const gr = {}, lm = elD('div', 'fn-contas'); ordF(devo).forEach(x => { const k = x.grupo || x.pessoa || x.nome.split(' · ')[0]; (gr[k] = gr[k] || []).push(x); });
-      Object.entries(gr).forEach(([k, ls]) => { if (ls.length > 1) { const bl = elD('div', 'fn-met-bloco'), h = elD('div', 'fn-met-grupo'); h.append(elD('strong', '', k), elD('small', '', ls.length + ' dívidas · falta ' + reaisFin(ls.reduce((n, y) => n + y.falta, 0)))); bl.append(h, ...ls.map(cartaoDiv)); lm.append(bl); } else lm.append(cartaoDiv(ls[0])); });   // grupo num bloco com linha do lado: a dívida solta depois não parece do grupo (#467 4b)
+      Object.entries(gr).forEach(([k, ls]) => { if (ls.length > 1) { const bl = elD('div', 'fn-met-bloco'), h = elD('div', 'fn-met-grupo'); h.append(elD('strong', '', k), elD('small', '', qt(ls.length, 'dívida', 'dívidas') + ' · falta ' + reaisFin(ls.reduce((n, y) => n + y.falta, 0)))); bl.append(h, ...ls.map(cartaoDiv)); lm.append(bl); } else lm.append(cartaoDiv(ls[0])); });   // grupo num bloco com linha do lado: a dívida solta depois não parece do grupo (#467 4b)
       if (!devo.length) lm.append(elD('p', 'fu-vazio', 'Você não deve nada.'));
       const MT = metasJuntas(), lmt = elD('div', 'fn-contas'), nova = elD('button', 'fn-met-nova'); nova.type = 'button'; nova.append(elD('i', '', '+'), elD('span', '', 'Nova meta')); nova.onclick = novaMeta;
-      MT.forEach(mt => lmt.append(cartaoMeta(mt))); if (!MT.length) lmt.append(elD('p', 'fu-vazio', 'Nenhuma meta ainda.'));
+      MT.forEach(mt => lmt.append(cartaoMeta(mt))); if (!MT.length) lmt.append(elD('p', 'fu-vazio', 'Nenhuma meta ainda. Toca em Nova meta pra criar a primeira.'));
       const sMt = secao('Suas metas', null, null, [lmt]); sMt.querySelector('.fu-sech').append(nova);
       const dBar = elD('div', 'fn-dv-res'), db = elD('div', 'fu-barra'), dbi = elD('i'); dbi.style.width = dPct + '%'; db.append(dbi); dBar.append(db, elD('small', '', devo.length ? 'Pago ' + reaisFin(dPago) + ' de ' + reaisFin(dTot) + ' · ' + dPct + '% quitado' : ''));
       const sDv = secao('Suas dívidas', sd > 0 ? reaisFin(sd) : 'Quitado', null, [lm], devo.length ? dBar : null);
@@ -8447,7 +8469,7 @@ function abreGeralAntiga(m) {   // os dias arquivados da Geral (_geral/recados/a
     let dias = [];
     try { const r = await apiOk('https://api.github.com/repos/' + REPO + '/contents/_geral/recados/arquivo'); dias = (await r.json()).map(f => f.name).filter(n => /^CAIXA-\d\d-\d\d-\d{4}\.md$/.test(n)).map(n => n.slice(6, 16)).sort((a, b) => b.split('-').reverse().join('').localeCompare(a.split('-').reverse().join(''))); }
     catch (e) { nota.textContent = msgErro(e, 'abrir os dias arquivados'); return; }
-    nota.remove(); cabecalho({ icone: 'calendar', sub: dias.length + ' dias guardados' });
+    nota.remove(); cabecalho({ icone: 'calendar', sub: qt(dias.length, 'dia guardado', 'dias guardados') });
     c.classList.add('ga-tela');   // Geral antiga com cara própria (May 08/11 12:18 e 12:39: "cada menu tem layout diferente", calendário é da Agenda): um fichário, as abas dos dias na lateral e a conversa do dia ao lado
     const MES = ['JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET', 'OUT', 'NOV', 'DEZ'];
     const fich = elD('div', 'ga-fich'), indice = elD('div', 'ga-indice'), ler = elD('div', 'ga-ler'); fich.append(indice, ler); c.append(fich);
@@ -8750,7 +8772,7 @@ function abreModoTreino(v, l) {
     const desenha = () => {
       topo.replaceChildren(); quadro.replaceChildren();
       const n = feitos.size, tot = exs.length, pend = exs.filter(e => !feitos.has(e.id)), vez = pend.find(e => !puladas.includes(e.id)) || (puladas.length ? (puladas.length = 0, pend[0]) : null);
-      const pr = elD('p', 'tr-fh-n sem-maiusc'); pr.append(elD('b', '', String(n)), elD('span', '', ' de ' + tot + ' exercícios')); const bar = elD('div', 'trilho-prog p-barra'), bi = elD('i'); bi.style.width = (tot ? Math.round(100 * n / tot) : 0) + '%'; bar.append(bi); topo.append(pr, bar);
+      const pr = elD('p', 'tr-fh-n sem-maiusc'); pr.append(elD('b', '', String(n)), elD('span', '', ' de ' + qt(tot, 'exercício', 'exercícios'))); const bar = elD('div', 'trilho-prog p-barra'), bi = elD('i'); bi.style.width = (tot ? Math.round(100 * n / tot) : 0) + '%'; bar.append(bi); topo.append(pr, bar);
       if (flash) { const fl = elD('p', 'tr-flash', flash); selosF.forEach(t => fl.append(elD('em', 'tr-selo', '★ ' + t))); quadro.append(fl); flash = ''; selosF = []; }
       if (!vez) { topo.classList.add('ok'); desc.hidden = true; quadro.append(elD('p', 'tr-fh-msg', tot ? 'Treino concluído. Bom trabalho, bebe uma água.' : 'Sem exercícios nesta ficha ainda.')); return; }
       desc.hidden = false; topo.classList.remove('ok');
@@ -8898,7 +8920,7 @@ function abreCheck(m) {
     const edita = x => edFormulario({ titulo: 'Editar', campos, v: { ...x, data: x.data || x.quando || '' }, aoSalvar: async v => { await E.edita(x.id, v); pinta(); }, apagarForte: apagaNome(x.texto), aoApagar: () => apaga(x) });
     const pinta = () => {
       cabecalho({ acao: { icone: 'plus', rotulo: 'Novo item', fn: lanca } });
-      w.replaceChildren(); const trabCk = document.body.classList.contains('modo-trab'); w.classList.toggle('ck-nx', trabCk); if (trabCk) { if (!c.querySelector(':scope > .nx-cab')) w.before(cabNx('Tarefas', 'Checklist', 'O que você precisa fazer no trabalho. Toque no quadrado para marcar.')); } else w.append(elD('div', 'ck-espiral'));
+      w.replaceChildren(); const trabCk = document.body.classList.contains('modo-trab'); w.classList.toggle('ck-nx', trabCk); if (trabCk) { if (!c.querySelector(':scope > .nx-cab')) w.before(cabNx('Tarefas', 'Checklist', 'O que você precisa fazer no trabalho. Toca no quadrado pra marcar.')); } else w.append(elD('div', 'ck-espiral'));
       const todos = E.itens.filter(x => !x.apagado).map(x => ({ ...x, data: x.data || x.quando || '', saude: !!x.saude || x.de === 'Saúde' })), itens = todos.filter(x => !x.feito), feitos = todos.filter(x => x.feito);
       const cab = elD('div', 'ck-cab'); cab.append(elD('b', '', 'Para fazer'), elD('span', '', dataExtenso(new Date(hoje + 'T12:00'), { weekday: 'short', day: 'numeric', month: 'short' }).replace(/\./g, '').replace(' de ', ' '))); w.append(cab);   // v837: data curta numa linha só, o título "Para fazer" não quebra mais em duas
       const amanha = soma(1), semana = soma(7), dm = s => s.slice(8, 10) + '/' + s.slice(5, 7);
@@ -8909,7 +8931,7 @@ function abreCheck(m) {
         [['v', 'atrasados'], ['a', 'hoje e amanhã'], ['g', 'mais adiante']].forEach(([k, r]) => { const n = itens.filter(x => { const g = grupos.find(y => y[1](x)); return g && SF[g[0]] === k; }).length, l = elD('div', 'sf-luz-cx' + (n ? ' acesa' : '')); l.append(elD('b', 'sf-luz sf-' + k, String(n)), elD('small', '', r)); poste.append(l); });
         w.append(poste);
       }
-      if (!itens.length) w.append(elD('p', 'ck-vazio', 'Nada para fazer agora.'));
+      if (!itens.length) w.append(elD('p', 'ck-vazio', 'Nada pra fazer agora.'));
       else if (!trabCk) {   // v837: o resumo no alto (quantos atrasados, hoje, sem data); tocar numa pílula rola até aquela seção
         const chips = elD('div', 'ck-chips'), ROT = { 'Atrasado': n => n + (n === 1 ? ' atrasado' : ' atrasados'), 'Hoje': n => n + ' hoje', 'Amanhã': n => n + ' amanhã', 'Esta semana': n => n + ' na semana', 'Mais pra frente': n => n + ' adiante', 'Sem data': n => n + ' sem data' };
         grupos.forEach(([nome, cabe]) => { const n = itens.filter(cabe).length; if (!n) return; const bt = elD('button', 'ck-chip' + (nome === 'Atrasado' ? ' atraso' : ''), ROT[nome](n)); bt.type = 'button'; bt.onclick = () => { const alvo = w.querySelector('.ck-sec[data-g="' + nome + '"]'); if (alvo) alvo.scrollIntoView({ behavior: 'smooth', block: 'start' }); }; chips.append(bt); });
@@ -8954,7 +8976,7 @@ function abreAtelie(m) {
     const conclui = async o => { await E.feito(o.id, !o.feito); pinta(); };
     const pinta = () => {
       w.replaceChildren(); const obras = E.itens.filter(x => !x.apagado);
-      const ltr = elD('div', 'at-letreiro'); ltr.append(elD('small', '', 'O estúdio da May apresenta'), elD('b', '', 'ATELIÊ'), elD('span', '', obras.length + ' obras no forno')); w.append(ltr);
+      const ltr = elD('div', 'at-letreiro'); ltr.append(elD('small', '', 'O estúdio da May apresenta'), elD('b', '', 'ATELIÊ'), elD('span', '', qt(obras.length, 'obra no forno', 'obras no forno'))); w.append(ltr);
       obras.slice().sort((a, b) => !!a.feito - !!b.feito || (b.etapa || 0) - (a.etapa || 0)).forEach((o, k) => {
         const cd = elD('article', 'at-obra' + (o.feito ? ' concluida' : '')); cd.style.setProperty('--i', k);
         const topo = elD('div', 'at-topo'); topo.append(elD('span', 'at-carimbo', (o.tipo || 'Obra').toUpperCase()), elD('span', 'at-take', 'TAKE ' + String(k + 1).padStart(2, '0')), edMini('note', 'Editar', () => edita(o)));
@@ -9143,7 +9165,7 @@ function mapaBrasil(box, o = {}) {
 function mapaEscolhe(nome, inicio) {   // marcar o lugar no mapa (cidade que o app não conhece, ou lugar fora da cidade): toca onde fica, Guardar devolve { x, y }
   return new Promise(ok => {
     const ov = elD('div', 'fixa-pop'), card = elD('div', 'pp-card ed-card mp-escolhe'), x = elD('button', 'pp-x'), caixa = elD('div', 'mp-caixa-esc'), dica = elD('p', 'mp-dica', 'Toca no mapa onde fica ' + nome + '. Arrasta pra andar e usa o + e o − pra chegar perto.'), g = elD('button', 'pp-op rec', 'Guardar este ponto');
-    x.type = 'button'; x.innerHTML = icone('close'); g.type = 'button'; g.disabled = !inicio;
+    x.type = 'button'; x.setAttribute('aria-label', 'Fechar'); x.innerHTML = icone('close'); g.type = 'button'; g.disabled = !inicio;
     const fecha = v => { ov.remove(); ok(v); }; x.onclick = () => fecha(null);
     card.append(x, elD('div', 'pp-perg', 'Onde fica no mapa?'), dica, caixa, g); ov.append(card); document.body.append(ov);
     const m = mapaBrasil(caixa, { escolhe: true, inicio, aoMarcar: () => { g.disabled = false; } });
@@ -9450,7 +9472,7 @@ function abreEstatistica(h) {
       const s = document.createElement('div'); s.className = 'p-sec'; s.textContent = titulo; c.append(s);
       const x = document.createElement('div'); x.className = 'p-texto'; linhas.forEach(l => { const p = document.createElement('p'); p.textContent = l; x.append(p); }); c.append(x);
     };
-    if (!feitos.length) { const p = document.createElement('p'); p.className = 'p-nota'; p.textContent = 'Ainda não tem treino registrado.'; c.append(p); return; }
+    if (!feitos.length) { const p = document.createElement('p'); p.className = 'p-nota'; p.textContent = 'Ainda não tem treino registrado. Começa um treino que ele aparece aqui.'; c.append(p); return; }
     c.classList.add('tr-est-tela');   // v765: números em blocos e semana em linhas curtas, sem parágrafo corrido
     { const s0 = document.createElement('div'); s0.className = 'p-sec'; s0.textContent = 'Resumo'; c.append(s0);
       const tl = elD('div', 'tr-tiles');
@@ -9478,7 +9500,7 @@ function abreEstatistica(h) {
     const BASE = '2026-10-26', base = semana(dt(BASE), 'Semana base (26/10 a 01/11)');
     if (+iniSemana !== +dt(BASE)) {
       const atual = semana(iniSemana, 'Esta semana (seg a dom)');
-      card('Comparação com a semana base', [atual.n + ' dias treinados contra ' + base.n + ' na base.'].concat(Object.keys(atual.cargas).map(e => base.cargas[e] != null ? e + ': ' + kgT(atual.cargas[e]) + ' (base ' + kgT(base.cargas[e]) + ')' : e + ': ' + kgT(atual.cargas[e]) + ' (não estava na base)')));
+      card('Comparação com a semana base', [qt(atual.n, 'dia treinado', 'dias treinados') + ' contra ' + base.n + ' na base.'].concat(Object.keys(atual.cargas).map(e => base.cargas[e] != null ? e + ': ' + kgT(atual.cargas[e]) + ' (base ' + kgT(base.cargas[e]) + ')' : e + ': ' + kgT(atual.cargas[e]) + ' (não estava na base)')));
     } else card('Comparação com a semana base', ['Esta semana é a semana base: daqui pra frente cada semana nova é comparada com ela (dias treinados e cargas).']);
     const g = {}; feitos.forEach(x => { g[x.grupo] = (g[x.grupo] || 0) + 1; });
     card('Por grupo', Object.entries(g).sort((a, b) => b[1] - a[1]).map(([k, n]) => k + ': ' + n + (n === 1 ? ' treino' : ' treinos')));
@@ -9499,8 +9521,8 @@ function abreViagem(v) {
     if (v.resumo) { const r = document.createElement('div'); r.className = 'p-texto'; r.textContent = v.resumo; c.append(r); }
     const lista = document.createElement('div'); lista.className = 'p-lista'; c.append(lista);
     v.listas.forEach(l => lista.append(botao(l.icone, semHojeFalso(l.nome), marcados(v, l).size + ' de ' + totalItens(l) + ' feitos' + (l.sub ? ' · ' + semHojeFalso(l.sub) : ''), () => abreChecklist(v, l))));
-    (v.hospedagens || []).forEach(h => { if ((h.opcoes || []).length) lista.append(botao(h.icone || '🏠', h.nome, h.opcoes.length + ' opções · ' + (h.sub || ''), () => abreHospedagem(h))); });   // onde ficar com foto, preço e link (May 19/11/2026: "com fotos e tal", "hoteis e sugestoes em viagens com preço e tudo")
-    if ((v.lugares || []).length) lista.append(botao(v.lugares_icone || '📍', v.lugares_nome || 'Lugares e contatos', v.lugares.length + ' lugares · ligar, mapa e regras', () => abreLugares(v)));
+    (v.hospedagens || []).forEach(h => { if ((h.opcoes || []).length) lista.append(botao(h.icone || '🏠', h.nome, qt(h.opcoes.length, 'opção', 'opções') + ' · ' + (h.sub || ''), () => abreHospedagem(h))); });   // onde ficar com foto, preço e link (May 19/11/2026: "com fotos e tal", "hoteis e sugestoes em viagens com preço e tudo")
+    if ((v.lugares || []).length) lista.append(botao(v.lugares_icone || '📍', v.lugares_nome || 'Lugares e contatos', qt(v.lugares.length, 'lugar', 'lugares') + ' · ligar, mapa e regras', () => abreLugares(v)));
     // P5-23 (28/12): viagem lançada pelo app abria em branco. Sem lista montada pelos robôs, ela cria a lista aqui ("+ Lista") e lança os itens dentro dela, com o mesmo "+ Item" do Pós-cirurgia (do_app liga o lançar/editar no abreChecklist). Viagem com lista dos robôs fica como era
     if (v._arq && v.listas.every(l => l.do_app)) {
       const minha = pilha[pilha.length - 1], id = 'l-' + Date.now().toString(36);   // id criado uma vez: repetir o Guardar não duplica
@@ -9532,7 +9554,7 @@ function abreHospedagem(h) {
           if (o.pnoite) i.append(elD('div', 'hosp-noite', 'A partir de ' + reaisFin(o.pnoite) + ' por noite'));
         } else {
           i.append(elD('div', 'hosp-preco', reaisFin(o.total)));
-          if (h.noites) i.append(elD('div', 'hosp-noite', reaisFin(Math.round(o.total / h.noites)) + ' por noite · ' + h.noites + ' noites'));
+          if (h.noites) i.append(elD('div', 'hosp-noite', reaisFin(Math.round(o.total / h.noites)) + ' por noite · ' + qt(h.noites, 'noite', 'noites')));
         }
         i.append(elD('div', 'hosp-nome', o.nome), elD('div', 'hosp-sub', [o.tipo, o.bairro, o.quartos, o.nota ? 'nota ' + o.nota : ''].filter(Boolean).join(' · ')));
         if (o.obs) i.append(elD('div', 'hosp-obs', o.obs));
@@ -9666,7 +9688,7 @@ function abreImagens(m) {
     let d, O; try { d = objetoDe(JSON.parse(await lerArquivo(m.arq))); faltaLista(d, m.arq, ['grupos'], c); d.grupos = soObjetos(d.grupos); d.grupos.forEach(g => { if (!Array.isArray(g.imagens)) g.imagens = []; }); O = await midiaAplica(d.grupos); } catch (e) { p.textContent = msgErro(e, 'abrir esta tela'); return; }
     midiaAvisa(O, p);
     p.textContent = 'Toca num álbum pra abrir.';
-    cabecalho({ sub: d.grupos.length + ' álbuns', acao: { icone: 'plus', rotulo: 'Imagem nova', fn: () => edFormulario({ titulo: 'Imagem nova', campos: [{ nome: 'grupo', rotulo: 'Álbum', tipo: 'escolha', opcoes: d.grupos.map(g => g.nome), obrigatorio: true }, { nome: 'arq', rotulo: 'Foto', tipo: 'foto', obrigatorio: true }, { nome: 'titulo', rotulo: 'Título', tipo: 'texto' }, { nome: 'nota', rotulo: 'Nota', tipo: 'texto_longo' }], aoSalvar: async v => { await O.op({ tipo: 'lanca', item: { id: v.arq, novo: true, ...v, criado: edAgora() } }, 'Imagem nova pelo app'); desenhaTela(); } }) } });
+    cabecalho({ sub: qt(d.grupos.length, 'álbum', 'álbuns'), acao: { icone: 'plus', rotulo: 'Imagem nova', fn: () => edFormulario({ titulo: 'Imagem nova', campos: [{ nome: 'grupo', rotulo: 'Álbum', tipo: 'escolha', opcoes: d.grupos.map(g => g.nome), obrigatorio: true }, { nome: 'arq', rotulo: 'Foto', tipo: 'foto', obrigatorio: true }, { nome: 'titulo', rotulo: 'Título', tipo: 'texto' }, { nome: 'nota', rotulo: 'Nota', tipo: 'texto_longo' }], aoSalvar: async v => { await O.op({ tipo: 'lanca', item: { id: v.arq, novo: true, ...v, criado: edAgora() } }, 'Imagem nova pelo app'); desenhaTela(); } }) } });
     if (m.estilo === 'estudio') return estudio(c, d.grupos.filter(g => g.imagens.length), m, p);
     const tipos = [...new Set(d.grupos.filter(g => g.imagens.length).map(g => g.tipo || 'Outras'))];   // #299 (May 14/11 01:24): os álbuns separados por tipo, cada bloco com título
     tipos.forEach(tp => { if (tipos.length > 1) c.append(elD('h3', 'midia-tipo', tp)); d.grupos.filter(g => (g.tipo || 'Outras') === tp).forEach(g => {
@@ -9686,7 +9708,7 @@ function abreMarca(m) {
     const p = skCarga(); c.append(p);
     let d; try { d = objetoDe(JSON.parse(await lerArquivo(m.arq))); } catch (e) { p.textContent = msgErro(e, 'abrir esta tela'); return; }
     p.remove(); faltaLista(d, m.arq, ['marcas'], c); d.marcas = soObjetos(d.marcas);   // v822
-    cabecalho({ sub: d.marcas.length + ' marcas' });
+    cabecalho({ sub: qt(d.marcas.length, 'marca', 'marcas') });
     d.marcas.forEach(x => {
       const sec = elD('section', 'mc-marca'); sec.style.setProperty('--mc', x.cor || '#B3261E');
       const topo = elD('div', 'mc-topo'); topo.append(elD('h3', '', x.nome), elD('small', '', x.sub || '')); sec.append(topo);
@@ -9803,7 +9825,7 @@ function abreAlbum(g, m) {
       try {
         if (navigator.canShare && navigator.canShare({ files: arqs })) { await navigator.share({ files: arqs }); return; }   // iOS: "Salvar N imagens"
         for (const f of arqs) { baixaArquivo(f, f.name); await new Promise(r => setTimeout(r, 350)); }
-      } catch (err) { if (err && err.name !== 'AbortError') showNote('Não foi possível baixar as imagens.', true); }
+      } catch (err) { if (err && err.name !== 'AbortError') showNote(msgFalha('baixar imagens', err, 'baixar as imagens', 'As imagens não baixaram. Toca de novo.'), true); }
     };
     caixa.append(bt); c.append(caixa);
     const grade = elD('div', 'album-grade'); c.append(grade);   // #292 (May 01:20): foto em pé vai 2 por linha, lado a lado
@@ -9921,7 +9943,7 @@ function abreDocMarca(m) {
         b.x.slice(1).forEach(r => { const k = r.findIndex(z => HEX.test(z)), nm = (r[0] || '').replace(/\*\*/g, '').replace(EMO, '');
           if (k < 0) { const o = elD('div', 'mcd-cor sem'); o.append(elD('b', '', nm), mdi(elD('span'), r.slice(1).join(' · '))); g.append(o); return; }
           const h = r[k].match(HEX)[1].toUpperCase(), btn = elD('button', 'mcd-cor'), amo = elD('i'), uso = r.filter((z, q) => q !== 0 && q !== k).join(' · ');
-          btn.type = 'button'; btn.style.setProperty('--h', h); btn.setAttribute('aria-label', nm + ' ' + h + ', toque para copiar'); amo.setAttribute('aria-hidden', 'true');
+          btn.type = 'button'; btn.style.setProperty('--h', h); btn.setAttribute('aria-label', nm + ' ' + h + ', toca pra copiar'); amo.setAttribute('aria-hidden', 'true');
           btn.append(amo, elD('b', '', nm), elD('code', '', h)); if (uso) btn.append(elD('small', '', uso.replace(/\*\*/g, '')));
           btn.onclick = () => { try { navigator.clipboard.writeText(h).catch(() => {}); } catch (e) {} showNote(h + ' copiado'); }; g.append(btn); });
         return g;
@@ -10114,7 +10136,7 @@ function swRender(m, o = {}) {
     bar.style.width = Math.round(100 * k.ok / k.total) + '%'; pr.append(bar); raiz.append(rs, pr);
   }
   if (o.busca) {   // pesquisa na hora: tarefa, projeto, cliente ou ticket; destaca o trecho; vazia mostra tudo
-    const bx = elD('input', 'sw-busca'); bx.type = 'search'; bx.placeholder = 'Pesquisar tarefa, projeto ou ticket'; bx.autocomplete = 'off'; bx.setAttribute('aria-label', 'Pesquisar tarefa, projeto ou ticket');
+    const bx = elD('input', 'sw-busca'); bx.type = 'search'; bx.placeholder = 'Procurar tarefa, projeto ou ticket'; bx.autocomplete = 'off'; bx.setAttribute('aria-label', 'Procurar tarefa, projeto ou ticket');
     bx.oninput = () => swFiltra(raiz, bx.value, impBox);
     if (red && o.exporta) { const lin = elD('div', 'sw-busca-lin'), pdf = elD('button', 'sw-pdf-bt'); pdf.append(iconePdf()); pdf.type = 'button'; pdf.setAttribute('aria-label', 'Abrir para imprimir'); pdf.title = 'Abrir para imprimir'; pdf.onclick = o.exporta; lin.append(bx, pdf); raiz.append(lin); } else raiz.append(bx);   // Exportar PDF: botão discreto à direita da pesquisa
   }
@@ -10198,6 +10220,34 @@ function agendaSemanaTrab(c, F) {
   cal = montaCalendario(box, c, { marcas, sel, aoEscolher: escolhe, compacto: true });
   escolhe(sel);
 }
+// U2: o app monta o "12/11 (qui) 9h" que a Agenda já lê (rotulo) a partir da data e da hora. Gravado igual antes: data AAAA-MM-DD, hora HH:MM.
+const AG_SEM = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+function agRotulo(data, hora, comAno) {
+  const d = String(data || '').match(/^(\d{4})-(\d\d)-(\d\d)$/), h = agHora(hora), p = [];
+  if (d) p.push(d[3] + '/' + d[2] + ((comAno !== undefined ? comAno : +d[1] !== new Date().getFullYear()) ? '/' + d[1] : '') + ' (' + AG_SEM[new Date(+d[1], d[2] - 1, +d[3]).getDay()] + ')');
+  if (h) p.push(+h.slice(0, 2) + 'h' + (h.slice(3) === '00' ? '' : h.slice(3)));
+  return p.join(' ');
+}
+function agHora(t) { const m = String(t || '').trim().match(/^([01]?\d|2[0-3])(?:h|:)([0-5]\d)?$/); return m ? pad(+m[1]) + ':' + (m[2] || '00') : ''; }   // "9h", "05h40", "16:00" -> campo de hora
+// item antigo: o rótulo é o que o app montaria sozinho? (com ou sem ano e hora) Se não for, ela escreveu algo à mão e ele aparece no formulário
+const agRotuloAuto = it => !it.rotulo || [true, false].some(a => it.rotulo === agRotulo(it.data, it.hora, a) || it.rotulo === agRotulo(it.data, '', a));
+// o que o formulário devolve -> o que é gravado. Sem mexer em data, hora ou texto do "quando", nada do que estava escrito muda.
+function agSalva(it, v) {
+  const { quando, ...resto } = v, data0 = /^\d{4}-\d\d-\d\d$/.test(it.data || '') ? it.data : '', hora0 = agHora(it.hora), r0 = it.rotulo || '';
+  const mudouData = (v.data || '') !== data0, mudouHora = (v.hora || '') !== hora0, escrito = quando === undefined ? r0 : quando.trim();
+  const out = { ...resto, data: mudouData ? v.data || '' : it.data || '', hora: mudouHora ? v.hora || '' : it.hora || '' };
+  if (escrito !== r0) out.rotulo = escrito;
+  else if (!mudouData && !mudouHora) out.rotulo = r0;
+  else {
+    const novo = agRotulo(out.data, out.hora);
+    if (agRotuloAuto(it)) out.rotulo = novo;
+    else {   // escrito à mão: troca só a data e a hora do começo e guarda o resto
+      const m = r0.match(/^~?\s*\d{1,2}\/\d{1,2}(\/\d{4})?(\s*\((dom|seg|ter|qua|qui|sex|s[áa]b)\))?(\s+\d{1,2}(h([0-5]\d)?|:[0-5]\d)(?![\wÀ-ÿ]))?/i);
+      out.rotulo = m ? (novo + r0.slice(m[0].length)).trim() : novo ? novo + ', ' + r0 : r0;
+    }
+  }
+  return out;
+}
 let agQ = '';
 function agFiltra(c, q) {   // pesquisa da Agenda da Geral: acha em tudo (também nos dias passados) e esconde o resto
   q = (q || '').trim().toLowerCase(); agQ = q;
@@ -10226,11 +10276,11 @@ function abreAgenda(m) {
       return !!ok;
     };
     const agGuarda = async (op, msg) => { if (!(await agOp(op, msg, true))) throw { avisa: msgGrava('guardar') + ' O que você escreveu continua aqui.' }; };   // AG1: o formulário fica aberto com o texto
-    const AG_CAMPOS = [{ nome: 'rotulo', rotulo: 'Quando (ex.: 12/11 (qui) 9h)', tipo: 'texto' }, { nome: 'texto', rotulo: 'O que é', tipo: 'texto_longo', obrigatorio: true }];
-    const agLanca = () => edFormulario({ titulo: 'Novo compromisso', campos: [...AG_CAMPOS, { nome: 'secao', rotulo: 'Em qual parte', tipo: 'escolha', opcoes: (FONTE.secoes || []).map(s => s.titulo), padrao: (FONTE.secoes || [])[0] && FONTE.secoes[0].titulo }],
-      aoSalvar: async v => { const { secao, ...resto } = v; await agGuarda({ tipo: 'lanca', secao, item: { id: edNovoId(resto.texto).replace(/^/, 'ag-'), data: '', hora: '', ...resto, tipo: 'outro', fotos: [], criado: edAgora() } }, 'Compromisso novo pelo app'); } });
+    const AG_CAMPOS = [{ nome: 'data', rotulo: 'Dia', tipo: 'data' }, { nome: 'hora', rotulo: 'Hora (se tiver)', tipo: 'hora' }, { nome: 'texto', rotulo: 'O que é', tipo: 'texto_longo', obrigatorio: true }];
+    const agLanca = () => edFormulario({ titulo: 'Novo compromisso', v: { data: (c.querySelector('.ag-cal') || { dataset: {} }).dataset.sel || '' }, campos: [...AG_CAMPOS, { nome: 'secao', rotulo: 'Em qual parte', tipo: 'escolha', opcoes: (FONTE.secoes || []).map(s => s.titulo), padrao: (FONTE.secoes || [])[0] && FONTE.secoes[0].titulo }],
+      aoSalvar: async v => { const { secao, ...resto } = v; await agGuarda({ tipo: 'lanca', secao, item: { id: edNovoId(resto.texto).replace(/^/, 'ag-'), ...resto, rotulo: agRotulo(resto.data, resto.hora), tipo: 'outro', fotos: [], criado: edAgora() } }, 'Compromisso novo pelo app'); } });
     const agApaga = async it => { if (!(await agOp({ tipo: 'apaga', id: it.id, on: true, quando: edAgora() }, 'Compromisso apagado pelo app (fica guardado)'))) return; edFaixaDesfazer('Compromisso apagado', () => agOp({ tipo: 'apaga', id: it.id, on: false, quando: edAgora() }, 'Apagado desfeito pelo app')); };
-    const agEdita = it => edFormulario({ titulo: 'Editar compromisso', campos: AG_CAMPOS, v: it, aoSalvar: async v => { await agGuarda({ tipo: 'edita', id: it.id, v, quando: edAgora() }, 'Compromisso editado pelo app'); }, apagarForte: 'Apagar compromisso', aoApagar: () => agApaga(it) });
+    const agEdita = it => edFormulario({ titulo: 'Editar compromisso', campos: agRotuloAuto(it) ? AG_CAMPOS : [{ nome: 'quando', rotulo: 'Quando, como aparece', tipo: 'texto' }, ...AG_CAMPOS], v: { ...it, quando: it.rotulo, data: /^\d{4}-\d\d-\d\d$/.test(it.data || '') ? it.data : '', hora: agHora(it.hora) }, aoSalvar: async v => { await agGuarda({ tipo: 'edita', id: it.id, v: agSalva(it, v), quando: edAgora() }, 'Compromisso editado pelo app'); }, apagarForte: 'Apagar compromisso', aoApagar: () => agApaga(it) });
     const agMarca = async it => { await agOp({ tipo: 'feito', id: it.id, on: !it.feito, quando: edAgora() }, it.feito ? 'Desmarcado pelo app' : 'Marcado como feito pelo app'); };
     const monta = () => {
     const rolou = pCorpo.scrollTop, rolouT = c.scrollTop; c.replaceChildren(); idDe.clear(); linhasAg.length = 0;
@@ -10244,7 +10294,7 @@ function abreAgenda(m) {
     if (false) { const rl = elD('button', 'ag-relat'); rl.type = 'button'; rl.append(elD('b', '', 'Relatório da semana'), elD('small', '', 'O que cada robô acertou e errou, 06 a 08/11')); rl.onclick = () => abreTexto({ nome: 'Relatório da semana', arq: 'casa/relatorios/semana-06-08-11-2026.md' }); c.append(rl); }   // o relatório que ela pediu na Agenda (May 08/11 18:30)
     const cal = elD('div', 'ag-cal'); c.append(cal);
     if (AGASS) {   // mesma linha do Trabalho: Pesquisar + ícone do PDF da semana, logo abaixo do calendário congelado
-      const bx = elD('input', 'sw-busca'), lin = elD('div', 'sw-busca-lin'), pdf = elD('button', 'sw-pdf-bt'); bx.type = 'search'; bx.placeholder = 'Pesquisar compromisso'; bx.autocomplete = 'off'; bx.setAttribute('aria-label', 'Pesquisar compromisso'); bx.value = agQ;
+      const bx = elD('input', 'sw-busca'), lin = elD('div', 'sw-busca-lin'), pdf = elD('button', 'sw-pdf-bt'); bx.type = 'search'; bx.placeholder = 'Procurar compromisso'; bx.autocomplete = 'off'; bx.setAttribute('aria-label', 'Procurar compromisso'); bx.value = agQ;
       bx.oninput = () => agFiltra(c, bx.value);
       pdf.append(iconePdf()); pdf.type = 'button'; pdf.setAttribute('aria-label', 'Abrir para imprimir'); pdf.title = 'Abrir para imprimir';
       pdf.onclick = () => { const s = (cal.dataset.sel || '').split('-'), ref = s.length === 3 ? new Date(+s[0], +s[1] - 1, +s[2]) : new Date(); swExportar(swModeloPessoal(FONTE, ref, AGASS)); };
@@ -10359,7 +10409,7 @@ async function mandaPraLyra(txt, btn) {   // manda direto pra caixa da Geral, se
         try { if (jaGravado(conteudoSeguro(await (await apiOk(url)).json()), [linha], 15)) { btn.classList.remove('enviando'); btn.innerHTML = icone('check') + ' Mandado'; return true; } } catch (e2) {}
       }
       registraErro('mandaPraLyra', err, err.status); if (err.status && err.status < 500 && err.status !== 409) incertas().delete(linha, GERAL.arq);
-      btn.innerHTML = icone('warn') + (err.inseguro ? ' Caixa vazia ou cheia demais, não gravei' : err.status === 401 ? ' Chave vencida (menu → Trocar chave)' : err.limite ? ' Limite do GitHub, tenta às ' + horaDe(limiteAte) : (err.rede || navigator.onLine === false) ? ' Sem internet, toca de novo' : err.status === 409 ? ' Gravação ao mesmo tempo, toca de novo' : err.status === 403 ? ' Chave sem permissão (menu → Trocar chave)' : err.status === 404 ? ' Caixa não encontrada no repositório' : err.status >= 500 ? ' GitHub instável, toca de novo' : err.timeout ? ' GitHub demorou, toca de novo' : ' O GitHub não aceitou, toca de novo');
+      btn.innerHTML = icone('warn') + (err.inseguro ? ' Caixa vazia ou cheia demais, não gravei' : err.status === 401 ? ' Chave vencida (menu → Trocar chave)' : err.limite ? ' Limite do GitHub, tenta às ' + horaDe(limiteAte) : (err.rede || navigator.onLine === false) ? ' Sem internet, toca de novo' : err.status === 409 ? ' Gravação ao mesmo tempo, toca de novo' : err.status === 403 ? ' Chave sem permissão (menu → Trocar chave)' : err.status === 404 ? ' Caixa não encontrada' : err.status >= 500 ? ' GitHub instável, toca de novo' : err.timeout ? ' GitHub demorou, toca de novo' : ' O GitHub não aceitou, toca de novo');
       btn.classList.remove('enviando'); btn.disabled = false; setTimeout(() => { if (!btn.disabled) btn.innerHTML = antes; }, 4000); return false;
     }
   }
@@ -10389,7 +10439,7 @@ function abreFicha({ titulo, foto, corpo, contexto, fotos }) {
   const cx = document.createElement('div'); cx.className = 'f-caixa';
   const topo = document.createElement('div'); topo.className = 'f-topo';
   const h = document.createElement('h3'); h.textContent = titulo || '';
-  const x = document.createElement('button'); x.type = 'button'; x.innerHTML = icone('close'); x.setAttribute('aria-label', 'Fechar');
+  const x = document.createElement('button'); x.type = 'button'; x.setAttribute('aria-label', 'Fechar'); x.innerHTML = icone('close'); x.setAttribute('aria-label', 'Fechar');
   topo.append(h, x); cx.append(topo);
   if (foto) { const im = document.createElement('img'); im.alt = titulo || ''; im.decoding = 'async'; cx.append(im); fotoUrl(foto).then(u => { im.src = u; im.onclick = () => abreZoom(u, foto, fotos); }).catch(() => im.remove()); }
   if (corpo) { const c = document.createElement('div'); c.className = 'f-corpo'; c.append(corpo); cx.append(c); }
@@ -10440,7 +10490,7 @@ function abreExames(m) {
     const ficha = x => { const t = elD('table', 'ex-tab'); t.append(Object.assign(elD('tr'), { innerHTML: '<th>Data</th><th>Valor</th><th>Laboratório</th><th></th>' }));
       x.pontos.forEach(q => { const tr = elD('tr', 'ex-' + sit(x, q.v)[0]); tr.append(elD('td', '', q.data), elD('td', '', num(q.v, x.unidade) + (q.nota ? ' *' : '')), elD('td', '', q.lab)); const ed = elD('td', 'ex-ed'); ed.append(edMini('note', 'Editar resultado de ' + q.data, () => editaPt(x, q))); tr.append(ed); t.append(tr); });
       const novo = elD('button', 'gostei check-limpa tr-novo', '+ Lançar resultado'); novo.type = 'button'; novo.onclick = () => lancaPt(x);
-      const corpo = elD('div'); corpo.append(x.pontos.length ? grafico(x) : elD('p', 'p-nota', 'Nenhum resultado ainda.'), elD('p', 'ex-fx', 'Faixa: ' + x.faixa), novo, t, elD('p', '', x.tendencia || ''));
+      const corpo = elD('div'); corpo.append(x.pontos.length ? grafico(x) : elD('p', 'p-nota', 'Nenhum resultado ainda. Toca em + Lançar resultado.'), elD('p', 'ex-fx', 'Faixa: ' + x.faixa), novo, t, elD('p', '', x.tendencia || ''));
       x.pontos.filter(q => q.nota).forEach(q => corpo.append(elD('p', 'p-nota', '* ' + q.data + ': ' + q.nota)));
       abreFicha({ titulo: x.nome, corpo, contexto: m.nome + ' (' + x.nome + ')' }); };
     const cartao = x => {
@@ -10458,7 +10508,7 @@ function abreExames(m) {
       const lista = d.exames.filter(x => x.aba === aba);
       if (lista.length) {
         const fora = lista.filter(x => x.pontos.length && sit(x, x.pontos[x.pontos.length - 1].v)[0] !== 'ok').length;
-        cabecalho({ icone: 'chart', sub: lista.length + ' exames · ' + (fora ? fora + ' fora da faixa no último' : 'todos dentro no último') });
+        cabecalho({ icone: 'chart', sub: qt(lista.length, 'exame', 'exames') + ' · ' + (fora ? fora + ' fora da faixa no último' : 'todos dentro no último') });
         // v814 (#433): leitura rápida no alto: cada exame numa linha (último valor + selo); tocar leva ao cartão dele (só leitura, mesmos números)
         const cartoes = new Map(); lista.forEach(x => cartoes.set(x, cartao(x)));
         if (lista.length > 1) {
@@ -10487,7 +10537,7 @@ function abreExames(m) {
         const dia = elD('button', 'gostei check-limpa tr-novo', '+ Dia novo'); dia.type = 'button'; dia.onclick = () => edFormulario({ titulo: 'Dia novo de exame', campos: [{ nome: 'data', rotulo: 'Data (DD/MM/AAAA)', tipo: 'texto', obrigatorio: true, valida: 'data', erro: 'Data no formato DD/MM/AAAA, e que exista.' }, { nome: 'lab', rotulo: 'Laboratório', tipo: 'texto', obrigatorio: true }], aoSalvar: async f => { await gravaU(gs => { if (!gs.some(x => x.data === f.data.trim() && x.lab === f.lab.trim())) gs.push({ data: f.data.trim(), lab: f.lab.trim(), itens: [], criado: edAgora() }); }, 'Exames: dia novo de exame pelo app'); } }); w.append(dia);
       } else if (aba === 'perguntas') {
         const vivasP = d.perguntas.filter(p => !(p[2] && p[2].apagado));   // pergunta editável (Sigma #151): [tema, texto, { apagado, criado }]; apagar só marca
-        cabecalho({ icone: 'chart', sub: vivasP.length + ' perguntas pra levar' });
+        cabecalho({ icone: 'chart', sub: qt(vivasP.length, 'pergunta pra levar', 'perguntas pra levar') });
         const camposPg = [{ nome: 't', rotulo: 'Assunto', tipo: 'texto', obrigatorio: true }, { nome: 'q', rotulo: 'Pergunta', tipo: 'texto_longo', obrigatorio: true }];
         const gravaPg = async (fn, msg) => { const antes = JSON.parse(JSON.stringify(d.perguntas)); fn(d.perguntas); pinta(); if (await gravaJson(m.arq, dd => { dd.perguntas = dd.perguntas || []; fn(dd.perguntas); }, msg, null)) return true; d.perguntas.splice(0, d.perguntas.length, ...antes); pinta(); showNote(msgGrava('guardar') + ' Voltou como estava.', true); return false; };
         const acha = (ps, q) => ps.findIndex(p => p[0] === q[0] && p[1] === q[1] && !(p[2] && p[2].apagado));
@@ -10574,7 +10624,7 @@ function abrePassagem(its, i0) {
     if (it.localizador) inf.append(par('Loc.', it.localizador)); if (it.bilhete) inf.append(par('Bilhete', it.bilhete)); if (it.passageira) inf.append(par('', it.passageira)); pe.append(inf);
     if (it.pdf) {
       const pb = elD('button', 'pass-pdf'); pb.type = 'button'; pb.setAttribute('aria-label', 'Abrir para imprimir'); pb.title = 'Abrir para imprimir'; pb.append(iconePdf());
-      pb.onclick = async () => { if (pb.classList.contains('ocupado')) return; pb.classList.add('ocupado'); try { const f = await pdfArquivo(it.pdf); if (await entregaPdfs([f]) === 'cancelou') showNote('Toque de novo para compartilhar.'); } catch (e) { showNote(msgCatch('PDF: baixar', e, 'baixar o PDF'), true); } pb.classList.remove('ocupado'); };
+      pb.onclick = async () => { if (pb.classList.contains('ocupado')) return; pb.classList.add('ocupado'); try { const f = await pdfArquivo(it.pdf); if (await entregaPdfs([f]) === 'cancelou') showNote('Toca de novo pra compartilhar.'); } catch (e) { showNote(msgCatch('PDF: baixar', e, 'baixar o PDF'), true); } pb.classList.remove('ocupado'); };
       pe.append(pb);
     }
     corpo.append(pe);
@@ -10734,7 +10784,7 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
       };
       dbxUi = { envio: pintaEnvio, pinta, feito: async e => { try { esp = await dbxApi('users/get_space_usage'); } catch (x) {} pintaEspaco(); pintaEnvio(); if (e.pasta === pasta) carrega(); } };   // o envio segue em segundo plano e sempre pinta na tela que está aberta (o app redesenha a tela no meio)
       if (pasta === '/') pasta = ''; pintaEnvio(); carrega();
-      try { esp = await dbxApi('users/get_space_usage'); pintaEspaco(); } catch (e) { if (e.message === 'sem login') return pinta(); topo.querySelector('b').textContent = 'Não deu pra ver o espaço'; }
+      try { esp = await dbxApi('users/get_space_usage'); pintaEspaco(); } catch (e) { if (e.message === 'sem login') return pinta(); registraErro('espaço do Dropbox', e); topo.querySelector('b').textContent = 'Não deu pra ver o espaço. Confere a internet e abre de novo.'; }
       if (dbxEnvio && !dbxEnvio.indo && !dbxEnvio.erro) sobe();
     };
     const RL_ARQ = 'reels/reels.json', RM_ARQ = 'reels/reels-may.json'; let RL = null, RM = null, rlTocando = null, rlProjRep = null;   // reels.json = do Hermes (fonte única); reels-may.json = a decisão dela, o app junta por cima
@@ -10887,7 +10937,7 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
     const rlCopia = s => { const velho = () => { try { const ta = elD('textarea'); ta.value = s; ta.style.cssText = 'position:fixed;top:-9999px;left:-9999px'; document.body.append(ta); ta.focus(); ta.select(); document.execCommand('copy'); ta.remove(); } catch (e) { showNote('Não copiou. Segura o dedo no texto pra selecionar.', true); } }; try { navigator.clipboard.writeText(s).catch(velho); } catch (e) { velho(); } showNote('Copiada'); };   // Safari do iPhone: writeText direto no toque, sem await antes
     const rlEdita = (p, repinta) => {
       const ov = elD('div', 'fixa-pop rl-pop'), card = elD('div', 'pp-card'), ops = elD('div', 'pp-ops'), ta = elD('textarea', 'rl-ta rl-ta-leg'); ov.style.setProperty('--c', '#D6245F'); rlTema(ov); ta.value = rlLegTx(p); ta.setAttribute('aria-label', 'Legenda');
-      const sim = bt('pp-op rec', 'Salvar', async () => {
+      const sim = bt('pp-op rec', 'Guardar', async () => {
         const n = ta.value.trim(); if (!n) { ta.focus(); return; } ov.remove(); if (n === rlLegTx(p)) return;
         const nv = await gravaJson(RM_ARQ, dd => { dd.legendas = dd.legendas || {}; dd.legendas[p.id] = { texto: n, quando: edAgora(), versao: p.legenda.versao || 1 }; }, 'Reels: editou a legenda de ' + p.id + ' pelo app', { decisoes: {} });
         if (!nv) { showNote(msgGrava('guardar a legenda'), true); return; }
@@ -10922,7 +10972,7 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
       if (d && d.status === 'ajuste' && d.nota) L.append(elD('p', 'rl-pedido', '"' + d.nota + '"'));
       const ok = d && d.status === 'aprovado', ops = elD('div', 'rl-ops');
       if (lg) ops.append(bt('rl-bt', 'Copiar', () => rlCopia(rlLegTx(p))), bt('rl-bt', 'Editar', () => rlEdita(p, repinta)));
-      if (t && !lg) { let pronto = null; const bx = bt('rl-bt rl-bx', 'Baixar', async () => { if (pronto) { await compartilhaUm(pronto, true); return; } const t0 = bx.textContent; bx.textContent = 'Baixando...'; bx.disabled = true; try { const r = await api(apiDe(t.audio), { ...RAW, tempo: 120000 }); if (!r.ok) throw erroDe(r.status, { gh: r.gh }); const nome = t.audio.split('/').pop(); pronto = new File([await r.blob()], nome, { type: 'audio/mp4' }); await compartilhaUm(pronto, true); } catch (e) { showNote(msgCatch('baixar arquivo', e, 'baixar o arquivo'), true); } bx.textContent = t0; bx.disabled = false; }); bx.setAttribute('aria-label', 'Baixar ' + t.nome); ops.append(bx); }   // May 25/11 18:28: baixar a trilha no iPhone pra passar no Suno
+      if (t && !lg) { let pronto = null; const bx = bt('rl-bt rl-bx', 'Baixar', async () => { if (pronto) { await compartilhaUm(pronto, true); return; } const t0 = bx.textContent; bx.textContent = 'Baixando…'; bx.disabled = true; try { const r = await api(apiDe(t.audio), { ...RAW, tempo: 120000 }); if (!r.ok) throw erroDe(r.status, { gh: r.gh }); const nome = t.audio.split('/').pop(); pronto = new File([await r.blob()], nome, { type: 'audio/mp4' }); await compartilhaUm(pronto, true); } catch (e) { showNote(msgCatch('baixar arquivo', e, 'baixar o arquivo'), true); } bx.textContent = t0; bx.disabled = false; }); bx.setAttribute('aria-label', 'Baixar ' + t.nome); ops.append(bx); }   // May 25/11 18:28: baixar a trilha no iPhone pra passar no Suno
       ops.append(bt('rl-bt' + (d && d.status === 'ajuste' ? ' on' : ''), 'Pedir ajuste', () => rlAjuste(p, t, repinta)), bt('rl-bt rec' + (ok ? ' on' : ''), ok ? 'Aprovado' : 'Aprovar', () => { if (!ok) rlGrava(p, t, { status: 'aprovado', quando: edAgora(), nota: '' }, repinta); }));
       L.append(ops); return L;
     };
@@ -10939,12 +10989,12 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
       return u;
     };
     const rlNarra = (p, repinta) => {   // #487 (May 25/11 22:26): ela grava a narração c/ o vídeo passando; vai pro Hermes cortar e organizar
-      const ov = elD('div', 'rl-ver rl-nar'), topo = elD('div', 'rl-ver-topo'), tt = elD('div'), xb = elD('button', 'pp-x rl-x'), midia = elD('div', 'rl-ver-midia'), cx = elD('div', 'rl-nar-v'), v = elD('video'), conta = elD('b', 'rl-nar-conta'), baixo = elD('div', 'rl-nar-baixo'), est = elD('p', 'rl-nar-est', 'Baixando o vídeo...'), fone = elD('label', 'rl-nar-fone'), ck = elD('input'), ops = elD('div', 'rl-nar-ops');
+      const ov = elD('div', 'rl-ver rl-nar'), topo = elD('div', 'rl-ver-topo'), tt = elD('div'), xb = elD('button', 'pp-x rl-x'), midia = elD('div', 'rl-ver-midia'), cx = elD('div', 'rl-nar-v'), v = elD('video'), conta = elD('b', 'rl-nar-conta'), baixo = elD('div', 'rl-nar-baixo'), est = elD('p', 'rl-nar-est', 'Baixando o vídeo…'), fone = elD('label', 'rl-nar-fone'), ck = elD('input'), ops = elD('div', 'rl-nar-ops');
       ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-label', 'Narração de ' + p.titulo); ov.style.setProperty('--c', '#D6245F'); rlTema(ov); xb.type = 'button'; xb.innerHTML = icone('close'); xb.setAttribute('aria-label', 'Fechar');
       tt.append(elD('b', '', 'Narração'), elD('small', '', p.titulo)); topo.append(tt, xb);
-      v.playsInline = true; v.setAttribute('playsinline', ''); v.muted = true; v.preload = 'auto'; if (p.video) cx.append(v, conta); else { const mi = elD('div', 'rl-nar-semv'); mi.innerHTML = icone('mic'); mi.append(elD('small', '', 'Ainda sem vídeo: grava só a tua voz')); cx.append(mi, conta); } midia.append(cx);   // #492
+      v.playsInline = true; v.setAttribute('playsinline', ''); v.muted = true; v.preload = 'auto'; if (p.video) cx.append(v, conta); else { const mi = elD('div', 'rl-nar-semv'); mi.innerHTML = icone('mic'); mi.append(elD('small', '', 'Ainda sem vídeo: grava só a sua voz')); cx.append(mi, conta); } midia.append(cx);   // #492
       ck.type = 'checkbox'; fone.append(ck, elD('span', '', 'Ouvir o vídeo (só com fone)'));
-      ck.onchange = () => { v.muted = !ck.checked; if (ck.checked) showNote('Só com fone: sem fone a música do vídeo vaza na tua narração.'); };   // Sigma 22:28: padrão mudo
+      ck.onchange = () => { v.muted = !ck.checked; if (ck.checked) showNote('Só com fone: sem fone a música do vídeo vaza na sua narração.'); };   // Sigma 22:28: padrão mudo
       let rec = null, t0 = 0, relogio = null, ouvindo = null, cancela = false, vivo = true, recado = null; const tomadas = [], MAX = 3;   // May 22:47: grava inteira até 3 vezes, regravar não apaga a anterior
       const tempo = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
       const paraOuvir = () => { if (ouvindo) { ouvindo.pause(); URL.revokeObjectURL(ouvindo.src); ouvindo = null; } v.pause(); };
@@ -11037,7 +11087,7 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
     const rlAbreProj = (p0, L0) => {   // 01/12/2026: lista os vídeos do projeto, do MENOR pro MAIOR; tocar abre a tela do vídeo (player, aprovar, versões antigas)
       const ov = elD('div', 'rl-ver rl-proj'), topo = elD('div', 'rl-ver-topo'), lista = elD('div', 'rl-ver-info rl-vids'), xb = elD('button', 'pp-x rl-x'), tt = elD('div');
       ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-label', p0.titulo); ov.style.setProperty('--c', '#D6245F'); rlTema(ov); xb.type = 'button'; xb.innerHTML = icone('close'); xb.setAttribute('aria-label', 'Fechar');
-      tt.append(elD('b', '', p0.titulo), elD('small', '', L0.length + ' vídeos · os menores primeiro')); topo.append(tt, xb);
+      tt.append(elD('b', '', p0.titulo), elD('small', '', qt(L0.length, 'vídeo', 'vídeos') + ' · os menores primeiro')); topo.append(tt, xb);
       const topoOv = () => { const o = document.querySelectorAll('.rl-ver:not(.sai)'); return o[o.length - 1] === ov; };
       const esc = e => { if (e.key === 'Escape' && topoOv() && !document.querySelector('.rl-pop')) { e.stopImmediatePropagation(); fecha(); } }, fecha = () => { rlProjRep = null; removeEventListener('keydown', esc, true); ov.classList.add('sai'); setTimeout(() => ov.remove(), 260); };
       addEventListener('keydown', esc, true); xb.onclick = fecha;
@@ -11221,7 +11271,7 @@ function cartoesDoc(b, tit, tx) {   // cartões de documento com as páginas em 
     tt.append(elD('h4', '', x.nome), elD('span', 'vs-data', (x.data && x.data !== 'sem data' ? x.data + ' · ' : '') + (pgs.length === 0 ? 'sem imagem' : pgs.length === 1 ? '1 página' : pgs.length + ' páginas'))); h.append(tt);
     if (x.pdf) {
       const pb = elD('button', 'vs-pdf'); pb.type = 'button'; pb.setAttribute('aria-label', 'Abrir para imprimir'); pb.title = 'Abrir para imprimir'; pb.append(iconePdf());
-      pb.onclick = async () => { if (pb.classList.contains('ocupado')) return; pb.classList.add('ocupado'); try { const f = await pdfArquivo(x.pdf); if (await entregaPdfs([f]) === 'cancelou') showNote('Toque no ícone de novo para compartilhar.'); } catch (e) { showNote(msgCatch('PDF: baixar', e, 'baixar o PDF'), true); } pb.classList.remove('ocupado'); };
+      pb.onclick = async () => { if (pb.classList.contains('ocupado')) return; pb.classList.add('ocupado'); try { const f = await pdfArquivo(x.pdf); if (await entregaPdfs([f]) === 'cancelou') showNote('Toca no ícone de novo pra compartilhar.'); } catch (e) { showNote(msgCatch('PDF: baixar', e, 'baixar o PDF'), true); } pb.classList.remove('ocupado'); };
       h.append(pb);
     }
     k.append(h);
@@ -11275,7 +11325,7 @@ function blocoPerguntasDia(b, tit, tx) {
       li.append(t, bt);
       if (x.perguntada) li.append(elD('small', 'vs-pd-quando', 'Perguntada em ' + edQuando(x.perguntada)));
       if (aberto === x.id) {   // escrever a resposta: o mesmo campo da tela Perguntas pro médico (resposta + respondida)
-        const cx = elD('div', 'sl-resp-ed'), ta = elD('textarea'), bs = elD('div', 'sl-resp-bt'), sv = elD('button', 'sl-resp-salva', 'Salvar'), ca = elD('button', 'sl-resp-cancela', 'Cancelar');
+        const cx = elD('div', 'sl-resp-ed'), ta = elD('textarea'), bs = elD('div', 'sl-resp-bt'), sv = elD('button', 'sl-resp-salva', 'Guardar'), ca = elD('button', 'sl-resp-cancela', 'Cancelar');
         ta.value = rasc[x.id] != null ? rasc[x.id] : (x.resposta || ''); ta.oninput = () => { rasc[x.id] = ta.value; }; ta.rows = 4; ta.placeholder = 'Escreva a resposta. Pode usar o microfone do teclado.'; ta.setAttribute('aria-label', 'Resposta'); sv.type = ca.type = 'button';
         sv.onclick = () => { aberto = ''; salvaResp(x, ta.value); };
         const ap = elD('button', 'sl-resp-apaga', 'Apagar pergunta'); ap.type = 'button'; ap.onclick = async () => { aberto = ''; delete rasc[x.id]; await E.apaga(x.id, true); pinta(); edFaixaDesfazer('Pergunta apagada', async () => { await E.apaga(x.id, false); pinta(); }); };
@@ -11284,7 +11334,7 @@ function blocoPerguntasDia(b, tit, tx) {
       } else if (x.resposta) {
         const rs = elD('button', 'sl-resposta'); rs.type = 'button'; rs.setAttribute('aria-label', 'Editar a resposta'); const rt = elD('span', 'sl-resp-t'); slNeg(rt, x.resposta);
         rs.append(elD('span', 'sl-resp-sinal', '✓ Respondida' + (x.respondida ? ' em ' + edQuando(x.respondida) : '')), rt); rs.onclick = () => abre(x.id); li.append(rs);
-        if (rasc[x.id] != null) li.append(elD('small', 'vs-pd-quando', 'Tem uma mudança sua que não foi salva. Toque na resposta para continuar.'));
+        if (rasc[x.id] != null) li.append(elD('small', 'vs-pd-quando', 'Tem uma mudança sua que não foi salva. Toca na resposta pra continuar.'));
       } else { const eb = elD('button', 'sl-escreve', rasc[x.id] != null ? 'Continuar a resposta (não foi salva)' : 'Escrever a resposta'); eb.type = 'button'; eb.onclick = () => abre(x.id); li.append(eb); }
       card.append(li);
     });
@@ -11396,7 +11446,7 @@ function blocoAnotacoes(b, tit, tx) {
       rec.ondataavailable = e => { if (e.data.size) partes.push(e.data); };
       rec.onstop = () => { soltaMicStream(); const g = rec, dur = Math.round((Date.now() - t0) / 1000); rec = null; clearInterval(timer); pintaBt(); if (!cancel) guardaGravacao(new Blob(partes, { type: g.mimeType || tipo || 'audio/mp4' }), dur); };
       rec.start(); t0 = Date.now(); tempo.textContent = '0:00'; clearInterval(timer); timer = setInterval(() => { if (!w.isConnected && rec && rec.state !== 'inactive') { clearInterval(timer); try { rec.stop(); avisoCurto('Gravação da consulta guardada'); } catch (e) { soltaMicStream(); } return; } const sg = Math.floor((Date.now() - t0) / 1000); tempo.textContent = Math.floor(sg / 60) + ':' + pad(sg % 60); }, 250);   // S2: saiu da tela gravando = para, guarda e solta o microfone
-      pintaBt(); st.textContent = 'Gravando. Toque de novo para parar e guardar.'; if (CFG.vibracao !== false && navigator.vibrate) navigator.vibrate(20);
+      pintaBt(); st.textContent = 'Gravando. Toca de novo pra parar e guardar.'; if (CFG.vibracao !== false && navigator.vibrate) navigator.vibrate(20);
     } catch (e) { rec = null; soltaMicStream(); pintaBt(); showNote(e && e.name === 'NotAllowedError' ? 'Sem acesso ao microfone. Libera em Ajustes → Apps → Safari → Microfone (Permitir).' : 'Microfone não abriu (' + ((e && e.name) || 'erro') + ').', true); }
   };
   bt.onclick = () => { if (rec) rec.stop(); else comeca(); };
@@ -11604,7 +11654,7 @@ function abreVisual(m) {
         w.append(bt, st); return w; },
       topicos: b => { const w = elD('section', 'vs-bloco'); tit(b, w); (b.itens || []).forEach(x => { const k = elD('div', 'vs-topo'); const h = elD('h4'); mdInline(h, x.titulo); h.append(elD('span', 'vs-cont-n', String((x.itens || []).length))); const ul = elD('ul', 'vs-lista'); (x.itens || []).forEach(s => ul.append(tx('li', '', s))); k.append(h, ul); w.append(k); }); return w; },
     };
-    if (d.modo === 'virar') R.cartoes = b => { const w = elD('section', 'vs-bloco'); tit(b, w); const g = elD('div', 'vs-grade vs-flips'); (b.itens || []).forEach(x => { const k = elD('div', 'vs-flip'); k.setAttribute('role', 'button'); k.tabIndex = 0; const inn = elD('div', 'vs-flip-in'); const fr = elD('div', 'vs-face vs-frente'); fr.append(ic(x.icone), tx('h4', '', x.titulo), elD('small', '', 'Toque pra ver')); const tr = elD('div', 'vs-face vs-verso'); tr.append(tx('h4', '', x.titulo), tx('p', '', x.texto)); inn.append(fr, tr); k.append(inn); k.onclick = () => k.classList.toggle('virado'); g.append(k); }); w.append(g); return w; };   // Dicas: cartões que viram ao tocar (May, 10/11/2026: "dicas são cartões")
+    if (d.modo === 'virar') R.cartoes = b => { const w = elD('section', 'vs-bloco'); tit(b, w); const g = elD('div', 'vs-grade vs-flips'); (b.itens || []).forEach(x => { const k = elD('div', 'vs-flip'); k.setAttribute('role', 'button'); k.tabIndex = 0; const inn = elD('div', 'vs-flip-in'); const fr = elD('div', 'vs-face vs-frente'); fr.append(ic(x.icone), tx('h4', '', x.titulo), elD('small', '', 'Toca pra ver')); const tr = elD('div', 'vs-face vs-verso'); tr.append(tx('h4', '', x.titulo), tx('p', '', x.texto)); inn.append(fr, tr); k.append(inn); k.onclick = () => k.classList.toggle('virado'); g.append(k); }); w.append(g); return w; };   // Dicas: cartões que viram ao tocar (May, 10/11/2026: "dicas são cartões")
     const abas = d.abas || [];
     const naoAbriu = (b, e) => { if (!naoAbriu[b.t]) { naoAbriu[b.t] = 1; registraErro('bloco ' + b.t + ' de ' + m.arq + ' não desenhou', e || 'falhou'); } return elD('p', 'p-nota', 'Este trecho não abriu: o conteúdo veio com defeito. Já ficou anotado no Diagnóstico.'); }, monta = b => { const f = R[b.t]; if (!f) return null; try { return f(b); } catch (e) { return naoAbriu(b, e); } };   // P5-16: bloco que dá erro ao desenhar deixa sinal na página e registro (1 por tipo de bloco), no lugar de sumir
     if (d.modo === 'trilha') {   // Preparo e pós: trilha de etapas, uma etapa por aba (Sigma #223: eram ~9.000 px de rolagem; tela longa no celular vira abas) e no fim o botão da próxima etapa
@@ -11716,9 +11766,9 @@ function pjmHero(p, k) {
 function abreProjetosMay(m) {
   let D = null;
   const noForm = ok => { if (!ok) throw { avisa: msgGrava('guardar') + ' O que você escreveu continua aqui.' }; return true; };   // M7 (28/12): gravação que falha dentro de um formulário deixa ele aberto com o motivo (antes fechava e o texto sumia)
-  const salva = async (muda, msg) => { const d = await gravaJson(m.arq, muda, msg, { projetos: [] }); if (d) { D = d; return true; } showNote(msgGrava('salvar'), true); return false; };
+  const salva = async (muda, msg) => { const d = await gravaJson(m.arq, muda, msg, { projetos: [] }); if (d) { D = d; return true; } showNote(msgGrava('guardar'), true); return false; };
   const X = {}, arqX = id => 'menu/projetos/' + id + '.json';   // Projetinhos fase 2 (25/11/2026): Próxima ação, Diário e os apagados deles moram no arquivo do projeto de painel; sem o arquivo = vazio, a 1ª gravação cria
-  const salvaX = async (id, muda, msg) => { const d = await gravaJson(arqX(id), muda, msg, { proxima: null, diario: [], apagados: [] }); if (d) { X[id] = d; return true; } showNote(msgGrava('salvar'), true); return false; };
+  const salvaX = async (id, muda, msg) => { const d = await gravaJson(arqX(id), muda, msg, { proxima: null, diario: [], apagados: [] }); if (d) { X[id] = d; return true; } showNote(msgGrava('guardar'), true); return false; };
   const doForm = p => { const b = p.botoes || [], site = b.find(x => /acessar/i.test(x.rotulo || '')), doc = b.find(x => /documenta/i.test(x.rotulo || '')); return { nome: p.nome, pra: p.pra, oque: p.oque, status: p.status, link: site ? site.link : '', doc: doc ? doc.link : '', fundo: (p.cores || {}).fundo || '', destaque: (p.cores || {}).destaque || '' }; };
   const praProjeto = (p, v) => {
     Object.assign(p, { nome: v.nome.trim(), pra: v.pra || '', oque: v.oque || '', status: v.status || '' });
@@ -11767,7 +11817,7 @@ function abreProjetosMay(m) {
       const apagaX = async (campo, it, rot) => { const qd = edAgora(); let ent = null; if (!(await salvaX(id, d => { const l = d[campo] || [], pos = l.findIndex(z => z.id === it.id); if (pos < 0) return; const [y] = l.splice(pos, 1), a = { de: campo, pos, apagado: qd, porque: 'Apagado pelo app', item: y }; (d.apagados = d.apagados || []).push(a); ent = Object.assign({ doArq: true }, a); }, rot + ' apagado em ' + p.nome + ' (fica guardado)'))) return; pinta(); if (ent) edFaixaDesfazer(rot + ' apagado', async () => { if (await restaura(ent)) pinta(); }); };
       const verApagados = de => {
         const l = todosApagados(de); if (!l.length) return;
-        const ov = elD('div', 'fixa-pop'), card = elD('div', 'pp-card pjm-ap-card'), x = elD('button', 'pp-x'); x.type = 'button'; x.innerHTML = icone('close');
+        const ov = elD('div', 'fixa-pop'), card = elD('div', 'pp-card pjm-ap-card'), x = elD('button', 'pp-x'); x.type = 'button'; x.setAttribute('aria-label', 'Fechar'); x.innerHTML = icone('close');
         card.style.background = k.fundo; card.style.color = k.texto; card.style.borderColor = k.destaque; card.style.setProperty('--quem', k.destaque);
         const fecha = () => { ov.classList.add('saindo'); setTimeout(() => ov.remove(), 180); }; x.onclick = fecha; ov.onclick = e => { if (e.target === ov) fecha(); };
         const ul = elD('ul', 'pjm-ap-lista');
@@ -11779,7 +11829,7 @@ function abreProjetosMay(m) {
         const pinta2 = el => { if (bt.children.length) { el.classList.add('sec'); el.style.borderColor = k.destaque; } else { el.style.background = k.destaque; el.style.color = k.sobreDestaque; } bt.append(el); };   // só o 1º botão cheio, os outros contornados (Sigma 12:42)
         if (x.whats) { const a = elD('a', 'pjm-bt', x.rotulo); a.href = 'https://wa.me/' + x.whats; a.target = '_blank'; a.rel = 'noopener'; pinta2(a); return; }
         if (x.compartilhar) { const b = elD('button', 'pjm-bt', x.rotulo); b.type = 'button'; b.onclick = async () => { try { if (navigator.share) await navigator.share({ url: x.compartilhar, title: p.nome }); else { await navigator.clipboard.writeText(x.compartilhar); showNote('Link copiado.'); } } catch (e) {} }; pinta2(b); return; }
-        if (x.arquivo) { const b = elD('button', 'pjm-bt', x.rotulo); b.type = 'button'; b.onclick = async () => { const t0 = b.textContent; b.textContent = 'Baixando...'; b.disabled = true; try { const r = await api(apiDe(x.arquivo), { ...RAW, tempo: 120000 }); if (!r.ok) throw erroDe(r.status, { gh: r.gh }); const u = URL.createObjectURL(await r.blob()), a = elD('a'); a.href = u; a.download = x.arquivo.split('/').pop(); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); } catch (e) { showNote(msgCatch('baixar arquivo', e, 'baixar o arquivo'), true); } b.textContent = t0; b.disabled = false; }; pinta2(b); return; }
+        if (x.arquivo) { const b = elD('button', 'pjm-bt', x.rotulo); b.type = 'button'; b.onclick = async () => { const t0 = b.textContent; b.textContent = 'Baixando…'; b.disabled = true; try { const r = await api(apiDe(x.arquivo), { ...RAW, tempo: 120000 }); if (!r.ok) throw erroDe(r.status, { gh: r.gh }); const u = URL.createObjectURL(await r.blob()), a = elD('a'); a.href = u; a.download = x.arquivo.split('/').pop(); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); } catch (e) { showNote(msgCatch('baixar arquivo', e, 'baixar o arquivo'), true); } b.textContent = t0; b.disabled = false; }; pinta2(b); return; }
         if (x.abrir) { const a = elD('button', 'pjm-bt', x.rotulo); a.type = 'button'; a.onclick = () => abreItemMenu({ nome: x.rotulo, tipo: x.tipo || 'imagens', arq: x.abrir, estilo: x.estilo || '' }); pinta2(a); }   // botão que abre uma tela do app por dentro do projeto (Jogando A2: controles, animações, vídeos e marca; May 24/11/2026)
         else if (x.link) { const a = elD('a', 'pjm-bt', x.rotulo); a.href = x.link; a.target = '_blank'; a.rel = 'noopener'; pinta2(a); }
         else { const s = elD('span', 'pjm-bt off'); s.append(elD('b', '', x.rotulo), elD('small', '', x.motivo || 'Ainda sem link')); bt.append(s); }
@@ -11897,7 +11947,7 @@ function abreProjetosMay(m) {
   tela(m.nome, async c => {
     c.classList.add('pjm-tela'); pjmCarregaFontes(); const sk = skCarga(3); c.append(sk);
     try { D = objetoDe(JSON.parse(await lerArquivo(m.arq))); } catch (e) { sk.textContent = msgErro(e, 'abrir esta tela'); return; }
-    sk.remove(); cabecalho({ sub: (D.projetos || []).length + ' projetos' });
+    sk.remove(); cabecalho({ sub: qt((D.projetos || []).length, 'projeto', 'projetos') });
     const lista = elD('div', 'pjm-lista'), cartoes = [], abertosDe = p => (p.pedidos || []).filter(x => !x.feito).length;
     (D.projetos || []).forEach(p => {
       const k = pjmCores(p), est = (p.tema || {}).estilo || 'padrao', b = elD('button', 'pjm-card pjm-c-' + est); b.type = 'button'; b.style.background = k.fundo; b.style.color = k.texto; b.style.borderLeftColor = k.destaque; if (est === 'midnight') b.insertAdjacentHTML('beforeend', PJM_SVG_PLANETA); else if ((p.tema || {}).logo) b.append(pjmLogo(p.tema, 'pjm-card-logo'));
@@ -11960,7 +12010,7 @@ function abreBanco(m) {
       area.append(elD('h3', 'nx-sec', 'Meus pedidos'));
       (F.pedidos || []).forEach(p => {
         const cd = elD('section', 'nx-cartao'), l = elD('div', 'nx-linha'), esq = elD('div', 'nx-linha-tx');
-        esq.append(elD('b', 'nx-mono', p.inicio + ' a ' + p.fim), elD('small', '', p.dias + ' dias · volta em ' + p.retorno)); l.append(esq, selo(p.status)); cd.append(l); area.append(cd);
+        esq.append(elD('b', 'nx-mono', p.inicio + ' a ' + p.fim), elD('small', '', qt(p.dias, 'dia', 'dias') + ' · volta em ' + p.retorno)); l.append(esq, selo(p.status)); cd.append(l); area.append(cd);
       });
     };
     [['Banco de horas', telaBanco], ['Férias', telaFerias]].forEach(([t, f], i) => { const b = elD('button', 'nx-aba' + (i ? '' : ' ativa'), t); b.type = 'button'; b.onclick = () => { abas.querySelectorAll('button').forEach(x => x.classList.toggle('ativa', x === b)); f(); pCorpo.scrollTop = 0; }; abas.append(b); });
@@ -12012,7 +12062,7 @@ async function abreCatalogo() {
       const destaque = esc || menor;
       if (destaque) b.append(fotoDe(destaque, cat, false)); else { const ph = document.createElement('div'); ph.className = 'ph sem'; ph.innerHTML = icone(cat.icone || 'bag'); b.append(ph); }
       const n = document.createElement('div'); n.className = 'cat-nome'; n.textContent = cat.nome; b.append(n);
-      const q = document.createElement('div'); q.className = 'cat-q'; q.textContent = cat.itens.length + ' opções'; b.append(q);
+      const q = document.createElement('div'); q.className = 'cat-q'; q.textContent = qt(cat.itens.length, 'opção', 'opções'); b.append(q);
       if (destaque) {
         const rot = document.createElement('span'); rot.className = 'cat-rot'; rot.textContent = esc ? 'ESCOLHIDO' : 'A PARTIR DE'; b.append(rot);
         const v = document.createElement('div'); v.className = 'cat-preco'; v.textContent = destaque.preco > 0 ? reais(destaque.preco) : 'sem preço'; b.append(v);
@@ -12113,7 +12163,7 @@ document.getElementById('p-mais').onclick = e => { e.stopPropagation(); document
 // Reavaliação semanal (May 13/11 16:1x e 16:3x, #226): toque no topo da Geral abre; um card por pessoa no estilo do cartão dela; abre na semana mais nova e deslizar pra esquerda mostra a anterior. Só lê casa/reavaliacao.json e casa/fichas.json
 const RV_ORDEM = ['may', 'lyra', 'orfeu', 'nyx', 'vega', 'hermes', 'sigma', 'gabriel'];
 function rvInsigniaGrande(tp, i, f, g) {   // insígnia grande pra ver os detalhes (May 13/11 18:13): desenho em 200 px, nome, data e a explicação do cartão
-  const ov = elD('div', 'fixa-pop rv-ins-pop'), card = elD('div', 'pp-card rv-ins-card'), x = elD('button', 'pp-x'), ic = elD('div', 'rv-ins-ic'); card.style.setProperty('--quem', g.cor || '#64748B'); x.type = 'button'; x.innerHTML = icone('close'); x.setAttribute('aria-label', 'Fechar');
+  const ov = elD('div', 'fixa-pop rv-ins-pop'), card = elD('div', 'pp-card rv-ins-card'), x = elD('button', 'pp-x'), ic = elD('div', 'rv-ins-ic'); card.style.setProperty('--quem', g.cor || '#64748B'); x.type = 'button'; x.setAttribute('aria-label', 'Fechar'); x.innerHTML = icone('close'); x.setAttribute('aria-label', 'Fechar');
   ic.innerHTML = tp === 'tr' ? svgTrofeu(i) : svgInsignia(i);
   const ent = (f.entregas || []).find(e => e.nome === i.nome), tx = String((f.explica || {})[i.nome] || i.motivo || (ent && ent.texto) || '').replace(/^Robô do mês \(\d+º\):\s*/, '').replace(/^\d+ de \d+ votos \([^)]*\)\.\s*/, '');
   card.append(x, ic, elD('b', 'rv-ins-nome', i.nome || ''), elD('small', 'rv-ins-data', [tp === 'tr' ? 'Troféu' : 'Insígnia', i.data].filter(Boolean).join(' · ')));
@@ -12262,7 +12312,7 @@ function abreZoom(src, path, listaFotos) {   // listaFotos: as fotos do álbum (
       const arq = new File([blob], nome, { type: blob.type || tipoDe(nome) });
       if (navigator.canShare && navigator.canShare({ files: [arq] })) { await navigator.share({ files: [arq] }); return; }   // iOS: folha de compartilhar → "Salvar imagem"
       baixaArquivo(blob, nome);
-    } catch (err) { if (err && err.name !== 'AbortError') showNote('Não foi possível salvar a foto.', true); }
+    } catch (err) { if (err && err.name !== 'AbortError') showNote(msgFalha('guardar foto', err, 'guardar a foto', 'A foto não foi guardada no aparelho. Toca de novo.'), true); }
   };
   x.onclick = e => { e.stopPropagation(); fecha(); };
   const fecha = () => { document.removeEventListener('keydown', esc); if (z.classList.contains('saindo')) return; z.classList.add('saindo'); setTimeout(() => z.remove(), 260); };   // a foto desce e encolhe antes de sair (#110), nunca some do nada
@@ -12307,7 +12357,7 @@ novaBtn.onclick = () => {
   pop.onclick = e => { if (e.target === pop) pop.remove(); };
   pop.querySelector('#np-foto').onclick = () => arqIn.click();
   arqIn.onchange = async () => { const fl = arqIn.files[0]; if (!fl) return;
-    try { const rd = await reduzir(fl); fotoB64 = rd.b64; fotoExt = rd.ext; prev.textContent = ''; prev.style.backgroundImage = 'url(data:' + rd.mime + ';base64,' + fotoB64 + ')'; } catch (e) { showNote('Não foi possível ler essa foto.', true); } };
+    try { const rd = await reduzir(fl); fotoB64 = rd.b64; fotoExt = rd.ext; prev.textContent = ''; prev.style.backgroundImage = 'url(data:' + rd.mime + ';base64,' + fotoB64 + ')'; } catch (e) { registraErro('foto do projeto', e || 'falhou'); showNote('Essa foto não abriu aqui. Escolhe de novo ou usa outra.', true); } };
   f.onsubmit = async e => {
     e.preventDefault();
     const nome = nomeIn.value.trim().slice(0, 40); if (!nome) return;
@@ -12436,7 +12486,7 @@ function abreContas() {
     h.append(x2, elD('h4', '', 'Contas por dia')); const ul = elD('ul');
     const chave = d => d.split('/').reverse().join(''), dias = Object.keys(t).sort((a, b) => chave(b).localeCompare(chave(a)));
     if (!dias.length) ul.append(elD('li', '', 'Ainda nada por aqui. Bora a primeira!'));
-    dias.forEach(d => { const partes = CT_NIVEIS.filter(([k]) => t[d][k]).map(([k, n]) => n + ': ' + t[d][k].a + ' certas, ' + t[d][k].e + ' erradas'); ul.append(elD('li', '', d + ' · ' + partes.join(' · '))); });
+    dias.forEach(d => { const partes = CT_NIVEIS.filter(([k]) => t[d][k]).map(([k, n]) => n + ': ' + qt(t[d][k].a, 'certa', 'certas') + ', ' + qt(t[d][k].e, 'errada', 'erradas')); ul.append(elD('li', '', d + ' · ' + partes.join(' · '))); });
     h.append(ul); fundo.append(h);
   }
   const teclado = e => { if (/^[0-9]$/.test(e.key)) tecla(e.key); else if (e.key === 'Backspace') tecla('apaga'); else if (e.key === 'Enter') tecla('ok'); else if (e.key === 'Escape') fecha(); else return; e.stopPropagation(); e.preventDefault(); };
@@ -12537,6 +12587,6 @@ if (voltouDeMenu) {   // voltou de uma página do Menu (Jogos, Máquinas) pelo v
 }
 window.appPronto = true;   // o script inteiro rodou: o modo de emergência do socorro.js não precisa abrir (#174)
 </script>
-<script src="garagem.js?v=24"></script>
+<script src="garagem.js?v=25"></script>
 </body>
 </html>
