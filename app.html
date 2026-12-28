@@ -5805,9 +5805,9 @@ function edAplica(arr, op, criaSeFalta) {
 let edColhe = null;   // A3 (28/12): enquanto o Guardar de um formulário roda, cada envio que o m.op põe na fila entra aqui; o formulário só fecha depois que eles gravaram de verdade
 async function edAbre(cfg) {
   const lista = cfg.lista || 'itens';
-  let base; try { base = JSON.parse(await lerArquivo(cfg.arq)); } catch (e) { if (!cfg.vazio) throw e; base = { itens: [] }; }   // cfg.vazio: arquivo de edições que ainda não existe
+  let base; try { base = JSON.parse(await lerArquivo(cfg.arq)); } catch (e) { if (!cfg.vazio || !(e && e.status === 404)) throw e; base = { itens: [] }; }   // cfg.vazio: arquivo de edições que ainda não existe
   let sobre = { itens: [] };
-  if (cfg.edicoes) { try { sobre = JSON.parse(await lerArquivo(cfg.edicoes)); } catch (e) {} }
+  if (cfg.edicoes) { try { sobre = JSON.parse(await lerArquivo(cfg.edicoes)); } catch (e) { if (!(e && e.status === 404)) throw e; } }   // B1 (28/12): só "ainda não existe" (404) vira lista vazia; rede, chave ou arquivo ilegível propaga (a tela diz o motivo e o ovAbre não guarda a lista vazia pela sessão inteira)
   const itens = (base[lista] || []).map(x => ({ ...x }));
   (sobre.itens || []).forEach(o => { const x = itens.find(y => y.id === o.id); if (x) Object.assign(x, o); else itens.push({ ...o }); });
   const cs = base.campos, m = { base, itens, campos: Array.isArray(cs) ? cs : (cs && cs[lista]) || cfg.campos || [] };   // campos pode ser uma lista só ou { <lista>: [...] } quando o arquivo tem mais de uma lista (Finanças)
@@ -7277,12 +7277,16 @@ function abreIdeias(m) {
     };
     const CAMPOS_T = [{ nome: 'texto', rotulo: 'O que fazer', tipo: 'texto_longo', obrigatorio: true }, { nome: 'dono', rotulo: 'Quem faz', tipo: 'escolha', opcoes: [['', 'Sem dono (o Sigma escolhe)'], ...ROBOS_IE.map(r => [r, r.charAt(0).toUpperCase() + r.slice(1)])] }, { nome: 'prioridade', rotulo: 'Prioridade', tipo: 'escolha', padrao: '3', opcoes: [['1', 'Altíssima'], ['2', 'Alta'], ['3', 'Normal'], ['4', 'Baixa'], ['5', 'Sem pressa']] }, { nome: 'assunto', rotulo: 'Assunto', tipo: 'texto' }, { nome: 'nota', rotulo: 'Nota', tipo: 'texto_longo' }];
     const NOMEP2 = { 1: 'altíssima', 2: 'alta', 3: 'normal', 4: 'baixa', 5: 'sem pressa' };
-    const grvT = async (op, msg) => { const antes = JSON.parse(JSON.stringify(d.postits)); edAplica(d.postits, op, false); pinta(); if (await gravaJson(arq, dd => { if (edAplica(dd.postits, op, false) === false) throw { sumiu: true }; }, msg)) return true; d.postits.splice(0, d.postits.length, ...antes); pinta(); showNote(msgGrava('guardar') + ' Voltou como estava.', true); return false; };   // falhou: o quadro volta como estava (Sigma #151)
+    // B6/M1 (28/12): a ação que não gravou desfaz SÓ os cartões que ela mexeu (antes voltava a lista inteira e apagava da tela outra ação feita logo depois)
+    const fotoT = ids => ids.map(id => d.postits.find(y => y.id === id)).filter(Boolean).map(x => JSON.parse(JSON.stringify(x)));
+    const voltaT = fotos => { fotos.forEach(f => { const i = d.postits.findIndex(y => y.id === f.id); if (i >= 0) d.postits[i] = f; else d.postits.push(f); }); pinta(); showNote(msgGrava('guardar') + ' Voltou como estava.', true); };
+    const grvT = async (op, msg) => { const fotos = fotoT([op.id]); edAplica(d.postits, op, false); pinta(); if (await gravaJson(arq, dd => { if (edAplica(dd.postits, op, false) === false) throw { sumiu: true }; }, msg)) return true; voltaT(fotos); return false; };   // falhou: o quadro volta como estava (Sigma #151)
     const editaTarefa = p => edFormulario({ titulo: 'Editar pedido #' + p.id, campos: CAMPOS_T, v: p, aoSalvar: async v => { v.prioridade = +v.prioridade || 3; v.prioridadeNome = NOMEP2[v.prioridade]; await grvT({ tipo: 'edita', id: p.id, v, quando: agoraBr() }, 'Quadro: #' + p.id + ' editado pelo app'); }, apagarForte: 'Apagar pedido', aoApagar: () => apagaTarefa(p) });
     const apagaTarefa = async p => { if (!(await grvT({ tipo: 'apaga', id: p.id, on: true, quando: agoraBr() }, 'Quadro: #' + p.id + ' apagado pelo app (fica guardado)'))) return; edFaixaDesfazer('Pedido apagado', () => grvT({ tipo: 'apaga', id: p.id, on: false }, 'Quadro: #' + p.id + ' voltou')); };
     const novaTarefa = () => edFormulario({ titulo: 'Novo pedido', campos: CAMPOS_T, aoSalvar: async v => {
       const t = String(v.texto).replace(/\s+/g, ' '), cid = cidNovo(), novo = dd => { const ja = dd.postits.find(x => x.cid === cid); if (ja) return ja; const n = Math.max(0, ...dd.postits.map(x => parseInt(x.id, 10) || 0)) + 1, ord = Math.max(0, ...dd.postits.map(x => x.ordem)) + 1, pr = +v.prioridade || 3; const q = { id: String(n), texto: t, quando: agoraBr(), estado: 'esperando', dono: v.dono || '', ordem: ord, nota: v.nota || '', categoria: '', assunto: v.assunto || '', prioridade: pr, prioridadeNome: NOMEP2[pr], cid }; dd.postits.push(q); return q; };
-      novo(d); aba = 'quadro'; pinta(); if (!(await gravaJson(arq, dd => { novo(dd); }, 'Pedido novo da May pelo app (formulário)'))) showNote(msgGrava('guardar'), true); } });
+      const ok = await gravaJson(arq, dd => { novo(dd); }, 'Pedido novo da May pelo app (formulário)'); if (!ok) throw { avisa: msgGrava('guardar') + ' O que você escreveu continua aqui.' };   // M1 (28/12): não gravou = formulário aberto com o texto, e o cartão não aparece como se tivesse gravado
+      d = objetoDe(ok); d.postits = soObjetos(Array.isArray(d.postits) ? d.postits : []); aba = 'quadro'; pinta(); } });   // M2 (28/12): a tela passa a ser o arquivo gravado (o número do pedido é o do arquivo, não o calculado na cópia velha da tela)
     const agoraBr = () => { const dt = new Date(); return String(dt.getDate()).padStart(2, '0') + '/' + String(dt.getMonth() + 1).padStart(2, '0') + '/' + dt.getFullYear() + ' ' + String(dt.getHours()).padStart(2, '0') + ':' + String(dt.getMinutes()).padStart(2, '0'); };
     const colsDe = t => { const cols = {}; TELAS[t].forEach(([e]) => { cols[e] = daTela(t).filter(x => x.estado === e).map(x => x.id); }); return cols; };
     const NOME_E = { esperando: 'Esperando', fazendo: 'Fazendo', aguardando: 'Revisão aguardando', revisando: 'Revisando', concluido: 'Concluído' }, NOME_P = { 1: 'altíssima', 2: 'alta', 3: 'normal', 4: 'baixa', 5: 'sem pressa' };
@@ -7295,23 +7299,23 @@ function abreIdeias(m) {
       clearTimeout(avisoQuadroT); avisoQuadroT = setTimeout(mandaAvisosQuadro, 10000);
     };
     const muda = async (p, para, extra) => {   // troca o estado com um toque; vai pro topo da coluna nova
-      const antesM = { estado: p.estado, prioridade: p.prioridade };
-      const aplica = dd => { const x = dd.postits.find(y => y.id === p.id); if (!x) return; x.estado = para; Object.assign(x, extra || {}); x.ordem = Math.min(0, ...dd.postits.map(y => y.ordem)) - 1; };
+      const antesM = { estado: p.estado, prioridade: p.prioridade }, fotos = fotoT([p.id]);
+      const aplica = dd => { const x = dd.postits.find(y => y.id === p.id); if (!x) return false; x.estado = para; Object.assign(x, extra || {}); x.ordem = Math.min(0, ...dd.postits.map(y => y.ordem)) - 1; };
       aplica(d); const dest = Object.keys(TELAS).find(t => TELAS[t].some(([e]) => e === para)) || 'feitos'; if (dest !== aba) { const dir = abas.findIndex(a => a[0] === dest) > abas.findIndex(a => a[0] === aba) ? 1 : -1; aba = dest; pinta(); entraDoLado(tr, dir); } else pinta();
       showNote({ fazendo: 'Foi pra Fazendo', aguardando: 'Entregue: aguardando o Sigma', revisando: 'Sigma revisando', concluido: 'Aprovado: concluído', esperando: extra && extra.nota ? 'Reprovado: voltou pro dono' : 'Voltou pra Esperando' }[para] || 'Mudou');
-      if (!(await gravaJson(arq, aplica, 'Quadro: #' + p.id + ' foi pra ' + para + ' pelo app'))) showNote(msgGrava('guardar'), true);
+      if (!(await gravaJson(arq, dd => { if (aplica(dd) === false) throw { sumiu: true }; }, 'Quadro: #' + p.id + ' foi pra ' + para + ' pelo app'))) voltaT(fotos);   // M1/M4: não gravou (ou o pedido sumiu do arquivo) = o cartão volta pra onde estava, com o motivo
       else avisa(d.postits.find(y => y.id === p.id), antesM);
     };
     const salvaOrdem = async (cols, movido) => {
-      const xa = movido && d.postits.find(y => y.id === movido), antesO = xa ? { estado: xa.estado, prioridade: xa.prioridade } : null;   // cols = { esperando: [ids], fazendo: [ids] }: a ordem de cima pra baixo é a urgência; mudar de coluna muda o estado (May 15:26)
+      const xa = movido && d.postits.find(y => y.id === movido), antesO = xa ? { estado: xa.estado, prioridade: xa.prioridade } : null, fotos = fotoT([].concat(...Object.values(cols).map(l => l || [])));   // cols = { esperando: [ids], fazendo: [ids] }: a ordem de cima pra baixo é a urgência; mudar de coluna muda o estado (May 15:26)
       const NOMEP = { 1: 'altíssima', 2: 'alta', 3: 'normal', 4: 'baixa', 5: 'sem pressa' };
       const aplica = dd => {
         let k = Math.min(...dd.postits.filter(x => x.estado !== 'concluido').map(x => x.ordem), 1);
-        Object.keys(cols).forEach(e => (cols[e] || []).forEach(id => { const x = dd.postits.find(y => y.id === id); if (x && x.estado !== 'concluido') { x.estado = e; x.ordem = k++; } }));
+        Object.keys(cols).forEach(e => (cols[e] || []).forEach(id => { const x = dd.postits.find(y => y.id === id); if (!x || x.estado === 'concluido') return; if (id === movido) x.estado = e; else if (x.estado !== e) return; x.ordem = k++; }));   // M3 (28/12): só o cartão arrastado muda de estado; os outros só ganham ordem, e só se no arquivo ainda estão nessa coluna (antes regravava o estado de todos com o que a tela tinha e desfazia o que o robô moveu)
         if (movido) Object.values(cols).forEach(ids => { const i = ids.indexOf(movido); if (i < 0) return; const viz = dd.postits.find(y => y.id === (ids[i - 1] || ids[i + 1])), x = dd.postits.find(y => y.id === movido); if (viz && x) { x.prioridade = viz.prioridade || 3; x.prioridadeNome = NOMEP[x.prioridade]; } });
       };
       aplica(d);
-      if (!(await gravaJson(arq, aplica, 'Quadro: May mudou a ordem ou a coluna pelo app'))) showNote(msgGrava('guardar'), true);
+      if (!(await gravaJson(arq, dd => { if (movido) achou(dd.postits.find(y => y.id === movido)); aplica(dd); }, 'Quadro: May mudou a ordem ou a coluna pelo app'))) voltaT(fotos);   // M1/M4
       else if (antesO) avisa(d.postits.find(y => y.id === movido), antesO);
     };
     // Aba Semana (post-it #206, Sigma 12/11/2026: a May tirou o relatório da Agenda na .267): cartão por robô com a barra de entregou x errou, o último erro e o que muda, lido do casa/reavaliacao.json
