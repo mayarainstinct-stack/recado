@@ -3925,16 +3925,17 @@ function popupDeCima() {   // tira da pilha quem já saiu da tela (fechado por q
   return pilhaPopups[pilhaPopups.length - 1] || null;
 }
 // forma: 'centro' | 'folha' | 'alto'. motivo do aoFechar: 'x' | 'fora' | 'esc' | 'voltar' | 'puxar' | 'codigo'. sujo() verdadeiro = tem texto que se perderia.
-function abrePopup({ titulo, corpo, forma = 'centro', tema = '', cor, x = true, fora = true, sujo = () => false, aoFechar, rotuloX = 'Fechar', foco } = {}) {
+function abrePopup({ titulo, corpo, forma = 'centro', tema = '', cor, x = true, fora = true, sujo = () => false, aoFechar, rotuloX = 'Fechar', foco, xDireto = false, puxar = true } = {}) {   // xDireto: o X descarta na hora (voltar, Esc e puxar continuam protegendo o texto)
   const ov = elD('div', 'fixa-pop' + (forma === 'centro' ? '' : ' ' + forma) + (tema ? ' ' + tema : '')), card = elD('div', 'pp-card'), antes = document.activeElement, vv = window.visualViewport;
   ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); if (titulo) ov.setAttribute('aria-label', titulo);
   if (cor) card.style.setProperty('--quem', cor);
   let fechado = false, certo = false;
   const cabe = () => { ov.style.setProperty('--vv-h', vv.height + 'px'); ov.style.top = vv.offsetTop + 'px'; ov.style.height = vv.height + 'px'; ov.style.bottom = 'auto'; };   // o cartão cabe acima do teclado
   const fecha = (motivo = 'codigo') => {
-    if (fechado) return; fechado = true; document.removeEventListener('keydown', esc, true); if (vv) { vv.removeEventListener('resize', cabe); vv.removeEventListener('scroll', cabe); }
-    ov.classList.add('saindo'); setTimeout(() => { ov.remove(); if (antes && antes.isConnected && antes.focus) antes.focus({ preventScroll: true }); }, 180);
+    if (fechado) return false; fechado = true; document.removeEventListener('keydown', esc, true); if (vv) { vv.removeEventListener('resize', cabe); vv.removeEventListener('scroll', cabe); }
+    ov.classList.add('saindo'); setTimeout(() => { ov.remove(); const a = document.activeElement; if ((!a || a === document.body) && antes && antes.isConnected && antes.focus) antes.focus({ preventScroll: true }); }, 180);   // só devolve o foco se ninguém pegou (outro popup com campo aberto em seguida)
     if (aoFechar) aoFechar(motivo);
+    return true;
   };
   // fechar a pedido dela: com texto, tocar fora não fecha; X, voltar, Esc e puxar pedem o 2º pedido (a regra do X do formulário, M5)
   const pede = motivo => {
@@ -3945,17 +3946,24 @@ function abrePopup({ titulo, corpo, forma = 'centro', tema = '', cor, x = true, 
     }
     fecha(motivo); return true;
   };
-  const esc = e => { if (e.key !== 'Escape' || document.querySelector('.zoom') || (popupDeCima() || {}).ov !== ov) return; e.stopPropagation(); pede('esc'); };
-  if (x) { const xb = elD('button', 'pp-x'); xb.type = 'button'; xb.innerHTML = icone('close'); xb.setAttribute('aria-label', rotuloX); xb.onclick = () => pede('x'); card.append(xb); }
+  const esc = e => { if (e.key !== 'Escape' || document.querySelector('.zoom') || camadaDeCima() !== ov) return; e.stopPropagation(); pede('esc'); };   // só o de cima, inclusive com popup antigo por cima
+  if (x) { const xb = elD('button', 'pp-x'); xb.type = 'button'; xb.innerHTML = icone('close'); xb.setAttribute('aria-label', rotuloX); xb.onclick = () => xDireto ? fecha('x') : pede('x'); card.append(xb); }
   if (titulo) card.append(elD('div', 'pp-perg', titulo));
   card.append(...[].concat(corpo || []));
   card.addEventListener('input', () => { certo = false; });
   ov.onclick = e => { if (e.target === ov && fora) pede('fora'); };
   ov.append(card); document.body.append(ov); pilhaPopups.push({ ov, voltar: () => pede('voltar') });
   document.addEventListener('keydown', esc, true); if (vv) { cabe(); vv.addEventListener('resize', cabe); vv.addEventListener('scroll', cabe); }
-  fechaPuxando(ov, () => { if (!pede('puxar')) { card.classList.remove('puxado'); card.style.transition = card.style.transform = card.style.opacity = ''; } }, () => sujo() ? { scrollTop: 1 } : card, () => card);
+  if (puxar) fechaPuxando(ov, () => { if (!pede('puxar')) { card.classList.remove('puxado'); card.style.transition = card.style.transform = card.style.opacity = ''; } }, () => sujo() ? { scrollTop: 1 } : card, () => card);
   if (foco) foco.focus();
   return { ov, card, fecha };
+}
+// confirmação de 2 botões (sem X). aoNao vale pro botão que desiste, tocar fora, Esc, voltar e puxar. destacaNao: o destaque é o desistir e o sim vem primeiro.
+function abreConfirma({ titulo, nota, sim, nao = 'Agora não', aoSim, aoNao, tema, destacaNao = false }) {
+  const ops = elD('div', 'pp-ops'), s = elD('button', destacaNao ? 'pp-op' : 'pp-op rec', sim), n = elD('button', destacaNao ? 'pp-op rec volta-nao' : 'pp-op volta-nao', nao); s.type = n.type = 'button'; ops.style.marginTop = '16px';
+  const p = abrePopup({ titulo, tema, x: false, corpo: nota ? [elD('p', 'p-nota', nota), ops] : [ops], aoFechar: m => { if (m !== 'sim' && aoNao) aoNao(); } });
+  n.onclick = () => p.fecha('nao'); s.onclick = () => { if (p.fecha('sim')) aoSim(); };   // toque repetido na saída não repete a ação
+  ops.append(...(destacaNao ? [s, n] : [n, s]));
 }
 // Popups que ainda não usam o abrePopup: o voltar usa o caminho de fechar que cada um já tem, nunca o botão que confirma, apaga ou envia.
 // Botão que recusa sem X = classe volta-nao. Sem caminho conhecido (chave vencida, pergunta nova) = o voltar não aperta nada.
@@ -4230,9 +4238,7 @@ function esperaReligar(pc, id, robo, msg, reenvia, fim) {   // v726 04/12/2026: 
     if (!v) return acaba('Não deu: ' + res.replace(/^recusado\s*\|?\s*/, '') + '.', true);
     const porque = v[1].replace(/ultima acao/g, 'última ação').replace(/\(ha /g, '(há ');
     acaba(nome + ' está vivo: ' + porque + '.');
-    const ov = elD('div', 'fixa-pop'), card = elD('div', 'pp-card'), ops = elD('div', 'pp-ops'), sim = elD('button', 'pp-op', 'Reiniciar mesmo assim'), nao = elD('button', 'pp-op rec volta-nao', 'Deixa');   /* Sigma 12:17: o destaque é o Deixa, o popup existe pra evitar o reinício */ sim.type = nao.type = 'button'; ops.style.marginTop = '16px';
-    const fecha = () => ov.remove(); nao.onclick = fecha; ov.onclick = e => { if (e.target === ov) fecha(); }; sim.onclick = () => { fecha(); reenvia(); };
-    ops.append(sim, nao); card.append(elD('div', 'pp-perg', nome + ' está vivo: ' + porque + '. Reiniciar mesmo assim?'), ops); ov.append(card); document.body.append(ov);
+    abreConfirma({ titulo: nome + ' está vivo: ' + porque + '. Reiniciar mesmo assim?', sim: 'Reiniciar mesmo assim', nao: 'Deixa', destacaNao: true, aoSim: reenvia });   /* Sigma 12:17: o destaque é o Deixa, o popup existe pra evitar o reinício */
   };
   setTimeout(olha, 15000);
 }
@@ -4261,9 +4267,7 @@ function botaoReligar(p, d) {
   };
   mostra();
   b.onclick = () => {   // pergunta no popup do app, não no confirm() nativo (Sigma #375)
-    const ov = elD('div', 'fixa-pop'), card = elD('div', 'pp-card'), ops = elD('div', 'pp-ops'), sim = elD('button', 'pp-op rec', 'Reiniciar'), nao = elD('button', 'pp-op volta-nao', 'Agora não'); sim.type = nao.type = 'button'; ops.style.marginTop = '16px';
-    const fecha = () => ov.remove(); nao.onclick = fecha; ov.onclick = e => { if (e.target === ov) fecha(); }; sim.onclick = () => { fecha(); religa(); };
-    ops.append(nao, sim); card.append(elD('div', 'pp-perg', 'Reiniciar o ' + robo + ' agora?'), elD('p', 'p-nota', 'A sessão dele será fechada e aberta de novo.'), ops); ov.append(card); document.body.append(ov);
+    abreConfirma({ titulo: 'Reiniciar o ' + robo + ' agora?', nota: 'A sessão dele será fechada e aberta de novo.', sim: 'Reiniciar', aoSim: () => religa() });
   };
   const religa = async () => {
     b.disabled = true; msg.classList.remove('err'); msg.textContent = 'Enviando o pedido...';
@@ -6212,10 +6216,9 @@ async function ovPronto(arq, acao) { try { return await ovAbre(arq); } catch (e)
 // escolhe 1 entre poucas opções (popup): devolve o valor ou null
 function edEscolhe(titulo, ops) {
   return new Promise(ok => {
-    const ov = elD('div', 'fixa-pop'), card = elD('div', 'pp-card ed-card'), x = elD('button', 'pp-x'), l = elD('div', 'pp-ops lista');
-    x.type = 'button'; x.setAttribute('aria-label', 'Fechar'); x.innerHTML = icone('close'); const fecha = v => { ov.remove(); ok(v); }; x.onclick = () => fecha(null); ov.onclick = e => { if (e.target === ov) fecha(null); };
-    ops.forEach(([v, t]) => { const b = elD('button', 'pp-op', t); b.type = 'button'; b.onclick = () => fecha(v); l.append(b); });
-    card.append(x, elD('div', 'pp-perg', titulo), l); ov.append(card); document.body.append(ov);
+    let val = null; const l = elD('div', 'pp-ops lista'), p = abrePopup({ titulo, corpo: l, aoFechar: () => ok(val) });
+    p.card.classList.add('ed-card');
+    ops.forEach(([v, t]) => { const b = elD('button', 'pp-op', t); b.type = 'button'; b.onclick = () => { val = v; p.fecha(); }; l.append(b); });
   });
 }
 // faixa "Item apagado · Desfazer" por 8 segundos
@@ -6228,13 +6231,13 @@ function edFaixaDesfazer(txt, desfaz, ms = 8000) {
 // valor opcional ao marcar feito/pago (vem preenchido com o valor do item)
 function edPedeValor(titulo, sugestao) {
   return new Promise(ok => {
-    const ov = elD('div', 'fixa-pop'), card = elD('div', 'pp-card ed-card'), x = elD('button', 'pp-x'), inp = elD('input'), bt = elD('button', 'pp-op rec', 'Marcar');
-    x.type = 'button'; x.setAttribute('aria-label', 'Fechar'); x.innerHTML = icone('close'); inp.type = 'text'; inp.inputMode = 'decimal'; inp.placeholder = 'Valor (opcional)'; inp.value = sugestao != null ? String(edNumTxt(sugestao)) : ''; bt.type = 'button';
-    const fecha = v => { ov.remove(); ok(v); };
-    const veio = inp.value; x.onclick = () => fecha(null); ov.onclick = e => { if (e.target === ov && inp.value === veio) fecha(null); };   // M5: com valor digitado, o toque fora não fecha (o X fecha)
-    const er = elD('p', 'ed-erro'); er.hidden = true;
+    const inp = elD('input'), bt = elD('button', 'pp-op rec', 'Marcar'), er = elD('p', 'ed-erro'); er.hidden = true;
+    inp.type = 'text'; inp.inputMode = 'decimal'; inp.placeholder = 'Valor (opcional)'; inp.value = sugestao != null ? String(edNumTxt(sugestao)) : ''; bt.type = 'button';
+    let val = null; const veio = inp.value, p = abrePopup({ titulo, corpo: [inp, er, bt], sujo: () => inp.value !== veio, xDireto: true, aoFechar: () => ok(val) });   // M5: com valor digitado, o toque fora não fecha (o X fecha)
+    p.card.classList.add('ed-card');
+    const fecha = v => { val = v; p.fecha(); };
     bt.onclick = () => { const n = edNumero(inp.value); if (n !== '' && isNaN(n)) { if (inp.value === veio) { fecha(''); return; } er.textContent = 'Confere o valor: só o número, por exemplo 349,90. Sem valor, deixa em branco.'; er.hidden = false; return; } fecha(n); };   // valor antigo guardado como texto e ela não mexeu: marca sem valor, não trava
-    card.append(x, elD('div', 'pp-perg', titulo), inp, er, bt); ov.append(card); document.body.append(ov); setTimeout(() => inp.focus(), 50);
+    setTimeout(() => inp.focus(), 50);
   });
 }
 // A1 (28/12): texto de campo de número/valor vira número. Ponto só é milhar quando há vírgula (1.234,56) ou quando vem em grupos de 3 (1.234); senão é decimal (436.01). Vazio = ''; não é número = NaN.
@@ -6553,8 +6556,8 @@ function abreMusica(m) {
     const ET = d.etapas || ['Ideia', 'Rascunho', 'Gravar', 'Mixar', 'Finalizar'], vivos = sec => d.itens.filter(i => i.secao === sec && !i.apagado && !(sec === 'ideia' && i.virou));   // 5d (#449): ideia que virou música sai da lista, dos chips, do Vai pra e da contagem
     let aba = store.get('mus-aba') || 'pratica', cuSub = store.get('mus-cuidar') || 'vitrine';
     const NE = ET.length, ABA_ORD = ['pratica', 'setup', 'manut', 'musica', 'ideia', 'painel'], ROT_ABA = { painel: 'Resumo', musica: 'Músicas', pratica: 'Tocar', manut: 'Cuidar', setup: 'Setup', ideia: 'Ideias' }, ICO_ABA = { painel: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 15a8 8 0 0 1 16 0"/><path d="M12 15l4-5"/><path d="M4 19h16"/></svg>', musica: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>', pratica: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l4 18H5z"/><path d="M12 16l5-9"/><path d="M8 16h8"/></svg>', manut: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.8-3.8a6 6 0 0 1-7.9 7.9l-6.9 6.9a2.1 2.1 0 0 1-3-3l6.9-6.9a6 6 0 0 1 7.9-7.9z"/></svg>', setup: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="12" r="3"/><path d="M15 9h3M15 12h3M15 15h3"/></svg>', ideia: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg>' }, rolagem = {};   // 2a do JWA (25/11): ícone por aba, deslizar troca de seção e cada aba guarda a rolagem
-    const confirma = (perg, nota, rotSim, fn, rotNao, fnNao) => { const ov = elD('div', 'fixa-pop'), card = elD('div', 'pp-card'), ops = elD('div', 'pp-ops'), sim = elD('button', 'pp-op rec', rotSim), nao = elD('button', 'pp-op volta-nao', rotNao || 'Agora não'); sim.type = nao.type = 'button'; ops.style.marginTop = '16px'; const fecha = () => ov.remove(); nao.onclick = () => { fecha(); if (fnNao) fnNao(); }; ov.onclick = e => { if (e.target === ov) { fecha(); if (fnNao) fnNao(); } }; sim.onclick = () => { fecha(); fn(); }; ops.append(nao, sim); card.append(elD('div', 'pp-perg', perg), elD('p', 'p-nota', nota), ops); ov.append(card); document.body.append(ov); };   // 5d: confirma antes (Virar música, Volta a ideia)
-    const confirmaApagar = (nome, fn) => { const ov = elD('div', 'fixa-pop'), card = elD('div', 'pp-card'), ops = elD('div', 'pp-ops'), sim = elD('button', 'pp-op rec', 'Apagar'), nao = elD('button', 'pp-op volta-nao', 'Agora não'); sim.type = nao.type = 'button'; ops.style.marginTop = '16px'; const fecha = () => ov.remove(); nao.onclick = fecha; ov.onclick = e => { if (e.target === ov) fecha(); }; sim.onclick = () => { fecha(); fn(); }; ops.append(nao, sim); card.append(elD('div', 'pp-perg', 'Apagar ' + nome + '?'), elD('p', 'p-nota', 'Some da tela e fica guardado; dá pra desfazer logo depois.'), ops); ov.append(card); document.body.append(ov); };   // excluir pede confirmação ANTES (texto da May, item 13)
+    const confirma = (perg, nota, rotSim, fn, rotNao, fnNao) => abreConfirma({ titulo: perg, nota, sim: rotSim, nao: rotNao || 'Agora não', aoSim: fn, aoNao: fnNao });   // 5d: confirma antes (Virar música, Volta a ideia)
+    const confirmaApagar = (nome, fn) => abreConfirma({ titulo: 'Apagar ' + nome + '?', nota: 'Some da tela e fica guardado; dá pra desfazer logo depois.', sim: 'Apagar', aoSim: fn });   // excluir pede confirmação ANTES (texto da May, item 13)
     const PRATICOU = [['musica', 'Música'], ['exercicio', 'Exercício'], ['tecnica', 'Técnica'], ['improviso', 'Improviso']], COMO = [['ruim', 'Ruim'], ['ok', 'Ok'], ['boa', 'Boa'], ['otima', 'Ótima']];
     const formPratica = (x, inst, equip, dur, aoGuardar) => {   // fase 3a: as 5 perguntas do fim da sessão (instrumento, o que praticou, quanto durou, como foi, obs); dur vem do cronômetro
       const ov = elD('div', 'fixa-pop tm-pr-pop'), card = elD('div', 'pp-card tm-pr-card'), xb = elD('button', 'pp-x'); xb.type = 'button'; xb.innerHTML = icone('close'); xb.setAttribute('aria-label', 'Fechar');
@@ -6702,7 +6705,7 @@ function abreMusica(m) {
       str(0, 'RIFF'); dv.setUint32(4, 36 + mono.length * 2, true); str(8, 'WAVEfmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true); dv.setUint32(24, R, true); dv.setUint32(28, R * 2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true); str(36, 'data'); dv.setUint32(40, mono.length * 2, true);
       mono.forEach((v, i) => dv.setInt16(44 + i * 2, Math.max(-1, Math.min(1, v)) * 32767, true)); return new Blob([dv], { type: 'audio/wav' });
     };
-    const pergunta = (perg, sim, fn) => { const ov = elD('div', 'fixa-pop tm-gp-conf'), card = elD('div', 'pp-card'), ops = elD('div', 'pp-ops'), si = elD('button', 'pp-op rec', sim), nao = elD('button', 'pp-op volta-nao', 'Voltar'); si.type = nao.type = 'button'; ops.style.marginTop = '16px'; const fecha = () => ov.remove(); nao.onclick = fecha; ov.onclick = e => { if (e.target === ov) fecha(); }; si.onclick = () => { fecha(); fn(); }; ops.append(nao, si); card.append(elD('div', 'pp-perg', perg), ops); ov.append(card); document.body.append(ov); };   // popup em cima do painel, com mais margem
+    const pergunta = (perg, sim, fn) => abreConfirma({ titulo: perg, sim, nao: 'Voltar', aoSim: fn, tema: 'tm-gp-conf' });   // popup em cima do painel, com mais margem
     const semGuarda = new Set(), guardaMus = async (id, blob) => { const ok = await Promise.race([guardaAudio(id, blob), new Promise(r => setTimeout(() => r(false), 8000))]); if (!ok) semGuarda.add(id); return ok; };   // MU4: áudio que o aparelho não guardou (ou não respondeu em 8 s) fica marcado e avisa
     const sobeGrav = async id => {   // sobe o áudio, grava em gravacoes[] e só então solta do aparelho; falhou = fica guardado com "Tentar de novo"
       let p = pendMus().find(x => x.id === id); if (!p || subindo.has(id)) return; subindo.add(id); pinta();
@@ -8297,14 +8300,14 @@ function finLista(S, M, hoje) {
 // pergunta o valor (já preenchido, dá pra mudar) e a forma (opcional) ao marcar pago
 function finPedePago(titulo, sugestao, lado, forma) {
   return new Promise(ok => {
-    const ov = elD('div', 'fixa-pop'), card = elD('div', 'pp-card ed-card'), x = elD('button', 'pp-x'), inp = elD('input'), sel = elD('select'), bt = elD('button', 'pp-op rec', lado === 'receber' ? 'Marcar recebido' : 'Marcar pago');
-    x.type = 'button'; x.setAttribute('aria-label', 'Fechar'); x.innerHTML = icone('close'); inp.type = 'text'; inp.inputMode = 'decimal'; inp.placeholder = 'Valor'; inp.value = sugestao != null && sugestao !== '' ? String(Math.round(sugestao * 100) / 100).replace('.', ',') : ''; bt.type = 'button';
+    const inp = elD('input'), sel = elD('select'), bt = elD('button', 'pp-op rec', lado === 'receber' ? 'Marcar recebido' : 'Marcar pago'), er = elD('p', 'ed-erro'); er.hidden = true;
+    inp.type = 'text'; inp.inputMode = 'decimal'; inp.placeholder = 'Valor'; inp.value = sugestao != null && sugestao !== '' ? String(Math.round(sugestao * 100) / 100).replace('.', ',') : ''; bt.type = 'button';
     FIN_FORMAS.forEach(([v, t]) => { const o = elD('option', '', t); o.value = v; sel.append(o); }); if (forma) sel.value = forma;
-    const fecha = v => { ov.remove(); ok(v); }; x.onclick = () => fecha(null); ov.onclick = e => { if (e.target === ov) fecha(null); };
-    const er = elD('p', 'ed-erro'); er.hidden = true;
-    bt.onclick = () => { const n = edNumero(inp.value); if (n !== '' && isNaN(n)) { er.textContent = 'Confere o valor: só o número, por exemplo 349,90. Sem valor, deixa em branco.'; er.hidden = false; return; } fecha({ valor: n, forma: sel.value }); };
     const l1 = elD('label', 'ed-campo'), l2 = elD('label', 'ed-campo'); l1.append(elD('span', '', 'Valor (R$)'), inp); l2.append(elD('span', '', 'Forma (opcional)'), sel);
-    card.append(x, elD('div', 'pp-perg', titulo), l1, l2, er, bt); ov.append(card); document.body.append(ov); setTimeout(() => inp.focus(), 50);
+    let val = null; const veio = inp.value, p = abrePopup({ titulo, corpo: [l1, l2, er, bt], sujo: () => inp.value !== veio, xDireto: true, aoFechar: () => ok(val) });   // com valor digitado, o toque fora não fecha (o X fecha)
+    p.card.classList.add('ed-card');
+    bt.onclick = () => { const n = edNumero(inp.value); if (n !== '' && isNaN(n)) { er.textContent = 'Confere o valor: só o número, por exemplo 349,90. Sem valor, deixa em branco.'; er.hidden = false; return; } val = { valor: n, forma: sel.value }; p.fecha(); };
+    setTimeout(() => inp.focus(), 50);
   });
 }
 // lembrete: conta do financas.json com "lembrar em" que chegou e ainda não foi paga entra na fila do popup de lembrete (uma vez por conta e data)
@@ -9344,12 +9347,12 @@ function mapaBrasil(box, o = {}) {
 }
 function mapaEscolhe(nome, inicio) {   // marcar o lugar no mapa (cidade que o app não conhece, ou lugar fora da cidade): toca onde fica, Guardar devolve { x, y }
   return new Promise(ok => {
-    const ov = elD('div', 'fixa-pop'), card = elD('div', 'pp-card ed-card mp-escolhe'), x = elD('button', 'pp-x'), caixa = elD('div', 'mp-caixa-esc'), dica = elD('p', 'mp-dica', 'Toca no mapa onde fica ' + nome + '. Arrasta pra andar e usa o + e o − pra chegar perto.'), g = elD('button', 'pp-op rec', 'Guardar este ponto');
-    x.type = 'button'; x.setAttribute('aria-label', 'Fechar'); x.innerHTML = icone('close'); g.type = 'button'; g.disabled = !inicio;
-    const fecha = v => { ov.remove(); ok(v); }; x.onclick = () => fecha(null);
-    card.append(x, elD('div', 'pp-perg', 'Onde fica no mapa?'), dica, caixa, g); ov.append(card); document.body.append(ov);
+    const caixa = elD('div', 'mp-caixa-esc'), dica = elD('p', 'mp-dica', 'Toca no mapa onde fica ' + nome + '. Arrasta pra andar e usa o + e o − pra chegar perto.'), g = elD('button', 'pp-op rec', 'Guardar este ponto');
+    g.type = 'button'; g.disabled = !inicio;
+    let val = null; const p = abrePopup({ titulo: 'Onde fica no mapa?', corpo: [dica, caixa, g], fora: false, puxar: false, aoFechar: () => ok(val) });   // sem puxar e sem toque fora: arrastar é andar no mapa
+    p.card.classList.add('ed-card'); p.card.classList.add('mp-escolhe');
     const m = mapaBrasil(caixa, { escolhe: true, inicio, aoMarcar: () => { g.disabled = false; } });
-    g.onclick = () => fecha(m.ponto());
+    g.onclick = () => { val = m.ponto(); p.fecha(); };
   });
 }
 function abrePlanos(m) {   // Planos desenhado (#211, May 11/11 e 12/11 22:07-22:12: Harvest Moon + MapleStory no inverno, chibis de cabeça quadrada pela ficha de Cennet; opção a do Sigma 13/11 11:09): planos e viagens juntos, viagem que passou vai pra "Já foi"
@@ -10942,7 +10945,7 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
       const env = elD('section', 'dbx-envio'); raiz.append(env);
       const cam = elD('div', 'dbx-cam'); raiz.append(cam);
       const lista = elD('div', 'dbx-lista'); lista.append(skCarga()); raiz.append(lista);
-      const sai = bt('dbx-sair', 'Sair do Dropbox', () => { const ov = elD('div', 'fixa-pop'), card = elD('div', 'pp-card'), ops = elD('div', 'pp-ops'), nao = bt('pp-op volta-nao', 'Agora não', () => ov.remove()), sim = bt('pp-op rec', 'Sair', async () => { ov.remove(); try { await dbxApi('auth/token/revoke'); } catch (e) {} store.set('dbx-tok', ''); store.set('dbx-pasta', ''); dbxEnvio = null; pinta(); }); ops.style.marginTop = '16px'; ops.append(nao, sim); card.append(elD('div', 'pp-perg', 'Sair do Dropbox?'), elD('p', 'p-nota', 'A chave sai deste aparelho. Os arquivos continuam no Dropbox.'), ops); ov.append(card); ov.onclick = e => { if (e.target === ov) ov.remove(); }; document.body.append(ov); });
+      const sai = bt('dbx-sair', 'Sair do Dropbox', () => abreConfirma({ titulo: 'Sair do Dropbox?', nota: 'A chave sai deste aparelho. Os arquivos continuam no Dropbox.', sim: 'Sair', aoSim: async () => { try { await dbxApi('auth/token/revoke'); } catch (e) { registraErro('dropbox: revogar a chave ao sair', e); } store.set('dbx-tok', ''); store.set('dbx-pasta', ''); dbxEnvio = null; pinta(); } }));
       const pe = elD('div', 'dbx-pe'); raiz.append(sai, pe);   // botão principal embaixo à direita, na mão direita (regra dela, Sigma 16:31)
       const pintaEspaco = () => { if (!esp) return; const usa = esp.used, tot = (esp.allocation && esp.allocation.allocated) || 0, pc = tot ? Math.min(100, usa / tot * 100) : 0; topo.querySelector('b').textContent = dbxTam(usa) + ' de ' + (tot ? dbxTam(tot) : '?') + (tot ? ' · sobram ' + dbxTam(Math.max(0, tot - usa)) : ''); cheio.style.width = pc.toFixed(1) + '%'; topo.classList.toggle('quase', pc >= 90); };
       const pintaEnvio = () => {
