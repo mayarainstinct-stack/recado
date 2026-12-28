@@ -9911,25 +9911,27 @@ function abreAgenda(m) {
     // Agenda lê a FONTE (menu/agenda.json, May 09/11/2026): sem depender do .md gerado. Lançar, editar, feito e apagar gravam no próprio JSON (editor único).
     const itensAg = () => (FONTE.secoes || []).flatMap(s => s.itens || []);
     const idDe = new Map(), linhasAg = [];
-    const agOp = async (op, msg) => {
+    const agOp = async (op, msg, calado) => {
+      const antes = JSON.stringify(FONTE.secoes || []);   // AG1: se não gravar, a tela volta ao que está no arquivo
       if (op.tipo === 'lanca') { const sec = (FONTE.secoes || []).find(s => s.titulo === op.secao) || FONTE.secoes[0]; sec.itens = sec.itens || []; sec.itens.push({ ...op.item }); } else edAplica(itensAg(), op, false);
       monta();
       const ok = await gravaJson(m.arq, d => { const arr = (d.secoes || []).flatMap(s => s.itens || []); if (op.tipo === 'lanca') { const sec = (d.secoes || []).find(s => s.titulo === op.secao) || d.secoes[0]; sec.itens = sec.itens || []; if (!arr.some(y => y.id === op.item.id)) sec.itens.push({ ...op.item }); } else edAplica(arr, op, false); }, msg, null);
-      if (!ok) showNote(msgGrava('guardar'), true);
+      if (!ok) { FONTE.secoes = JSON.parse(antes); monta(); if (!calado) showNote(msgGrava('guardar'), true); }
       return !!ok;
     };
+    const agGuarda = async (op, msg) => { if (!(await agOp(op, msg, true))) throw { avisa: msgGrava('guardar') + ' O que você escreveu continua aqui.' }; };   // AG1: o formulário fica aberto com o texto
     const AG_CAMPOS = [{ nome: 'rotulo', rotulo: 'Quando (ex.: 12/11 (qui) 9h)', tipo: 'texto' }, { nome: 'texto', rotulo: 'O que é', tipo: 'texto_longo', obrigatorio: true }];
     const agLanca = () => edFormulario({ titulo: 'Novo compromisso', campos: [...AG_CAMPOS, { nome: 'secao', rotulo: 'Em qual parte', tipo: 'escolha', opcoes: (FONTE.secoes || []).map(s => s.titulo), padrao: (FONTE.secoes || [])[0] && FONTE.secoes[0].titulo }],
-      aoSalvar: async v => { const { secao, ...resto } = v; await agOp({ tipo: 'lanca', secao, item: { id: edNovoId(resto.texto).replace(/^/, 'ag-'), data: '', hora: '', ...resto, tipo: 'outro', fotos: [], criado: edAgora() } }, 'Compromisso novo pelo app'); } });
-    const agApaga = async it => { await agOp({ tipo: 'apaga', id: it.id, on: true, quando: edAgora() }, 'Compromisso apagado pelo app (fica guardado)'); edFaixaDesfazer('Compromisso apagado', () => agOp({ tipo: 'apaga', id: it.id, on: false, quando: edAgora() }, 'Apagado desfeito pelo app')); };
-    const agEdita = it => edFormulario({ titulo: 'Editar compromisso', campos: AG_CAMPOS, v: it, aoSalvar: async v => { await agOp({ tipo: 'edita', id: it.id, v, quando: edAgora() }, 'Compromisso editado pelo app'); }, apagarForte: 'Apagar compromisso', aoApagar: () => agApaga(it) });
+      aoSalvar: async v => { const { secao, ...resto } = v; await agGuarda({ tipo: 'lanca', secao, item: { id: edNovoId(resto.texto).replace(/^/, 'ag-'), data: '', hora: '', ...resto, tipo: 'outro', fotos: [], criado: edAgora() } }, 'Compromisso novo pelo app'); } });
+    const agApaga = async it => { if (!(await agOp({ tipo: 'apaga', id: it.id, on: true, quando: edAgora() }, 'Compromisso apagado pelo app (fica guardado)'))) return; edFaixaDesfazer('Compromisso apagado', () => agOp({ tipo: 'apaga', id: it.id, on: false, quando: edAgora() }, 'Apagado desfeito pelo app')); };
+    const agEdita = it => edFormulario({ titulo: 'Editar compromisso', campos: AG_CAMPOS, v: it, aoSalvar: async v => { await agGuarda({ tipo: 'edita', id: it.id, v, quando: edAgora() }, 'Compromisso editado pelo app'); }, apagarForte: 'Apagar compromisso', aoApagar: () => agApaga(it) });
     const agMarca = async it => { await agOp({ tipo: 'feito', id: it.id, on: !it.feito, quando: edAgora() }, it.feito ? 'Desmarcado pelo app' : 'Marcado como feito pelo app'); };
     const monta = () => {
     const rolou = pCorpo.scrollTop, rolouT = c.scrollTop; c.replaceChildren(); idDe.clear(); linhasAg.length = 0;
     if (FONTE) {
       cabecalho({});
       linhasAg.push('# ' + (FONTE.titulo || 'Agenda')); if (FONTE.atualizada) linhasAg.push(FONTE.atualizada);
-      (FONTE.secoes || []).forEach(sec => { linhasAg.push('', '## ' + sec.titulo); (sec.itens || []).filter(i => !i.apagado).forEach(i => { let t = i.texto || ''; const hj = String(i.hora || '').match(/^(\d{1,2})(?:h|:)(\d{2})?$/), rot = i.rotulo && hj && !/\d(h|:\d)/.test(i.rotulo.replace(/\d{1,2}\/\d{1,2}(\/\d{4})?/g, '')) ? i.rotulo + ' ' + (+hj[1]) + 'h' + (hj[2] && hj[2] !== '00' ? hj[2] : '') : i.rotulo; if (rot) t = '**' + rot + ':** ' + t; (i.fotos || []).forEach(f => { t += ' 📷 ' + f; }); idDe.set(linhasAg.length, i); linhasAg.push('- ' + t); }); });
+      (FONTE.secoes || []).forEach(sec => { linhasAg.push('', '## ' + sec.titulo); (sec.itens || []).filter(i => !i.apagado).forEach(i => { let t = i.texto || ''; const hj = String(i.hora || '').match(/^(\d{1,2})(?:h|:)(\d{2})?$/), rot = i.rotulo && hj && !/\d(h|:\d)/.test(i.rotulo.replace(/\d{1,2}\/\d{1,2}(\/\d{4})?/g, '')) ? i.rotulo + ' ' + (+hj[1]) + 'h' + (hj[2] && hj[2] !== '00' ? hj[2] : '') : i.rotulo; if (rot) t = '**' + rot + ':** ' + t; (i.fotos || []).forEach(f => { t += ' 📷 ' + f; }); idDe.set(linhasAg.length, i); linhasAg.push('- ' + t.replace(/\s*\n+\s*/g, ' ')); }); });   // AG2: quebra de linha no texto não solta o compromisso da lista
       if (FONTE.rodape) linhasAg.push('', FONTE.rodape);
     }
     const FOLHA = !/trabalho/i.test(m.arq || '') && !document.body.classList.contains('modo-trab'); painel.classList.add('tema-claro'); painel.classList.toggle('tema-folhinha', FOLHA); c.classList.add('ag-tela');   // Agenda vira folhinha de parede (May 20/11 13:03, #347)   // Agenda clara, cara de consultório (May 08/11 12:49 e 12:56): branco, verde-água suave, cantos redondos, sem neon
