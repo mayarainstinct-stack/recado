@@ -4054,7 +4054,8 @@ function arrastaAbas(el, atual, vai, n) {
   el.dataset.gesto = '1';
   const rolaLado = n => { for (; n && n !== el; n = n.parentElement) { const o = getComputedStyle(n).overflowX; if (((o === 'auto' || o === 'scroll') && n.scrollWidth > n.clientWidth + 4) || (n.classList && (n.classList.contains('ob-tira') || n.classList.contains('vs-slides')))) return true; } return false; };   // 18/11/2026 (May: o slide de fotos tava trocando a aba): faixa que rola de lado (fotos da Obra) fica com o dedo, não troca a aba
   el.addEventListener('touchstart', e => { const t = e.touches[0]; x0 = rolaLado(e.target) ? null : t.clientX; y0 = t.clientY; }, { passive: true });
-  el.addEventListener('touchend', e => { if (x0 === null) return; const t = e.changedTouches[0], dx = t.clientX - x0, dy = t.clientY - y0; x0 = null; if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return; const i = atual() + (dx < 0 ? 1 : -1); if (i >= 0 && i < n) { vai(i); entraDoLado(el, dx < 0 ? 1 : -1); } }, { passive: true });
+  el.addEventListener('touchend', e => { if (e.target && e.target.closest && e.target.closest('[data-pegou]')) x0 = null;   // o dedo estava levando um post-it: é arrasto do cartão, não troca de aba
+    if (x0 === null) return; const t = e.changedTouches[0], dx = t.clientX - x0, dy = t.clientY - y0; x0 = null; if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return; const i = atual() + (dx < 0 ? 1 : -1); if (i >= 0 && i < n) { vai(i); entraDoLado(el, dx < 0 ? 1 : -1); } }, { passive: true });
 }
 function abreInfoConversa() {
   if (!FILE) return;
@@ -7798,6 +7799,7 @@ function abreIdeias(m) {
     };
     // Aba Semana (post-it #206, Sigma 12/11/2026: a May tirou o relatório da Agenda na .267): cartão por robô com a barra de entregou x errou, o último erro e o que muda, lido do casa/reavaliacao.json
     let soltasD = { lista: [], vazio: 'sem ideias ainda' }; lerArquivo('menu/ideias-soltas.json').then(t => JSON.parse(t)).then(x => { soltasD = x; if (aba === 'quadro' && !busca.value.trim()) pinta(); }, e => { soltasD = { lista: [], naoAbriu: true, vazio: msgCatch('tarefas: ideias soltas', e, 'abrir as ideias soltas') }; if (aba === 'quadro' && !busca.value.trim()) pinta(); }).catch(e => registraErro('tarefas: desenhar as ideias soltas', e));   // P5-16: leitura que falha diz a causa no lugar de "sem ideias ainda"
+    let pintaDepois = false;
     const soltas = () => {
       const s = elD('section', 'ie-soltas'), l = (soltasD.lista || []).filter(x => x && x.texto && !x.apagado);
       s.append(elD('h4', '', 'Ideias soltas'));
@@ -7807,6 +7809,8 @@ function abreIdeias(m) {
       return s;
     };
     const pinta = () => {
+      if (tr.querySelector('.ie-post.pegando')) { pintaDepois = true; return; }   // com um cartão na mão o quadro não é redesenhado; redesenha ao soltar
+      pintaDepois = false;
       cabecalho({ icone: 'lampada', sub: qt(abertos().length, 'planejada', 'planejadas') + ' · ' + daTela('revisao').length + ' na revisão', });
       nav.replaceChildren(); tr.replaceChildren();
       abas.forEach(([id, rot]) => { const n = TELAS[id] ? daTela(id).length : feitos().length, b = elD('button', aba === id ? 'on' : '', rot + ' · ' + n); b.type = 'button'; b.onclick = () => { if (aba === id) return; const dir = abas.findIndex(a => a[0] === id) > abas.findIndex(a => a[0] === aba) ? 1 : -1; aba = id; pinta(); entraDoLado(tr, dir); }; nav.append(b); });
@@ -7837,7 +7841,7 @@ function abreIdeias(m) {
       else { const lista = feitos().filter(dele); if (!lista.length) q.append(elD('p', 'p-nota', 'Nada concluído ainda: tudo passa pela revisão do Sigma antes.')); lista.forEach((p, k) => q.append(postit(p, k))); }
       tr.append(q); if (aba === 'quadro') tr.append(soltas());
       q.addEventListener('click', e => { const el = e.target.closest('.ie-post'); if (!el || q.dataset.arrastou) return; const p = d.postits.find(x => x.id === el.dataset.id); if (p) detalhe(p); });
-      if (TELAS[aba] && filtroIe === 'todos') arrastaPostits(q, (cols, movido) => { salvaOrdem(cols, movido); });   // v843: com filtro ligado não arrasta (a ordem gravada seria só a dos que aparecem)
+      if (TELAS[aba] && filtroIe === 'todos') arrastaPostits(q, (cols, movido) => { salvaOrdem(cols, movido); }, () => { if (pintaDepois) pinta(); });   // v843: com filtro ligado não arrasta (a ordem gravada seria só a dos que aparecem)
     };
     pinta();
     arrastaAbas(tr, () => abas.findIndex(a => a[0] === aba), i => { aba = abas[i][0]; pinta(); }, abas.length);
@@ -7856,7 +7860,7 @@ function abreIdeias(m) {
   });
 }
 // segurar o post-it (0,4 s) e arrastar: sobe, desce ou passa pra outra coluna (May 15:26); os outros abrem espaço deslizando; soltou = nova ordem e estado
-function arrastaPostits(q, salva) {
+function arrastaPostits(q, salva, soltou) {
   let el = null, timer = 0, x0 = 0, y0 = 0, gx = 0, gy = 0, inicio = null, mudou = false;
   const semMov = matchMedia('(prefers-reduced-motion: reduce)').matches, posts = () => [...q.querySelectorAll('.ie-post')];
   const segue = (px, py) => { el.style.transform = 'none'; const b = el.getBoundingClientRect(); el.style.transform = 'translate(' + (px - gx - b.left) + 'px,' + (py - gy - b.top) + 'px) rotate(0deg) scale(1.04)'; };
@@ -7866,11 +7870,14 @@ function arrastaPostits(q, salva) {
     if (!semMov) r0.forEach((a, x) => { const b = x.getBoundingClientRect(), dx = a.left - b.left, dy = a.top - b.top; if ((dx || dy) && x.animate) x.animate([{ transform: 'translate(' + dx + 'px,' + dy + 'px) rotate(' + x.dataset.r + 'deg)' }, { transform: 'rotate(' + x.dataset.r + 'deg)' }], { duration: 200, easing: 'cubic-bezier(.2,.8,.2,1)' }); });
   };
   q.addEventListener('pointerdown', e => {
+    if (e.isPrimary === false) return;   // o segundo dedo não começa nem solta nada
+    clearTimeout(timer); delete q.dataset.pegou;
     const alvo = e.target.closest('.ie-post'); if (!alvo || e.button > 0) return;
     x0 = e.clientX; y0 = e.clientY; inicio = alvo; mudou = false;
-    timer = setTimeout(() => { el = inicio; const b = el.getBoundingClientRect(); gx = x0 - b.left; gy = y0 - b.top; el.classList.add('pegando'); el.style.transition = 'box-shadow .2s'; segue(x0, y0); try { el.setPointerCapture(e.pointerId); } catch (er) {} if (navigator.vibrate) navigator.vibrate(15); }, 400);
+    timer = setTimeout(() => { if (!inicio) return; el = inicio; q.dataset.pegou = '1'; addEventListener('pointerup', solta, { once: true }); addEventListener('pointercancel', solta, { once: true }); const b = el.getBoundingClientRect(); gx = x0 - b.left; gy = y0 - b.top; el.classList.add('pegando'); el.style.transition = 'box-shadow .2s'; segue(x0, y0); try { el.setPointerCapture(e.pointerId); } catch (er) {} if (navigator.vibrate) navigator.vibrate(15); }, 400);
   });
   q.addEventListener('pointermove', e => {
+    if (e.isPrimary === false) return;
     if (!el) { if (inicio && (Math.abs(e.clientY - y0) > 8 || Math.abs(e.clientX - x0) > 8)) { clearTimeout(timer); inicio = null; } return; }
     const col = [...q.querySelectorAll('.ie-col')].find(c => { const b = c.getBoundingClientRect(); return e.clientX >= b.left && e.clientX <= b.right; });
     q.querySelectorAll('.ie-col').forEach(c => c.classList.toggle('alvo', c === col));
@@ -7880,13 +7887,15 @@ function arrastaPostits(q, salva) {
     }
     segue(e.clientX, e.clientY);
   });
-  const solta = () => {
+  const solta = e => {
+    if (e && e.isPrimary === false) return;
     clearTimeout(timer); inicio = null; if (!el) return;
     const e1 = el; el = null; q.querySelectorAll('.ie-col').forEach(c => c.classList.remove('alvo'));
     e1.classList.remove('pegando'); e1.style.transition = 'transform .25s cubic-bezier(.2,.8,.2,1), box-shadow .2s'; e1.style.transform = ''; setTimeout(() => { e1.style.transition = ''; }, 260);
     q.dataset.arrastou = '1'; setTimeout(() => { delete q.dataset.arrastou; }, 80);
     q.querySelectorAll('.ie-col').forEach(c => { const ps = c.querySelectorAll('.ie-post'); c.querySelector('.ie-conta').textContent = ps.length; ps.forEach((x, k) => { const gi = [-1.2, .8, -.5, 1.1, -.9, .6][k % 6]; x.dataset.r = gi; x.style.setProperty('--r', gi + 'deg'); }); });
     if (mudou) { const cols = {}; q.querySelectorAll('.ie-col').forEach(c => { cols[c.dataset.estado] = [...c.querySelectorAll('.ie-post')].map(x => x.dataset.id); }); salva(cols, e1.dataset.id); }
+    if (soltou) soltou();
   };
   q.addEventListener('pointerup', solta); q.addEventListener('pointercancel', solta);
   q.addEventListener('touchmove', e => { if (el) e.preventDefault(); }, { passive: false });
