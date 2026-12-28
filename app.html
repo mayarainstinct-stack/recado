@@ -1865,7 +1865,7 @@ async function confereDescartado(p) {
   try { const md = conteudoSeguro(await (await apiOk(apiDe(p.arq))).json()); if (jaGravadoAlgum(md, p)) showNote('Esta mensagem já tinha sido gravada na conversa antes do descarte. Pra tirar, use Apagar nela.', true); }
   catch (e) { registraErro('descartar: conferir se a linha já estava gravada', e, e && e.status); showNote('Não deu para conferir se esta mensagem já tinha sido gravada. Se ela aparecer na conversa, use Apagar nela.', true); }
 }
-function largaPendente(id) { const x = pendentes[id]; if (!x) return; const est = estadoDescarte(x.p); if (est === 'gravando') { showNote('Esta mensagem já está sendo gravada na conversa, não dá mais para descartar. Quando ela aparecer, use Apagar nela.', true); return; } x.p.descartado = true; if (x.p.corta) x.p.corta.abort(); if (est === 'conferir') confereDescartado(x.p); apagaDaFila(x.p); delete pendentes[id]; tiraPendente(id); x.el.remove(); feed.querySelectorAll('.day[data-pend="' + id + '"]').forEach(d => d.remove()); }
+function largaPendente(id) { const x = pendentes[id]; if (!x) return; const est = estadoDescarte(x.p); if (est === 'gravando') { showNote('Esta mensagem já está sendo gravada na conversa, não dá mais para descartar. Quando ela aparecer, use Apagar nela.', true); return; } x.p.descartado = true; if (x.p.corta) x.p.corta.abort(); if (est === 'conferir') confereDescartado(x.p); apagaDaFila(x.p); delete pendentes[id]; tiraPendente(id); x.el.remove(); feed.querySelectorAll('.day[data-pend="' + id + '"]').forEach(d => d.remove()); if (x.p.re && FILE === x.p.arq) render(lastItems, true); }   // era resposta: a pergunta e os botões voltam
 async function reenviar(id) {   // tocou numa que não foi: reenvia TODAS as que não foram, na ordem em que ela escreveu (May, 06/11/2026 20:4x)
   if (!pendentes[id]) return;
   const fila = Object.values(pendentes).filter(x => !x.p.naFila && (x.p.id === id || x.el.classList.contains('falhou'))).sort((a, b) => a.p.em - b.p.em);
@@ -3071,6 +3071,8 @@ function estadoFixa(items) {   // chave -> momento em que foi fixada (a mais rec
     if (x.re && (x.from === 'may' || RE_PIN_CANCELA.test(x.text || '') || /^(?:\s*@[\wÀ-ÿ]+)*\s*✅/.test(x.text || ''))) { const b = baseFixa(x.re.nome, x.re.trecho); ev.push({ b, on: false, t: Math.max(quandoDe(x), (ultOn[b] || 0) + 1) }); return; }
     if (x.from !== 'may' && RE_PIN.test(x.text || '') && Date.now() - quandoDe(x) < 864e5) { ev.push({ k: chaveDe(x), on: true, t: quandoDe(x) }); ultOn[baseFixa(nomeCita(x), trechoDe(x))] = quandoDe(x); }
   });
+  // F8 A1: resposta dela ainda no aparelho (na fila ou "não foi") já solta a fixada: não pede a mesma resposta duas vezes. Descartou o balão, a pergunta volta
+  Object.values(pendentes).forEach(({ p }) => { if (p.re && p.arq === GERAL.arq) { const b = baseFixa(p.re.nome, p.re.trecho); ev.push({ b, on: false, t: Math.max(p.em, (ultOn[b] || 0) + 1) }); } });
   Object.keys(FIXAS).forEach(k => ev.push({ k, on: !!FIXAS[k].on, t: Date.parse(FIXAS[k].em) || 0 }));
   fixaLocal.filter(x => Date.now() - x.em < 120000).forEach(x => ev.push({ k: x.k, on: x.on, t: x.em }));
   ev.sort((a, b) => a.t - b.t);
@@ -3086,12 +3088,25 @@ function listaFixas(items) {   // índices das fixadas, a mais recente primeiro
   return items.map((x, i) => [i, st[chaveDe(x)]]).filter(([i, v]) => v).sort((a, b) => b[1] - a[1]).map(x => x[0]);
 }
 async function mandaFixa(it, on, comOk) {   // comOk = texto da resposta ("✅ sim" / "❌ não"), ou nada   // Fixar / Desafixar gravam só no fixas.json; o Ok também manda "✅ ok" citando (é a aprovação dela)
+  if (comOk) return respondeFixa(it, comOk === true ? '✅ ok' : comOk);
   const k = chaveDe(it);
   marcaFixa(k, on); render(lastItems, true);
-  fixaInsegura = false; let foi = await gravaFixa(k, on);
-  if (!foi && !fixaInsegura) { try { const r = await api(apiDe(ARQ_FIXAS)); if (r.ok) { const j = await r.json(), a = JSON.parse(conteudoSeguro(j) || '{}'); if (a[k] && !!a[k].on === !!on) { FIXAS = a; foi = true; } } } catch (e) {} }   // v833: o "ok" da gravação pode ter se perdido na volta: relê e confere o estado real antes de dizer que não deu
-  if (!foi) { marcaFixa(k, null); render(lastItems, true); showNote(fixaInsegura ? AVISO_INSEGURO : on ? 'Não deu pra fixar: toca de novo quando a internet voltar.' : 'Não foi: a mensagem continua fixada até dar certo.', true); return; }
-  if (comOk) { const antes = respondendo; respondendo = { nome: nomeCita(it), trecho: trechoDe(it) }; const x = novoPendente(comOk === true ? '✅ ok' : comOk, [], FILE); respondendo = antes; const enviou = await enviar(x.p, x.el); if (!enviou) showNote('A mensagem já ' + (on ? 'está fixada' : 'saiu da fixação') + ', mas a resposta "' + (comOk === true ? '✅ ok' : comOk) + '" não foi. Ela ficou no balão com "não foi": toca nele pra tentar de novo.', true); }   // v833: a fixação já tinha gravado; só a resposta falhou, e a mensagem diz isso
+  if (await gravaEstadoFixa(k, on)) return;
+  marcaFixa(k, null); render(lastItems, true); showNote(fixaInsegura ? AVISO_INSEGURO : on ? 'Não deu pra fixar: toca de novo quando a internet voltar.' : 'Não foi: a mensagem continua fixada até dar certo.', true);
+}
+async function gravaEstadoFixa(k, on) {
+  fixaInsegura = false; if (await gravaFixa(k, on)) return true;
+  if (!fixaInsegura) { try { const r = await api(apiDe(ARQ_FIXAS)); if (r.ok) { const j = await r.json(), a = JSON.parse(conteudoSeguro(j) || '{}'); if (a[k] && !!a[k].on === !!on) { FIXAS = a; return true; } } } catch (e) { registraErro('fixa: conferir se gravou', e, e && e.status); } }   // v833: o "ok" da gravação pode ter se perdido na volta: relê e confere o estado real antes de dizer que não deu
+  return false;
+}
+// F8 A1: a resposta nasce balão (guardada no aparelho, na fila de envio) ANTES de qualquer gravação; a citação já solta a fixada. O fixas.json vem depois, só de reforço (fixada à mão no mesmo minuto)
+async function respondeFixa(it, texto) {
+  const k = chaveDe(it), antes = respondendo;
+  respondendo = { nome: nomeCita(it), trecho: trechoDe(it) };
+  let x; try { x = novoPendente(texto, [], GERAL.arq); } finally { respondendo = antes; }   // sempre a Geral, mesmo que ela troque de conversa no meio (B7)
+  if (FILE === GERAL.arq) render(lastItems, true);
+  if (await enfileira(x.p, x.el)) { marcaFixa(k, false); await gravaEstadoFixa(k, false); return; }
+  if (pendentes[x.p.id] && FILE !== GERAL.arq) showNote('A resposta "' + texto + '" não foi. Ela ficou guardada na Geral: toca no balão pra mandar de novo.', true);
 }
 let fixaVer = 0, pergsNaFila = []; const fixaPopVista = new Set();   // pergunta que já saltou como popup nesta abertura do app   // qual da fila ela está vendo (0 = a mais recente)
 function alternativasDe(txt) {   // "a) uma coisa b) outra" -> [['a','uma coisa'], ['b','outra']]; só letras a-d (número costuma ser lista de perguntas)
@@ -3111,7 +3126,7 @@ function abrePergunta(it, g, alts, k, conta) {   // padrão aprovado no HOUSE-BR
   const fecha = () => { fixaPopVista.add(k); ov.classList.add('saindo'); document.removeEventListener('keydown', esc); setTimeout(() => { ov.remove(); if (FILE === GERAL.arq) render(lastItems, true); }, 180); };
   const adia = () => { pergsNaFila.forEach(x => fixaPopVista.add(x)); fecha(); };   // fechou ou tocou fora = não quer responder agora: as que já estavam na fila param de saltar; pergunta NOVA que chegar depois salta na hora, sem reabrir o app (May, 07/11/2026 11:18 e 11:35)
   const esc = (e) => { if (e.key === 'Escape') adia(); };
-  const manda = (txt) => { mandaFixa(it, false, txt); fecha(); };
+  let mandou = false; const manda = (txt) => { if (mandou) return; mandou = true; mandaFixa(it, false, txt); fecha(); };   // B3: o popup leva 180 ms pra sair; o 2º toque não manda de novo
   // pergunta com foto ou vídeo (May, 07/11/2026 10:31: "um balão que me mostra imagens e vídeos pra eu clicar em aprovo, reprovo ou digitar"): a mídia vem no popup
   const midia = (it.fotos || []).filter(Boolean), md = document.createElement('div'); md.className = 'pp-midia' + (midia.length > 1 ? ' varias' : '');
   midia.forEach(pth => {
