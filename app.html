@@ -8704,9 +8704,9 @@ function finMonta(o) {
 const finParte = f => f.tipo === 'fixa' && f.metade ? f.valor / 2 : f.valor;   // a May paga a metade dela; a outra é do Gabriel
 // pagamento p (de conta fixa) cobre o vencimento o? Com vencimento gravado vale o dia; nas mensais e anuais vale o mês dele (o dia da conta pode ter mudado)
 const finCobre = (y, o, iso, multi, outroMes) => y.venc ? y.venc === iso || (!multi && y.venc.slice(0, 7) === finChave(o)) : !multi && !outroMes && y.chave === finChave(o);
-// A1: desde quando o app tem registro da conta (o mês inteiro do cadastro, ou do 1º pagamento; o "Início" só empurra pra frente). Sem nenhum dos dois não se cobra mês passado.
-// Vale o dia exato (nada antes dele) na conta migrada em lote (o cadastro é o dia da migração) e na semanal sem cadastro (o 1º pagamento não prova as semanas anteriores)
-const finDesde = (x, pagos) => { const cad = finData(x.criado), c = cad || (pagos[0] ? finData(pagos[0].data) : null), exato = x.migrada || (!cad && (x.repete === 'semanal' || x.repete === 'dias')), m = c && (exato ? c : new Date(c.getFullYear(), c.getMonth(), 1)), i = finData(x.inicio); return m && i && i > m ? i : m; };
+// A1/M1: desde quando o app tem registro da conta (o "Início" só empurra pra frente). Com data de cadastro vale o dia dela: vencimento anterior pode ter sido pago fora do app e não vira atraso.
+// Sem cadastro vale o 1º pagamento: o mês inteiro dele nas mensais, o dia dele na semanal e na migrada. Sem nenhum dos dois não se cobra mês passado.
+const finDesde = (x, pagos) => { const cad = finData(x.criado), c = cad || (pagos[0] ? finData(pagos[0].data) : null), exato = cad || x.migrada || x.repete === 'semanal' || x.repete === 'dias', m = c && (exato ? c : new Date(c.getFullYear(), c.getMonth(), 1)), i = finData(x.inicio); return m && i && i > m ? i : m; };
 // vencimentos de meses anteriores (até 12; a planilha de um ano passado pede mais) sem pagamento registrado, do mais antigo pro mais novo
 function finAtrasos(x, hoje, meses = 12) {
   const out = [], atual = finChave(hoje), mesDe = k => new Date(hoje.getFullYear(), hoje.getMonth() - k, 1);
@@ -8714,7 +8714,7 @@ function finAtrasos(x, hoje, meses = 12) {
     const desde = finDesde(x, x.pagos), multi = x.repete === 'semanal' || x.repete === 'dias'; if (!desde) return out;
     for (let k = meses; k > 0; k--) finVenc(x, mesDe(k).getFullYear(), mesDe(k).getMonth()).forEach(o => {
       const iso = finIsoD(o), nv = finData(x.adiada[iso]), q = nv || o, outroMes = !!nv && finChave(nv) !== finChave(o);
-      if (o < desde || finChave(q) >= atual || x.pagos.some(y => finCobre(y, o, iso, multi, outroMes))) return;
+      if (o < (nv ? new Date(desde.getFullYear(), desde.getMonth(), 1) : desde) || finChave(q) >= atual || x.pagos.some(y => finCobre(y, o, iso, multi, outroMes))) return;
       out.push({ q, iso, de: outroMes ? o : null, valor: finParte(x) });
     });
     return out.sort((a, b) => a.q - b.q);
