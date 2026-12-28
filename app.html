@@ -13100,7 +13100,7 @@ function abreProjetosMay(m) {
       b.append(ic, tx); b.onclick = () => { if (p.abre) { saiPraPagina(p.abre + (p.abre.includes('?') ? '&' : '?') + 'v=' + encodeURIComponent(VERSAO)); return; } detalhe(p.id); }; lista.append(b); cartoes.push([b, ab]);   // projeto que É o documento (House Bridge = o manual, May 11:26): o cartão abre direto
     });
     const novo = elD('button', 'pjm-add grande', '+ Novo projeto'); novo.type = 'button';
-    novo.onclick = () => { let idPj; edFormulario({ titulo: 'Novo projeto', campos: PJM_CAMPOS, aoSalvar: async v => { const id = idPj || (idPj = (v.nome || 'projeto').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') + '-' + Date.now().toString(36).slice(-4)); if (noForm(await salva(d => { d.projetos = d.projetos || []; let p = d.projetos.find(x => x.id === id); if (!p) d.projetos.push(p = { id, icone: 'doc', pedidos: [], botoes: [], cores: { fundo: '#334155', destaque: '#38BDF8', texto: '#FFFFFF' } }); praProjeto(p, v); }, 'Projeto novo pelo app: ' + v.nome))) detalhe(id); } }); };
+    novo.onclick = () => { let idPj; edFormulario({ titulo: 'Novo projeto', campos: PJM_CAMPOS, aoSalvar: async v => { const id = idPj || (idPj = (v.nome || 'projeto').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') + '-' + Date.now().toString(36).slice(-4)); if (noForm(await salva(d => { d.projetos = d.projetos || []; let p = d.projetos.find(x => x.id === id); if (!p) d.projetos.push(p = { id, icone: 'doc', pedidos: [], botoes: [], cores: { fundo: '#334155', destaque: '#38BDF8', texto: '#FFFFFF' } }); praProjeto(p, v); }, 'Projeto novo pelo app: ' + v.nome)) && pilha[pilha.length - 1] === daqui) detalhe(id); } }); };
     // v844: com vários projetos, "Com pedido aberto (N)" mostra só os que esperam algo dela, sem rolar a lista toda (só exibição)
     const comPedido = cartoes.filter(x => x[1]).length, filtroPj = elD('div', 'pjm-filtro');
     if (comPedido && comPedido < cartoes.length) {
@@ -13219,7 +13219,7 @@ async function abreCatalogo() {
 let CAT_OV = null, catOvErro = null;
 function novoItemCatalogo(cat0) {   // v811 (#565): + Item no Catálogo, na categoria da tela ou escolhendo uma
   if (!CAT_OV) { showNote(msgErro(catOvErro || {}, 'guardar agora') + ' Abre a tela de novo.', true); return; }
-  const cats = catalogo.categorias, num2 = v => parseFloat(String(v).replace(/\./g, '').replace(',', '.'));
+  const cats = catalogo.categorias, num2 = v => parseFloat(String(v).replace(/\./g, '').replace(',', '.')), daqui = pilha[pilha.length - 1];
   edFormulario({ titulo: 'Item novo', campos: [{ nome: 'categoria', rotulo: 'Categoria', tipo: 'escolha', opcoes: [['', 'Escolhe a categoria']].concat(cats.map(z => z.nome)), padrao: cat0 ? cat0.nome : '', precisa: true }, { nome: 'nome', rotulo: 'Nome do item', tipo: 'texto', precisa: true }, { nome: 'preco', rotulo: 'Preço (R$)', tipo: 'valor', valida: 'numero', erro: 'O preço é um número, por exemplo 349,90.', meia: true }, { nome: 'unidade', rotulo: 'Unidade', tipo: 'texto', meia: true }, { nome: 'medidas', rotulo: 'Medidas', tipo: 'texto' }, { nome: 'link', rotulo: 'Link da loja', tipo: 'texto' }, { nome: 'detalhe', rotulo: 'Detalhe', tipo: 'texto_longo' }], aoSalvar: async v => {
     const cat = cats.find(z => z.nome === v.categoria), nome = String(v.nome || '').trim(), link = String(v.link || '').trim(), preco = v.preco === '' ? 0 : typeof v.preco === 'number' ? v.preco : num2(v.preco);   // o campo valor ja devolve numero
     if (!cat) throw { avisa: 'Essa categoria não existe mais no catálogo. Escolhe outra.' }; if (!nome) throw { avisa: 'Falta preencher o nome do item.' };
@@ -13230,7 +13230,7 @@ function novoItemCatalogo(cat0) {   // v811 (#565): + Item no Catálogo, na cate
     const ok = await gravaJson('catalogo/edicoes.json', dd => { dd.itens = dd.itens || []; edAplica(dd.itens, { tipo: 'lanca', item }, true); }, 'Item novo no catálogo pelo app', { itens: [] });
     if (!ok) { CAT_OV.itens.splice(0, CAT_OV.itens.length, ...antes); let motivo; try { const r = await api(apiDe('catalogo/edicoes.json')); if (r.ok || r.status === 404) motivo = 'O GitHub recusou a gravação porque o arquivo mudou ao mesmo tempo. Toca em Guardar de novo.'; else throw erroDe(r.status, { gh: r.gh }); } catch (e) { motivo = msgErro(e, 'guardar no catálogo'); } throw { avisa: motivo }; }
     { const it = { _id: item.id, nome, preco, unidade: item.unidade, medidas: item.medidas, detalhe: item.detalhe, links: link ? [['Ver na loja', link]] : [] }, k = cat.itens.findIndex(i => it.preco > 0 && i.preco > it.preco); if (k < 0) cat.itens.push(it); else cat.itens.splice(k, 0, it); }
-    desenhaTela(); } });
+    if (pilha[pilha.length - 1] === daqui) desenhaTela(); } });   // gravou depois de ela sair (ou fechar o Menu): a tela onde ela está não é remontada
 }
 const linkSeguro = u => /^https?:\/\//i.test(String(u || '').trim());
 const freteDe = it => /frete gr[aá]tis/i.test(it.detalhe || '') ? ['frete grátis', 1] : ['frete: consultar no app', 0];
