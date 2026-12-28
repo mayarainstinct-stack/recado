@@ -948,7 +948,7 @@ async function excluirMensagem(it) {
       if (parou) return;
       const md = conteudoSeguro(f), eol = md.includes('\r\n') ? '\r\n' : '\n';   // arquivo salvo no Windows continua \r\n
       const achados = parse(md, FILE).filter(x => x._raw === it._raw).sort((a, b) => Math.abs(a._linha - it._linha) - Math.abs(b._linha - it._linha));
-      if (!achados.length) { fim(); if (pus) { descartaLeituras(); gravado = null; const comeco = String(it._raw).slice(0, 40); if (parse(md, FILE).some(x => String(x._raw).startsWith(comeco))) showNote('Essa mensagem mudou enquanto eu apagava e pode continuar na conversa. Confira e, se ela ainda estiver lá, apague de novo.', true); else showNote('Mensagem apagada.'); } else showNote('Essa mensagem mudou ou já saiu da caixa. Não apaguei nada.', true); rele(); return; }   // B3: gravou e só a resposta se perdeu
+      if (!achados.length) { fim(); if (pus) { descartaLeituras(); gravado = null; const semLida = t => String(t).replace(/\s\{lida\}\s*$/, '').trimEnd(), era = semLida(it._raw); if (parse(md, FILE).some(x => semLida(x._raw).startsWith(era))) showNote('Essa mensagem mudou enquanto eu apagava e pode continuar na conversa. Confira e, se ela ainda estiver lá, apague de novo.', true); else showNote('Mensagem apagada.'); } else showNote('Essa mensagem mudou ou já saiu da caixa. Não apaguei nada.', true); rele(); return; }   // B3: gravou e só a resposta se perdeu
       const alvo = achados[0], linhas = md.split(/\r?\n/);
       [alvo._linha, ...alvo._extras].sort((a, b) => b - a).forEach(idx => linhas.splice(idx, 1));   // de trás pra frente, pra não desalinhar os outros índices
       pus = true;
@@ -3419,13 +3419,15 @@ function mostraProximoLembrete() {
   const soltos = lemTodos().filter(q => daConv(q) && !noLote.has(new URLSearchParams(q).get('lid'))), idDe = q => new URLSearchParams(q).get('lid') || q;
   const chamado = lemChamado ? soltos.find(q => idDe(q) === idDe(lemChamado)) : undefined, qs = chamado || soltos[0], lk = chamado ? undefined : Object.keys(lotes).find(k => !lemLoteAdiado.has(k));
   if (!qs && !lk) return;
+  const loteChamado = lemChamado && !chamado ? Object.keys(lotes).find(k => lotes[k].some(x => x.id === idDe(lemChamado))) : undefined;   // R6 M1: o tocado está num lote (nunca aparece solto)
   const digitando = document.activeElement && /TEXTAREA|INPUT/.test(document.activeElement.tagName);   // teclado aberto: espera ela terminar (Sigma #99/#113, 12/11/2026)
   if (!digitando && Date.now() - tecladoFechouEm < 1500) { clearTimeout(mostraProximoLembrete.t); mostraProximoLembrete.t = setTimeout(mostraProximoLembrete, 1600); return; }   // F15 B5: teclado acabou de fechar e não há campo em foco: não vem focusout, tenta de novo sozinho
   if (digitando) { if (!mostraProximoLembrete.esperando) { mostraProximoLembrete.esperando = true; document.addEventListener('focusout', () => setTimeout(() => { mostraProximoLembrete.esperando = false; mostraProximoLembrete(); }, 1600), { once: true }); } return; }
+  lemChamado = '';   // R6 M1: chegou a vez de mostrar; o tocado aparece agora (ou já não existe solto): não fica preso reabrindo o mesmo lembrete
+  if (loteChamado) { lemLoteAdiado.delete(loteChamado); lemPopupLote(loteChamado, lotes[loteChamado], trab); return; }
   if (lk) { lemPopupLote(lk, lotes[lk], trab); return; }
   const h = new URLSearchParams(qs), conv = h.get('conv') || GERAL.arq;
   const perg = h.get('t') === 'pergunta', tela = perg ? 'Pergunta' : h.get('t') === 'fin' ? 'Finanças' : 'Checklist', cor = perg ? '#7C3AED' : h.get('t') === 'fin' ? '#16A34A' : '#1D4ED8';
-  if (chamado) lemChamado = '';
   let p, ta, gravando = false;
   const esconde = () => p.fecha();   // só esconde, continua na fila
   const bts = elD('div', 'lem-bts'), bt = (txt, cls, fn) => { const b = elD('button', 'pp-op ' + cls, txt); b.type = 'button'; b.dataset.t = txt; b.onclick = () => fn(b); bts.append(b); return b; };
@@ -6518,7 +6520,7 @@ function edQuando(s) { const m = String(s || '').match(/^(\d\d\/\d\d)\/\d{4} (\d
 function edRotuloFeito(x, verbo) { return (verbo || 'Feito') + ' em ' + edQuando(x.feito) + (x.valor_feito != null && x.valor_feito !== '' ? ' · ' + reais(x.valor_feito) : ''); }
 // uma operação vale igual no arquivo (relido na hora, com retry) e na cópia que o app tem na tela
 function edAplica(arr, op, criaSeFalta) {
-  if (op.tipo === 'lanca') { if (!arr.some(y => y.id === op.item.id)) arr.push({ ...op.item }); return; }
+  if (op.tipo === 'lanca') { const ja = arr.find(y => y.id === op.item.id); if (!ja) arr.push({ ...op.item }); else if (op.repete) Object.assign(ja, op.item, { criado: ja.criado }); return; }   // repete: 2º Guardar do mesmo formulário, o que ela corrigiu vale
   let t = arr.find(y => y.id === op.id); if (!t) { if (!criaSeFalta) return false; t = { id: op.id }; arr.push(t); }   // M4: false = o item não está na lista (quem grava trata como falha)
   if (op.tipo === 'edita') Object.assign(t, op.v, { atualizado: op.quando });
   else if (op.tipo === 'feito') { if (op.on) { t.feito = op.quando; if (op.valor != null && op.valor !== '') t.valor_feito = op.valor; else delete t.valor_feito; } else { delete t.feito; delete t.valor_feito; } }
@@ -6549,7 +6551,8 @@ async function edAbre(cfg) {
       return !!ok;
     });
     fila = envio.then(() => { gravandoN--; if (--pend === 0) desfeito = null; });
-    m.enviando = fila; m.envio = envio; if (edColhe) edColhe.push(envio);   // A3: toque de marcar/apagar continua na hora; só o formulário espera o envio
+    // R6 B3: formulário já fechado não recolhe o toque dela em outra tela; o envio dele, que vem depois da rede (sem toque), continua recolhido
+    m.enviando = fila; m.envio = envio; if (edColhe && !(edColhe.fechado && typeof window !== 'undefined' && window.event && window.event.type === 'click')) edColhe.push(envio);   // A3: toque de marcar/apagar continua na hora; só o formulário espera o envio
     return Promise.resolve(true);
   };
   m.envia = (op, msg) => { m.op(op, msg); return m.envio; };   // P5-18 (28/12): igual ao m.op (a memória muda na hora), mas devolve o envio DESTA ação: true = gravou; false = não gravou, a memória já voltou e o aviso "Não guardou… Voltou como estava." já saiu. Para a tela que é desenhada de outra cópia (Obra, Mídia, Planta): formulário só mexe na cópia depois do true; toque (apagar, desfazer) mexe na hora e desfaz no false
@@ -6629,7 +6632,7 @@ function apagaNome(t) { t = String(t || '').trim().split('\n')[0]; return t ? 'A
 function edFormulario({ titulo, campos, v = {}, aoSalvar, aoApagar, rodape, apagarForte }) {   // apagarForte: texto do botão vermelho separado no fim (Finanças, Sigma 25/11); sem ele fica o link Apagar
   // v866: abre pelo abrePopup (X, Esc, voltar, puxar pra baixo e a saída animada vêm de lá); o recado de "não guardado" continua dentro do formulário
   const ED_SOLTA_MS = 15000, ED_ESPERA = 'A internet está lenta, mas continuo guardando. Pode fechar: se não der, eu aviso e o que você escreveu volta.';
-  let p, ov, card, aberta = false, pendente = false, solto = false, apagou = false, contou = false;   // gravando há mais de ED_SOLTA_MS = solto: dá pra fechar (Guardar continua travado) e, se falhar, o formulário volta preenchido
+  let p, ov, card, aberta = false, pendente = false, solto = false, apagou = false, contou = false, minhaColhe = null;   // gravando há mais de ED_SOLTA_MS = solto: dá pra fechar (Guardar continua travado) e, se falhar, o formulário volta preenchido
   const esperando = () => { erro.textContent = ED_ESPERA; erro.style.color = 'var(--fg)'; erro.hidden = false; erro.scrollIntoView({ block: 'center' }); };
   const limpa = () => Object.values(els).forEach(e => { if (e && e.previa) URL.revokeObjectURL(e.previa); });
   const avisa = motivo => { if (solto) return esperando(); erro.textContent = motivo === 'fora' ? 'Pra sair sem guardar, toca no X.' : 'O que você escreveu não foi guardado. Toca no X de novo pra descartar.'; erro.hidden = false; erro.scrollIntoView({ block: 'center' }); };
@@ -6637,7 +6640,7 @@ function edFormulario({ titulo, campos, v = {}, aoSalvar, aoApagar, rodape, apag
     const veloOv = ov, velho = card;
     p = abrePopup({ titulo, tema: 'ed-pop', sujo: m => !(solto && m !== 'fora') && mudou(), aviso: avisa, teclado: false,   // solto: X, Esc, voltar e puxar fecham sem avisar de texto perdido (não se perde); tocar fora continua sem fechar com texto
       trava: () => { if (!ok.disabled || solto) return false; erro.textContent = 'Ainda estou guardando. Espera terminar pra fechar.'; erro.hidden = false; erro.scrollIntoView({ block: 'center' }); return true; },   // fechar no meio da gravação sumia com o aviso de falha
-      aoFechar: () => { aberta = false; if (!pendente) limpa(); } });
+      aoFechar: () => { aberta = false; if (!pendente) limpa(); else if (minhaColhe) minhaColhe.fechado = true; } });
     ov = p.ov; card = p.card; aberta = true;
     if (velho) { ov.className = veloOv.className.replace(/ saindo\b/, ''); card.className = velho.className.replace(/ puxado\b/, ''); card.style.cssText = velho.style.cssText; card.style.transition = card.style.transform = card.style.opacity = ''; card.append(form); }
   };
@@ -6707,21 +6710,23 @@ function edFormulario({ titulo, campos, v = {}, aoSalvar, aoApagar, rodape, apag
     for (const c of campos) { if (!lbs[c.nome] || lbs[c.nome].hidden || !c.precisa || String(els[c.nome].value).trim()) continue; marcaErro(c); erro.textContent = 'Falta preencher ' + edRotulo(c) + '.'; erro.hidden = false; return; }
     for (const c of campos) { if (!els[c.nome]) continue; if (c.tipo === 'chips' || c.tipo === 'audios') { out[c.nome] = els[c.nome].lista(); continue; } if (c.tipo === 'fotos') { fotosDepois.push(c); continue; } if (c.tipo === 'foto') { const f = els[c.nome].files && els[c.nome].files[0]; if (!f && c.obrigatorio && !els[c.nome].dataset.atual) { erro.textContent = 'Falta escolher a foto.'; erro.hidden = false; return; } out[c.nome] = els[c.nome].dataset.atual || ''; if (f) umaFoto.push([c.nome, f]); continue; } let val = els[c.nome].value.trim(); if (c.tipo === 'numero' || c.tipo === 'valor') { const n = edNumero(val); if (n !== '' && isNaN(n) && !(lbs[c.nome] && lbs[c.nome].hidden) && val !== String(v[c.nome] != null ? edNumTxt(v[c.nome]) : '').trim()) { marcaErro(c); erro.textContent = c.erro || ('Confere o campo ' + edRotulo(c) + (c.tipo === 'valor' ? ': só o número, por exemplo 349,90.' : ': só o número.')); erro.hidden = false; return; } val = n === '' ? '' : (isNaN(n) ? val : n); } if (c.obrigatorio && val === '') { marcaErro(c); erro.textContent = 'Falta preencher: ' + edRotulo(c); erro.hidden = false; return; } out[c.nome] = val; }
     for (const c of campos) if (c.valida && out[c.nome] && !VALIDA[c.valida](String(out[c.nome]).trim())) { marcaErro(c); erro.textContent = c.erro || ('Confere o campo ' + edRotulo(c) + '.'); erro.hidden = false; return; }   // campo com valida (data DD/MM/AAAA de verdade, número); "padrao" é o valor inicial, nunca regra (Sigma #151 rodada 2)
-    pendente = true; const relogio = setTimeout(() => { if (!pendente) return; solto = true; contou = true; gravandoN++; esperando(); }, ED_SOLTA_MS);   // gravandoN: a atualização automática não recarrega por cima do que ainda pode voltar
+    let relogio; const lento = () => { if (!pendente) return; if (document.querySelector('.mp-escolhe')) { relogio = setTimeout(lento, ED_SOLTA_MS); return; } solto = true; contou = true; gravandoN++; esperando(); };   // R6 B2: ela escolhendo o ponto no mapa não é internet lenta
+    pendente = true; relogio = setTimeout(lento, ED_SOLTA_MS);   // gravandoN: a atualização automática não recarrega por cima do que ainda pode voltar
     const acabou = () => { clearTimeout(relogio); pendente = false; solto = false; erro.style.color = ''; }, devolveConta = () => { if (contou) { contou = false; gravandoN--; } };
     const falhou = (txt, campo) => {   // campo: o que a regra da tela apontou (ex.: o Dia da conta do mês); é marcado no formulário aberto e no que volta
       acabou(); ok.disabled = false; ok.textContent = 'Guardar'; erro.textContent = txt; erro.hidden = false;
       const aponta = () => { const cm = campo && campos.find(x => x.nome === campo); if (cm) { marcaErro(cm); els[cm.nome].focus(); } };
       if (aberta) { aponta(); return devolveConta(); }
-      if (apagou) { limpa(); devolveConta(); return showNote(txt, true); }   // fechou apagando o item: não reabre o formulário dele
-      showNote('“' + titulo + '” não foi guardado, o formulário volta preenchido. ' + txt, true);
+      const fora = txt.replace(/ ?O que você (?:escreveu|digitou) continua aqui(?::[^.]*)?\./g, '');   // R6 B5: com o formulário fora da tela, "continua aqui" não é verdade
+      if (apagou) { limpa(); devolveConta(); return showNote(fora, true); }   // fechou apagando o item: não reabre o formulário dele
+      showNote('“' + titulo + '” não foi guardado, o formulário volta preenchido. ' + fora, true);
       quandoLivre(() => { abre(); devolveConta(); aponta(); erro.scrollIntoView({ block: 'center' }); });
     };
     for (const [nome, f] of umaFoto) { try { ok.disabled = true; ok.textContent = 'Subindo a foto…'; out[nome] = await edSobeFoto(f); els[nome].dataset.atual = out[nome]; els[nome].value = ''; } catch (er) { return falhou(msgCatch('foto do formulário', er, 'subir a foto') + ' O que você digitou continua aqui.'); } }   // como as fotos: sobe só depois de tudo validado (antes, campo faltando depois da subida deixava o Guardar travado em "Subindo a foto…")
     for (const c of fotosDepois) { const l = els[c.nome].lista(), nov = l.filter(f => f.rd); try { ok.disabled = true; for (let k = 0; k < nov.length; k++) { ok.textContent = 'Subindo foto ' + (k + 1) + ' de ' + nov.length + '…'; nov[k].arq = await edSobeFoto(nov[k].file, nov[k].rd); delete nov[k].rd; } } catch (er) { return falhou(msgCatch('fotos do formulário', er, 'subir uma das fotos') + ' As que já subiram ficam.'); } ok.textContent = 'Guardar'; const arqs = l.map(f => f.arq); if (c.capa) { out[c.capa] = arqs[0] || ''; out[c.nome] = arqs.slice(1); } else out[c.nome] = arqs; }   // as fotos sobem só depois de tudo validado (4a)
     ok.disabled = true; ok.textContent = 'Guardando…'; erro.hidden = !solto;
     const antes = edFormulario.vez; let passa; const minha = edFormulario.vez = new Promise(r => { passa = r; }); if (antes) await antes;   // um aoSalvar por vez: com o 1º fechado e ainda indo, o 2º não toma o lugar dele no edColhe
-    const colhe = edColhe = [];
+    const colhe = edColhe = minhaColhe = [];
     try { try { await aoSalvar(out); } finally { if (edColhe === colhe) edColhe = null; passa(); if (edFormulario.vez === minha) edFormulario.vez = null; } if (colhe.length && !(await Promise.all(colhe)).every(Boolean)) throw { avisa: msgGrava('guardar') + ' O que você escreveu continua aqui.' }; }   // A3: espera a gravação de verdade (antes fechava na hora e, se falhasse, o texto sumia)
     catch (er) { return falhou(er && er.avisa ? er.avisa : msgErro(er || {}, 'guardar'), er && er.campo); }   // v811: falha de gravação fica no formulário, com o motivo (sem internet, chave vencida...), e os dados digitados não se perdem
     acabou(); devolveConta(); if (aberta) fecha(); else limpa();
@@ -7462,7 +7467,7 @@ function voltaSo(atual, antes, depois) {
           const C = () => { try { return JSON.parse(store.get('mus-crono') || 'null'); } catch (e) { return null; } }, poe = v => store.set('mus-crono', v ? JSON.stringify(v) : ''), total = v => v ? v.acum + (v.desde ? Date.now() - v.desde : 0) : 0;
           const fmt = ms => { const t = Math.floor(ms / 1000), h = Math.floor(t / 3600), mi = Math.floor(t % 3600 / 60), se = t % 60, p = n => String(n).padStart(2, '0'); return (h ? h + ':' + p(mi) : p(mi)) + ':' + p(se); };
           const cr = elD('section', 'tp-crono'), est = elD('span', 'tp-est'), vis = elD('div', 'tp-tempo'), bts = elD('div', 'tp-bts'), bt = (rot, cls, fn) => { const b = elD('button', 'tp-bt ' + cls, rot); b.type = 'button'; b.onclick = fn; return b; };
-          const fim = () => { const v = C(); if (!v) return; const parado = { acum: total(v), desde: null }; poe(parado); desenha(); formPratica(null, inst, equip, Math.max(1, Math.round(parado.acum / 6e4)), ok => { poe(ok ? null : parado); if (!ok) desenha(); }); };
+          const fim = () => { const v = C(); if (!v) return; const parado = { acum: total(v), desde: null }; poe(parado); desenha(); formPratica(null, inst, equip, Math.max(1, Math.round(parado.acum / 6e4)), ok => { const c = C(); if (ok) { if (c && !c.desde && c.acum === parado.acum) poe(null); } else if (!c) poe(parado); if (!ok) desenha(); }); };   // R6 B4: não mexe num cronômetro novo
           const desenha = () => { const v = C(); vis.textContent = fmt(total(v)); cr.classList.toggle('rodando', !!(v && v.desde)); cr.classList.toggle('pausado', !!(v && !v.desde)); est.textContent = !v ? 'Pronto pra começar' : v.desde ? 'Tocando' : 'Pausado';
             bts.replaceChildren(...(!v ? [bt('Iniciar', 'rec', () => { poe({ acum: 0, desde: Date.now() }); desenha(); })] : v.desde ? [bt('Pausar', 'sec', () => { poe({ acum: total(C()), desde: null }); desenha(); }), bt('Finalizar', 'fim', fim)] : [bt('Continuar', 'rec', () => { poe({ acum: C().acum, desde: Date.now() }); desenha(); }), bt('Finalizar', 'fim', fim), bt('Zerar', 'zera', () => confirmaApagar('esta sessão do cronômetro', () => { poe(null); desenha(); }))])); };
           const tique = setInterval(() => { if (!vis.isConnected) return clearInterval(tique); const v = C(); if (v && v.desde) vis.textContent = fmt(total(v)); }, 500);
@@ -8939,7 +8944,7 @@ function abreFinancas(m) {
       if (g) { repinta(); edFaixaDesfazer((it.lado === 'receber' ? 'Recebido: ' : 'Pago: ') + it.nome + ' · ' + reaisFin(it.valor), async () => { await Ep.apaga(g.id || (Ep.itens[Ep.itens.length - 1] || {}).id, true); repinta(); }); }
     };
     const lancaGravado = async (v, msg) => { const envio = Ep.envia({ tipo: 'lanca', item: { id: edNovoId(v.conta), ...v, criado: edAgora() } }, msg); repinta(); return envio; };
-    const lancaConta = (v, msg) => { const envio = Ec.envia({ tipo: 'lanca', item: { id: edNovoId(v.nome), ...v, criado: edAgora() } }, msg); repinta(); return envio; };   // S4: "Guardado" só depois de gravar; na falha o motivo já saiu e o formulário fica com o que foi digitado
+    const lancaConta = (v, msg, id) => { const envio = Ec.envia({ tipo: 'lanca', repete: true, item: { id: id || edNovoId(v.nome), ...v, criado: edAgora() } }, msg); repinta(); return envio; };   // S4: "Guardado" só depois de gravar; na falha o motivo já saiu e o formulário fica com o que foi digitado
     const marcarComValor = async it => {
       const r = await finPedePago(it.nome, it.valor, it.lado, (Ec.itens.find(y => y.id === it.id) || {}).forma_padrao); if (!r) return;
       if (await lancaGravado({ conta: it.id, mes: it.mes || finChave(mesAt), ...(it.venc ? { data: it.venc } : {}), feito: edAgora(), valor_feito: r.valor, forma: r.forma }, 'Pagamento marcado pelo app')) showNote((it.lado === 'receber' ? 'Recebido: ' : 'Pago: ') + it.nome);
@@ -8958,9 +8963,9 @@ function abreFinancas(m) {
     // M1: Início só é obrigatório ao criar (e quando a repetição depende dele); editar conta antiga sem Início não pede data inventada
     const confere = v => { if (regraData(v) && !v.inicio) throw { avisa: 'Falta preencher Início.' }; const d = String(v.dia == null ? '' : v.dia).trim(); if (!regraData(v) && d && !(Number(d) >= 1 && Number(d) <= 31 && Number.isInteger(Number(d)))) throw { campo: 'dia', avisa: 'O dia do mês precisa ser um número de 1 a 31.' }; if (fixaT(v) && finSemDia(v)) throw { campo: 'dia', avisa: (v.tipo === 'entrada' ? 'Falta o dia do mês em que esse dinheiro entra (1 a 31).' : 'Falta o dia do mês em que essa conta vence (1 a 31).') + ' Preenche o Dia e guarda: o resto que você escreveu continua aqui.' }; };
     const semInicio = () => campos().map(f => f.nome === 'inicio' ? { ...f, precisa: false } : f);
-    const formConta = (titulo, v, aoSalvar, novo = true) => edFormulario({ titulo, campos: novo ? campos() : semInicio(), v, aoSalvar: async nv => { confere(nv); await aoSalvar(nv); }, rodape: true });
+    const formConta = (titulo, v, aoSalvar, novo = true) => { let idNovo; edFormulario({ titulo, campos: novo ? campos() : semInicio(), v, aoSalvar: async nv => { confere(nv); await aoSalvar(nv, idNovo || (idNovo = edNovoId(nv.nome))); }, rodape: true }); };   // um id por formulário aberto: repetir o Guardar não cria 2 contas
     const copiaDe = ent => { const s = Ec.itens.find(y => y.id === ent.id) || {}, v = {}; campos().forEach(f => { v[f.nome] = s[f.nome] != null ? (f.tipo === 'data' ? (finSoMes(s[f.nome]) ? '' : finIso(s[f.nome])) : s[f.nome]) : ''; }); return v; };
-    const duplica = ent => { const s = Ec.itens.find(y => y.id === ent.id) || {}, v = copiaDe(ent); v.nome = v.nome + ' (cópia)'; formConta('Duplicar conta', v, async nv => { campos().forEach(f => { if (f.tipo === 'data' && finSoMes(s[f.nome]) && !nv[f.nome]) nv[f.nome] = s[f.nome]; }); if (await lancaConta(nv, 'Conta duplicada pelo app')) showNote('Guardado: ' + nv.nome); }, false); };
+    const duplica = ent => { const s = Ec.itens.find(y => y.id === ent.id) || {}, v = copiaDe(ent); v.nome = v.nome + ' (cópia)'; formConta('Duplicar conta', v, async (nv, id) => { campos().forEach(f => { if (f.tipo === 'data' && finSoMes(s[f.nome]) && !nv[f.nome]) nv[f.nome] = s[f.nome]; }); if (await lancaConta(nv, 'Conta duplicada pelo app', id)) showNote('Guardado: ' + nv.nome); }, false); };
     const adia = (ent, it) => { const o = finData(it.venc), prox = finDiaMes(o.getFullYear(), o.getMonth() + 1, o.getDate()), hj = new Date(new Date().setHours(0, 0, 0, 0)), deste = finDiaMes(hj.getFullYear(), hj.getMonth(), o.getDate()), sug = prox >= hj ? prox : deste >= hj ? deste : finDiaMes(hj.getFullYear(), hj.getMonth() + 1, o.getDate()); edFormulario({ titulo: 'Passar pra outro mês', campos: [{ nome: 'novo', rotulo: 'Novo vencimento', tipo: 'data', obrigatorio: true }], v: { novo: finIsoD(sug) }, aoSalvar: async nv => { const s = Ec.itens.find(y => y.id === ent.id) || {}, antes = { ...(s.adiada || {}) }, novo = finIso(nv.novo); if (!novo) throw { avisa: 'Escolhe o novo vencimento.' }; await Ec.edita(ent.id, { adiada: { ...antes, [it.venc]: novo } }); repinta(); edFaixaDesfazer('Adiada pra ' + edDataBr(novo).slice(0, 5), async () => { await Ec.edita(ent.id, { adiada: antes }); repinta(); }); } }); };
     const desfazAdia = async (ent, it) => { const s = Ec.itens.find(y => y.id === ent.id) || {}, antes = { ...(s.adiada || {}) }, agora = { ...antes }; delete agora[it.venc]; await Ec.edita(ent.id, { adiada: agora }); repinta(); edFaixaDesfazer('Voltou pro dia ' + edDataBr(it.venc).slice(0, 5), async () => { await Ec.edita(ent.id, { adiada: antes }); repinta(); }); };
     const confirmaApaga = ent => { const cp = elD('div', 'fin-conf'), bt = elD('div', 'fin-bts'), sim = elD('button', 'pp-op fin-apaga', 'Apagar'), nao = elD('button', 'pp-op', 'Cancelar'); sim.type = nao.type = 'button'; cp.append(elD('p', 'p-nota', 'Some da lista; dá pra desfazer logo depois.'), bt); bt.append(nao, sim); const fecha = pop('Apagar ' + ent.nome + '?', cp); nao.onclick = fecha; sim.onclick = () => { fecha(); apagaConta(ent); }; };
@@ -8969,7 +8974,7 @@ function abreFinancas(m) {
     const NOVO = [['fixa', 'Conta do mês', 'Luz, internet, aluguel: vence todo mês'], ['pagar', 'Devo a alguém', 'Empréstimo ou compra que eu pago aos poucos'], ['receber', 'Alguém me deve', 'Dinheiro que vão me devolver'], ['entrada', 'Entrada do mês', 'Salário ou outro dinheiro que entra todo mês']];
     const novaConta = (so, tit) => {
       const cp = elD('div', 'fu-novo');
-      NOVO.filter(x => !Array.isArray(so) || so.includes(x[0])).forEach(([tipo, t, s]) => { const b = elD('button', 'fu-op'); b.type = 'button'; b.append(elD('b', '', t), elD('small', '', s)); b.onclick = () => { fecha(); formConta(t, { tipo }, async v => { if (await lancaConta(v, 'Conta nova pelo app')) showNote('Guardado: ' + v.nome); }); }; cp.append(b); });
+      NOVO.filter(x => !Array.isArray(so) || so.includes(x[0])).forEach(([tipo, t, s]) => { const b = elD('button', 'fu-op'); b.type = 'button'; b.append(elD('b', '', t), elD('small', '', s)); b.onclick = () => { fecha(); formConta(t, { tipo }, async (v, id) => { if (await lancaConta(v, 'Conta nova pelo app', id)) showNote('Guardado: ' + v.nome); }); }; cp.append(b); });
       const fecha = pop(tit || 'O que você quer lançar?', cp);
     };
     const editaPagto = y => edFormulario({ titulo: 'Editar pagamento', campos: ((Ep.base.campos && Ep.base.campos.pagamentos) || FIN_CAMPOS.pagamentos).map(f => f.nome === 'feito' ? { ...f, obrigatorio: true, valida: 'datahora', erro: 'Dia e hora no formato DD/MM/AAAA HH:MM (a hora pode faltar), e que exista.' } : f), v: {  valor_feito: y.valor, forma: y.forma, feito: y.quando, nota: y.nota }, aoSalvar: async nv => { await Ep.edita(y.appId, nv); repinta(); }, aoApagar: async () => { await Ep.apaga(y.appId, true); repinta(); edFaixaDesfazer('Pagamento apagado', async () => { await Ep.apaga(y.appId, false); repinta(); }); }, apagarForte: 'Apagar pagamento' });
@@ -10538,7 +10543,7 @@ function abreImagens(m) {
     let d, O; try { d = objetoDe(JSON.parse(await lerArquivo(m.arq))); faltaLista(d, m.arq, ['grupos'], c); d.grupos = soObjetos(d.grupos); d.grupos.forEach(g => { if (!Array.isArray(g.imagens)) g.imagens = []; }); O = await midiaAplica(d.grupos); } catch (e) { p.textContent = msgErro(e, 'abrir esta tela'); return; }
     midiaAvisa(O, p);
     p.textContent = 'Toca num álbum pra abrir.';
-    cabecalho({ sub: qt(d.grupos.length, 'álbum', 'álbuns'), acao: { icone: 'plus', rotulo: 'Imagem nova', fn: () => edFormulario({ titulo: 'Imagem nova', campos: [{ nome: 'grupo', rotulo: 'Álbum', tipo: 'escolha', opcoes: d.grupos.map(g => g.nome), obrigatorio: true }, { nome: 'arq', rotulo: 'Foto', tipo: 'foto', obrigatorio: true }, { nome: 'titulo', rotulo: 'Título', tipo: 'texto' }, { nome: 'nota', rotulo: 'Nota', tipo: 'texto_longo' }], aoSalvar: async v => { await O.op({ tipo: 'lanca', item: { id: v.arq, novo: true, ...v, criado: edAgora() } }, 'Imagem nova pelo app'); desenhaTela(); } }) } });
+    cabecalho({ sub: qt(d.grupos.length, 'álbum', 'álbuns'), acao: { icone: 'plus', rotulo: 'Imagem nova', fn: (ev, daqui = pilha[pilha.length - 1]) => edFormulario({ titulo: 'Imagem nova', campos: [{ nome: 'grupo', rotulo: 'Álbum', tipo: 'escolha', opcoes: d.grupos.map(g => g.nome), obrigatorio: true }, { nome: 'arq', rotulo: 'Foto', tipo: 'foto', obrigatorio: true }, { nome: 'titulo', rotulo: 'Título', tipo: 'texto' }, { nome: 'nota', rotulo: 'Nota', tipo: 'texto_longo' }], aoSalvar: async v => { await O.op({ tipo: 'lanca', item: { id: v.arq, novo: true, ...v, criado: edAgora() } }, 'Imagem nova pelo app'); if (pilha[pilha.length - 1] === daqui) desenhaTela(); } }) } });
     if (m.estilo === 'estudio') return estudio(c, d.grupos.filter(g => g.imagens.length), m, p);
     const tipos = [...new Set(d.grupos.filter(g => g.imagens.length).map(g => g.tipo || 'Outras'))];   // #299 (May 14/11 01:24): os álbuns separados por tipo, cada bloco com título
     tipos.forEach(tp => { if (tipos.length > 1) c.append(elD('h3', 'midia-tipo', tp)); d.grupos.filter(g => (g.tipo || 'Outras') === tp).forEach(g => {
@@ -10618,7 +10623,7 @@ function abreVideos(m) {
     const por = {}; O.itens.forEach(x => { por[x.id] = x; });
     const vs = (d.videos || []).filter(v => !(por[v.arq] && por[v.arq].apagado)).map(v => { const o = por[v.arq]; return o ? { ...v, ...(o.titulo != null ? { titulo: o.titulo } : {}), ...(o.nota != null ? { nota: o.nota } : {}) } : v; });
     const camposV = [{ nome: 'titulo', rotulo: 'Título', tipo: 'texto', obrigatorio: true }, { nome: 'nota', rotulo: 'Nota', tipo: 'texto_longo' }];
-    const editaV = v => edFormulario({ titulo: 'Editar vídeo', campos: camposV, v, aoSalvar: async f => { if (!(await O.envia({ tipo: 'edita', id: v.arq, v: f, quando: edAgora() }, 'Vídeo editado pelo app'))) throw { avisa: msgGrava('guardar o vídeo') + ' O que você escreveu continua aqui.' }; desenhaTela(); }, apagarForte: 'Apagar vídeo', aoApagar: async () => { const envio = O.envia({ tipo: 'apaga', id: v.arq, on: true, quando: edAgora() }, 'Vídeo apagado pelo app (fica guardado)'); desenhaTela(); if (!(await envio)) { desenhaTela(); return; } edFaixaDesfazer('Vídeo apagado', async () => { const de = O.envia({ tipo: 'apaga', id: v.arq, on: false, quando: edAgora() }, 'Apagado desfeito pelo app'); desenhaTela(); if (!(await de)) desenhaTela(); }); } });   // P5-18 (28/12): a lista é desenhada do O.itens, que o m.op desfaz na falha: redesenha de novo quando não gravou
+    const editaV = (v, daqui = pilha[pilha.length - 1]) => edFormulario({ titulo: 'Editar vídeo', campos: camposV, v, aoSalvar: async f => { if (!(await O.envia({ tipo: 'edita', id: v.arq, v: f, quando: edAgora() }, 'Vídeo editado pelo app'))) throw { avisa: msgGrava('guardar o vídeo') + ' O que você escreveu continua aqui.' }; if (pilha[pilha.length - 1] === daqui) desenhaTela(); }, apagarForte: 'Apagar vídeo', aoApagar: async () => { const envio = O.envia({ tipo: 'apaga', id: v.arq, on: true, quando: edAgora() }, 'Vídeo apagado pelo app (fica guardado)'); desenhaTela(); if (!(await envio)) { desenhaTela(); return; } edFaixaDesfazer('Vídeo apagado', async () => { const de = O.envia({ tipo: 'apaga', id: v.arq, on: false, quando: edAgora() }, 'Apagado desfeito pelo app'); desenhaTela(); if (!(await de)) desenhaTela(); }); } });   // P5-18 (28/12): a lista é desenhada do O.itens, que o m.op desfaz na falha: redesenha de novo quando não gravou
     p.textContent = vs.length ? '' : 'Nenhum vídeo ainda.'; if (vs.length) p.remove();
     vs.forEach(v => {
       const el = document.createElement('button'); el.type = 'button'; el.className = 'cine-card';
@@ -10665,7 +10670,7 @@ function carregaVersao(el) {
 function abreAlbum(g, m) {
   tela(g.nome, async c => {
     const camposIm = [{ nome: 'titulo', rotulo: 'Título', tipo: 'texto', obrigatorio: true }, { nome: 'nota', rotulo: 'Nota', tipo: 'texto_longo' }];
-    const editaIm = im => edFormulario({ titulo: 'Editar imagem', campos: camposIm, v: im, aoSalvar: async v => { let O; try { O = await ovPronto(MIDIA_OV, 'guardar a imagem'); } catch (e) { throw { avisa: e.avisa + ' O que você escreveu continua aqui.' }; } if (!(await O.envia({ tipo: 'edita', id: im.arq, v, quando: edAgora() }, 'Imagem editada pelo app'))) throw { avisa: msgGrava('guardar a imagem') + ' O que você escreveu continua aqui.' }; Object.assign(im, v); desenhaTela(); }, apagarForte: 'Apagar imagem', aoApagar: async () => { let O; try { O = await ovPronto(MIDIA_OV, 'apagar a imagem'); } catch (e) { showNote(e.avisa, true); return; } const i = g.imagens.indexOf(im); if (i < 0) return; const poe = () => { if (!g.imagens.includes(im)) g.imagens.splice(Math.min(i, g.imagens.length), 0, im); desenhaTela(); }, tira = () => { const j = g.imagens.indexOf(im); if (j >= 0) g.imagens.splice(j, 1); desenhaTela(); }; const envio = O.envia({ tipo: 'apaga', id: im.arq, on: true, quando: edAgora() }, 'Imagem apagada pelo app (fica guardada)'); tira(); if (!(await envio)) { poe(); return; } edFaixaDesfazer('Imagem apagada', async () => { const de = O.envia({ tipo: 'apaga', id: im.arq, on: false, quando: edAgora() }, 'Apagado desfeito pelo app'); poe(); if (!(await de)) tira(); }); } });   // P5-18 (28/12): igual à Obra: a tela só fica com o que gravou
+    const editaIm = (im, daqui = pilha[pilha.length - 1]) => edFormulario({ titulo: 'Editar imagem', campos: camposIm, v: im, aoSalvar: async v => { let O; try { O = await ovPronto(MIDIA_OV, 'guardar a imagem'); } catch (e) { throw { avisa: e.avisa + ' O que você escreveu continua aqui.' }; } if (!(await O.envia({ tipo: 'edita', id: im.arq, v, quando: edAgora() }, 'Imagem editada pelo app'))) throw { avisa: msgGrava('guardar a imagem') + ' O que você escreveu continua aqui.' }; Object.assign(im, v); if (pilha[pilha.length - 1] === daqui) desenhaTela(); }, apagarForte: 'Apagar imagem', aoApagar: async () => { let O; try { O = await ovPronto(MIDIA_OV, 'apagar a imagem'); } catch (e) { showNote(e.avisa, true); return; } const i = g.imagens.indexOf(im); if (i < 0) return; const poe = () => { if (!g.imagens.includes(im)) g.imagens.splice(Math.min(i, g.imagens.length), 0, im); desenhaTela(); }, tira = () => { const j = g.imagens.indexOf(im); if (j >= 0) g.imagens.splice(j, 1); desenhaTela(); }; const envio = O.envia({ tipo: 'apaga', id: im.arq, on: true, quando: edAgora() }, 'Imagem apagada pelo app (fica guardada)'); tira(); if (!(await envio)) { poe(); return; } edFaixaDesfazer('Imagem apagada', async () => { const de = O.envia({ tipo: 'apaga', id: im.arq, on: false, quando: edAgora() }, 'Apagado desfeito pelo app'); poe(); if (!(await de)) tira(); }); } });   // P5-18 (28/12): igual à Obra: a tela só fica com o que gravou
     const prontos = {};   // arq -> File já baixado (o share do iOS precisa sair logo do toque)
     const caixa = document.createElement('div'); caixa.className = 'album';
     const bt = document.createElement('button'); bt.type = 'button'; bt.className = 'baixar-tudo'; bt.innerHTML = icone('download') + ' Baixar tudo (' + g.imagens.length + ')';
@@ -11653,7 +11658,7 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
         const sb = bt('dbx-bt rec', '', () => ip.click()); sb.innerHTML = svg('sobe'); sb.append(elD('span', '', 'Enviar arquivo')); sb.setAttribute('aria-label', 'Enviar arquivo pra ' + nomeDe(pasta));
         pe.append(sb, ip); env.hidden = !e; if (!e) return;
         const pc = e.f.size ? Math.floor(e.off / e.f.size * 100) : 100, br = elD('div', 'dbx-barra'), ch = elD('i'); ch.style.width = pc + '%'; br.append(ch);
-        env.append(elD('b', 'dbx-env-nome sem-maiusc', e.f.name), elD('small', '', (e.erro ? e.erro : e.indo ? 'Enviando pra ' + nomeDe(e.pasta) : 'Parado') + ' · ' + dbxTam(e.off) + ' de ' + dbxTam(e.f.size) + ' (' + pc + '%)'), br);
+        env.append(elD('b', 'dbx-env-nome sem-maiusc', e.f.name), elD('small', '', (e.erro ? e.erro : e.indo ? (e.lento ? 'A internet está lenta, continuo enviando pra ' : 'Enviando pra ') + nomeDe(e.pasta) : 'Parado') + ' · ' + dbxTam(e.off) + ' de ' + dbxTam(e.f.size) + ' (' + pc + '%)'), br);
         if (e.erro) { const ops = elD('div', 'dbx-ops'); ops.append(bt('dbx-bt', 'Cancelar', () => { dbxEnvio = null; pintaEnvio(); }), bt('dbx-bt rec', 'Tentar de novo', sobe)); env.append(ops); }
         else if (e.indo) { const ops = elD('div', 'dbx-ops'), armado = Date.now() - (e.conf || 0) < 5000; ops.append(bt('dbx-bt', armado ? 'Toca de novo pra cancelar' : 'Cancelar', () => {   // M5: cancelar no meio pede o 2º toque
             if (dbxEnvio !== e) return; if (Date.now() - (e.conf || 0) >= 5000) { e.conf = Date.now(); dbxUi.envio(); setTimeout(() => { if (dbxEnvio === e) dbxUi.envio(); }, 5100); return; }
@@ -11694,9 +11699,10 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
           for (let pronto = false; !pronto;) {
             for (let k = 0; ; k++) {
               const t0 = Date.now();
-              try { pronto = await passo(e); if (Date.now() - t0 < DBX_MS_PARTE / 2) e.ms = 0; break; } catch (x) {
+              try { pronto = await passo(e); if (Date.now() - t0 < DBX_MS_PARTE / 2) { e.ms = 0; e.lento = false; } break; } catch (x) {
                 if (dbxEnvio !== e) return;   // cancelado: não repete nem registra como falha
                 if (x.timeout && x.ms >= DBX_MS_PARTE) e.ms = Math.min(DBX_MS_TETO, x.ms * 2);   // envio lento: a mesma parte ganha mais tempo (fica valendo no "Tentar de novo")
+                if (x.timeout) { e.lento = true; dbxUi.envio(); }   // R8 B1: a repetição diz na tela que está lento
                 const er = x.j && x.j.error, co = er && (er.correct_offset != null ? er.correct_offset : er.lookup_failed && er.lookup_failed.correct_offset);
                 if (typeof co === 'number' && co !== e.off && k < 3) { e.off = co; continue; }   // o Dropbox já tinha recebido até ali: continua do número dele
                 if (/not_found/.test(x.message)) { e.sid = null; e.off = 0; }   // sessão venceu: começa de novo, o arquivo segue no celular
@@ -12370,7 +12376,8 @@ function consRecupera() {
     let g; try { g = JSON.parse(localStorage.getItem(k)); if (!g || !g.pasta || !g.nome) throw new Error('marca incompleta'); } catch (e) { registraErro('consulta: ler a gravação interrompida', e); return; }
     const f = consLe(g.pasta);
     if (!f.some(x => x.id === id) && !consGrava(g.pasta, [...f, { id, tipo: 'audio', nome: g.nome, dur: g.dur, criado: g.criado }])) return;   // a fila não coube: a marca fica pra próxima vez
-    localStorage.removeItem(k); registraErro('consulta: gravação interrompida', 'recuperada até ' + (g.dur || 0) + ' s (' + id + ')', 'recuperado');
+    try { localStorage.removeItem(k); } catch (e) { registraErro('consulta: limpar a marca da gravação', e); return; }
+    registraErro('consulta: gravação interrompida', 'recuperada até ' + (g.dur || 0) + ' s (' + id + ')', 'recuperado');
   });
 }
 const consTiraMarca = id => { try { localStorage.removeItem('cons-grav:' + id); } catch (e) { registraErro('consulta: limpar a marca da gravação', e); } };
@@ -13757,7 +13764,7 @@ async function guardaFotoOffline(path) {   // direto pro aparelho, sem criar lin
   await (await caches.open(CACHE_FOTOS)).put('/_foto/' + encodeURI(path), new Response(b, { headers: { 'content-type': tipoDe(path) } }));
 }
 const copiaSaude = () => { try { return JSON.parse(store.get('saude-copia') || 'null'); } catch (e) { registraErro('cópia sem internet: ler a situação', e); return null; } };
-const marcaCopiaSaude = (faltam, motivo) => { store.set('saude-copia', faltam > 0 ? JSON.stringify({ n: faltam, motivo }) : ''); pintaAvisoSaude(); };
+const marcaCopiaSaude = (faltam, motivo, outras) => { store.set('saude-copia', faltam > 0 || outras > 0 ? JSON.stringify({ n: faltam, motivo, outras: outras || undefined }) : ''); pintaAvisoSaude(); };
 let guardandoSaude = null;
 const FORA_DA_COPIA = new Set();   // imagem grande demais pra cópia: baixada e registrada uma vez, não a cada 15 min
 function guardaSaude() {   // uma por vez (abertura, rede voltou e relógio de 15 min podem coincidir); aproveita para subir anotação parada
@@ -13783,15 +13790,16 @@ async function baixaSaude() {
     coleta(m => m.estilo === 'saude'); await le();
     const daSaude = new Set([...fotos, ...depois]), semArqSaude = semArq.length;
     coleta(m => m.estilo !== 'saude'); await le();
-    if (!('caches' in window)) { marcaCopiaSaude(semArqSaude + daSaude.size, 'navegador'); return; }
+    if (!('caches' in window)) { marcaCopiaSaude(semArqSaude + daSaude.size, 'navegador', semArq.length - semArqSaude + [...fotos, ...depois].filter(f => !daSaude.has(f)).length); return; }
     const falta = [];
     for (const f of new Set([...daSaude, ...fotos, ...depois])) if (!FORA_DA_COPIA.has(f) && !(await temFoto(f))) falta.push(f);   // só o que ainda não está no aparelho; da Saúde primeiro, com as páginas de laudo no fim dela
     let resta = semArqSaude + falta.filter(f => daSaude.has(f)).length, seguidas = 0, motivo = '';
-    const menos = f => { if (daSaude.has(f)) resta--; };
-    marcaCopiaSaude(resta, 'baixando');
+    let outras = semArq.length - semArqSaude + falta.filter(f => !daSaude.has(f)).length;   // R7 S1: o que falta da Agenda e das Viagens também aparece
+    const menos = f => { if (daSaude.has(f)) resta--; else outras--; };
+    marcaCopiaSaude(resta, 'baixando', outras);
     for (const f of falta) {
       if (navigator.onLine === false) { motivo = 'rede'; break; }
-      try { await guardaFotoOffline(f); menos(f); seguidas = 0; marcaCopiaSaude(resta, 'baixando'); }
+      try { await guardaFotoOffline(f); menos(f); seguidas = 0; marcaCopiaSaude(resta, 'baixando', outras); }
       catch (e) {
         if (e && e.status === 404) { menos(f); continue; }   // foto já apagada
         registraErro('cópia sem internet: foto ' + f, e, e && e.status);
@@ -13801,7 +13809,7 @@ async function baixaSaude() {
         if (e && (e.limite || e.status === 401 || e.status === 403) || ++seguidas >= 3) break;
       }
     }
-    marcaCopiaSaude(resta, motivo || 'rede');
+    marcaCopiaSaude(resta, motivo || 'rede', outras);
   } catch (e) { registraErro('cópia sem internet: montar a lista', e, e && e.status); }
 }
 // Aviso no alto da Saúde: cópia sem internet incompleta e anotação da consulta que ainda não subiu
@@ -13811,11 +13819,12 @@ function pintaAvisoSaude() {
   const linhas = [], c = copiaSaude(), pend = consPendentes();
   const botao = (rot, fn) => { const b = elD('button', 'sl-escreve', rot); b.type = 'button'; b.onclick = fn; return b; };
   if (pend) linhas.push(elD('p', 'p-nota', qt(pend, 'anotação da consulta esperando', 'anotações da consulta esperando') + ' para subir. Fica no celular até subir.'), botao('Subir agora', () => { if (navigator.onLine === false) showNote('Sem internet agora. Ela sobe quando a conexão voltar.', true); else consSobeTudo(); }));
-  if (c && c.n > 0) {
+  if (c && (c.n > 0 || c.outras > 0)) {
     const baixando = !!guardandoSaude && c.motivo === 'baixando';
     const saida = baixando ? 'Baixando agora: deixe o app aberto.' : c.motivo === 'espaco' ? 'Falta espaço no celular: libere espaço e toque em Baixar agora.' : c.motivo === 'navegador' ? 'Este navegador não guarda arquivos: abra pelo ícone da tela de início.' : 'Com um sinal melhor, toque em Baixar agora.';
-    linhas.push(elD('p', 'p-nota', 'Para usar sem internet ainda ' + (c.n === 1 ? 'falta 1 arquivo' : 'faltam ' + c.n + ' arquivos') + ' da Saúde. ' + saida));
-    if (!baixando && c.motivo !== 'navegador') linhas.push(botao('Baixar agora', () => { if (navigator.onLine === false) showNote('Sem internet agora. A cópia completa quando a conexão voltar.', true); else { guardaSaude(); marcaCopiaSaude(c.n, 'baixando'); } }));
+    const falta = n => n === 1 ? 'falta 1 arquivo' : 'faltam ' + n + ' arquivos', oq = !c.outras ? falta(c.n) + ' da Saúde' : !c.n ? falta(c.outras) + ' da Agenda ou das Viagens' : falta(c.n + c.outras) + ' (' + c.n + ' da Saúde e ' + c.outras + ' da Agenda ou das Viagens)';
+    linhas.push(elD('p', 'p-nota', 'Para usar sem internet ainda ' + oq + '. ' + saida));
+    if (!baixando && c.motivo !== 'navegador') linhas.push(botao('Baixar agora', () => { if (navigator.onLine === false) showNote('Sem internet agora. A cópia completa quando a conexão voltar.', true); else { guardaSaude(); marcaCopiaSaude(c.n, 'baixando', c.outras); } }));
   }
   el.replaceChildren(...linhas); el.hidden = !linhas.length;
 }
