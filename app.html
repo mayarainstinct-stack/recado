@@ -356,6 +356,7 @@ const diaSeguinte = d => { const m = String(d || '').match(/^(\d\d)\/(\d\d)\/(\d
 const RE_MAY = /^- \[(\d\d\/\d\d\/\d{4}) (\d\d:\d\d)\] (.*)$/, RE_LIDA = /\s\{lida\}\s*$/, RE_CIT = /\s*⟪re: ([^:⟫]+): ([^⟫]*)⟫\s*$/;   // citando: "⟪re: Nome: trecho⟫"
 // "📎 recados-arquivos/x.zip [nome original · tamanho] legenda": zip/pdf mandado pela conversa (May, 12/11/2026 18:15)
 const RE_ARQ = /^📎 (\S+)(?: \[([^\]]*)\])?\s*([\s\S]*)$/;
+const RE_SOLTA = /^(?:🎤 [^\s\/]+\/\S+\s*$|(?:📷|📎) [^\s\/]+\/\S)/;   // mídia sem nome na frente: só com caminho de arquivo ("📷 olha isso" continua texto)
 const RE_AUDIO = /^🎤 (\S+)\s*$/, RE_FOTO = /^📷 (\S+)\s*([\s\S]*)$/, RE_TRANSCR = /^\s+↳ transcrição: (.*)$/;   // "🎤 recados-audios/x.m4a", "📷 recados-fotos/x.jpg legenda"
 // Linhas da caixa: "- [DD/MM/AAAA HH:MM] texto" (dela) e "  ↳ Lyra: texto" (resposta).
 function parse(md, arq) {
@@ -403,11 +404,18 @@ function parse(md, arq) {
         if (cit) txt = txt.slice(0, cit.index);
         const f = txt.match(RE_FOTO);   // foto: "📷 recados-fotos/x.jpg legenda"
         // só "[HH:MM]": herda o dia de cima; "[00:10]" logo depois de "23:50" é o dia seguinte (virada da meia-noite)
-        const ant = out[out.length - 1]; let day = m[5] || (ant ? ant.day : '');
+        let ant = out[out.length - 1]; while (ant && ant._ancora) ant = ant._ancora;   // mídia solta não tem hora própria: vale a de quem está acima dela
+        let day = m[5] || (ant ? ant.day : '');
         if (!m[5] && m[6] && ant && ant.time >= '20:00' && m[6] < '04:00') day = diaSeguinte(day);
         const auAg = txt.match(RE_AUDIO), axAg = txt.match(RE_ARQ);
         out.push({ from: 'lyra', quem: ALIAS_QUEM[m[1].toLowerCase()] || m[1].toLowerCase(), copiar: !!m[2], opcoes: m[4] ? m[4].split('|').map(x => x.trim()).filter(Boolean) : null, foto: f ? f[1] : '', fotos: f ? f[1].split(',').filter(Boolean) : [], day, time: m[6] || '', re: cit ? { nome: cit[1], trecho: cit[2] } : null, audio: auAg ? auAg[1] : '', arquivo: axAg ? { caminho: axAg[1], rotulo: axAg[2] || '' } : null, text: auAg ? '' : (f ? f[2] : axAg ? axAg[3] : txt), _linha: i, _raw: line, _extras: [], _resp: true, _diaProprio: !!m[5] });
         if (pai) Object.defineProperty(out[out.length - 1], '_pai', { value: pai });   // agente também manda áudio: "↳ Orfeu [hora]: 🎤 recados-audios/x.m4a"
+      } else if (RE_SOLTA.test(line.trim())) {
+        // Mídia em linha solta (robô esqueceu o "↳ Nome [hora]:", 24/12/2026): vira balão próprio, com play, sem atribuir a
+        // ninguém. Não entra no texto nem no Excluir da mensagem de cima; o que vier solto embaixo dela é deste balão.
+        const t = line.trim(), au = t.match(RE_AUDIO), f = t.match(RE_FOTO), ax = t.match(RE_ARQ), acima = out[out.length - 1];
+        out.push({ from: 'lyra', quem: '', semNome: true, copiar: false, opcoes: null, foto: f ? f[1] : '', fotos: f ? f[1].split(',').filter(Boolean) : [], day: acima ? acima.day : '', time: '', re: null, audio: au ? au[1] : '', arquivo: ax ? { caminho: ax[1], rotulo: ax[2] || '' } : null, text: f ? f[2] : ax ? ax[3] : '', _linha: i, _raw: line, _extras: [], _resp: true });
+        if (acima) Object.defineProperty(out[out.length - 1], '_ancora', { value: acima });
       } else if (line.trim() && out.length) {
         // Linha solta dentro de "## Recados" que não bate em nenhum padrão conhecido: provavelmente
         // quebra de linha REAL (em vez de "\n" escapado) dentro da mesma mensagem. Em vez de sumir com
@@ -426,12 +434,12 @@ function parse(md, arq) {
 // Balões em ordem de data e hora (May, 23/11/2026): a "↳" do robô fica embaixo do recado original no arquivo e aparecia acima
 // das mensagens mais novas dela. Só os com dia e hora trocam de lugar entre si; sem hora fica na posição do arquivo; hora igual = ordem do arquivo.
 function ordemCrono(out) {
-  const ts0 = it => /^\d\d:\d\d$/.test(it.time || '') ? tsDe(it) : 0, ts = it => { const t = ts0(it); return t && it._pai && !it._diaProprio ? Math.max(t, ts0(it._pai)) : t; };   // resposta sem data nunca sobe acima do recado que ela responde (dia herdado errado); com [DD/MM/AAAA HH:MM] vai pela hora dela (#436)
+  const ts0 = it => /^\d\d:\d\d$/.test(it.time || '') ? tsDe(it) : 0, ts = it => { if (it._ancora) return ts(it._ancora); const t = ts0(it); return t && it._pai && !it._diaProprio ? Math.max(t, ts0(it._pai)) : t; };   // resposta sem data nunca sobe acima do recado que ela responde (dia herdado errado); com [DD/MM/AAAA HH:MM] vai pela hora dela (#436)
   const pos = [], com = [];
   out.forEach((it, k) => { if (ts(it)) { pos.push(k); com.push(it); } });
   com.sort((a, b) => ts(a) - ts(b) || a._linha - b._linha);
   const res = out.slice(); pos.forEach((k, j) => { res[k] = com[j]; });
-  const bloco = it => it._pai ? it._pai._linha : it._linha;
+  const bloco = it => it._ancora ? bloco(it._ancora) : it._pai ? it._pai._linha : it._linha;   // mídia solta não separa a conversa
   res.forEach((it, k) => { if (it._pai) Object.defineProperty(it, '_solta', { value: k > 0 && bloco(res[k - 1]) !== bloco(it), configurable: true }); });   // separada da conversa dela: mostra a citação do recado-pai
   return res;
 }
@@ -479,6 +487,7 @@ const GRUPO = {
 // Falantes do Trabalho (um por projeto, letra + cor) ficam no Inst privado, casa/grupo-trabalho.json: este repo é público (05/11/2026).
 // Lido antes da primeira leitura do Trabalho e somado ao GRUPO; falhou = rótulo neutro "Trabalho" e tenta de novo em 1 min.
 const TRAB_NEUTRO = { nome: 'Trabalho', cor: '#64748B', texto: '#FFFFFF' };
+const SEM_NOME = { nome: 'Sem nome', cor: '#64748B', texto: '#FFFFFF' };   // mídia em linha solta: não se sabe quem mandou
 let grupoTrabOk = false, grupoTrabP = null, grupoTrabEm = 0, GENTE_CASA = [];
 function garanteGrupoTrab() {
   if (grupoTrabOk || !token) return Promise.resolve();
@@ -1341,7 +1350,7 @@ function render(items, manterPosicao) {
     if (diaNum(it.day) > ultDia) { const s = document.createElement('div'); s.className = 'day'; s.textContent = it.day; feed.append(s); ultDia = diaNum(it.day); }
     const el = document.createElement('div'); el.className = 'msg ' + it.from + (it.copiar ? ' copiavel' : '') + (i >= firstNew ? ' novo' : ''); el.dataset.i = i;
     let ops = null;
-    const g = it.quem && GRUPO[it.quem] ? GRUPO[it.quem] : (it.from === 'may' && FILE === GERAL.arq ? EU : (it.quem && FILE === TRAB.arq ? TRAB_NEUTRO : null));
+    const g = it.semNome ? SEM_NOME : it.quem && GRUPO[it.quem] ? GRUPO[it.quem] : (it.from === 'may' && FILE === GERAL.arq ? EU : (it.quem && FILE === TRAB.arq ? TRAB_NEUTRO : null));
     if (g) {
       // Nome colorido em cima do balão, igual grupo de WhatsApp; o balão ganha um toque da cor de quem fala
       el.style.setProperty('--quem', g.cor); el.style.setProperty('--quem-fg', g.texto); el.classList.add(g === EU ? 'eu' : 'grupo'); if (it.quem === 'sigma') el.classList.add('sigma'); if (g !== EU && Array.isArray(g.cores) && g.cores.length === 3) { el.classList.add('tres'); g.cores.forEach((c, i) => el.style.setProperty('--c' + (i + 1), c)); }   // balão em 3 cores, igual o da May e o do Sigma (May, 06/11/2026 15:32)
@@ -2676,7 +2685,7 @@ const fixaEl = document.getElementById('fixa');
 // Fixar e Desafixar não escrevem na conversa: o estado fica em casa/fixas.json. Ok manda "✅ ok" (é aprovação); qualquer resposta dela
 // citando a fixada solta; robô cancela a dele com "📌 cancelada" citando. Chave = autor + trecho + dia e hora, então duas que começam igual não se confundem.
 const RE_PIN = /^(?:\s*@[\wÀ-ÿ]+)*\s*(?:📌|❓)/, RE_PERG = /^(?:\s*@[\wÀ-ÿ]+)*\s*❓/, RE_PIN_CANCELA = /^(?:\s*@[\wÀ-ÿ]+)*\s*📌\s*cancelad/i, ARQ_FIXAS = 'casa/fixas.json';
-const nomeCita = it => it.from === 'may' ? 'Você' : (GRUPO[it.quem] ? GRUPO[it.quem].nome : 'Lyra');
+const nomeCita = it => it.from === 'may' ? 'Você' : it.semNome ? SEM_NOME.nome : (GRUPO[it.quem] ? GRUPO[it.quem].nome : 'Lyra');
 const baseFixa = (nome, trecho) => String(nome).replace(/\s*\(.*\)$/, '').toLowerCase() + '|' + String(trecho).trim();
 const chaveDe = it => baseFixa(nomeCita(it), trechoDe(it)) + '|' + (it.day || '') + ' ' + (it.time || '');
 let FIXAS = {}, fixasLidas = false, fixasProntas = false, fixaLocal = [];   // prontas = o fixas.json já chegou: antes disso nada vai pro topo (piscava fixa já solta, May 07/11/2026 09:56)
@@ -2820,7 +2829,7 @@ function mostraFixa(items, fila) {   // cópia do balão no topo (o original fic
 }
 function responder(it) {
   if (!it) { respondendo = null; citando.hidden = true; return; }
-  const nome = it.from === 'may' ? 'Você' : (GRUPO[it.quem] ? GRUPO[it.quem].nome : 'Lyra');
+  const nome = nomeCita(it);
   const trecho = trechoDe(it);
   respondendo = { nome, trecho };
   citando.style.setProperty('--quem', corDe(nome));
@@ -3295,7 +3304,7 @@ async function lerArquivoCacheavel(arq) {
   throw erro;
 }
 function previaDe(it) {
-  const quem = it.from === 'may' ? 'Você: ' : (GRUPO[it.quem] ? GRUPO[it.quem].nome + ': ' : '');
+  const quem = it.from === 'may' ? 'Você: ' : it.semNome ? SEM_NOME.nome + ': ' : (GRUPO[it.quem] ? GRUPO[it.quem].nome + ': ' : '');
   const t = it.audio ? '\u0001mic\u0001Áudio' : (it.foto ? '\u0001cam\u0001' + (it.text || 'Foto') : it.text);
   return quem + semMarkdown(String(t || '')).replace(/\s+/g, ' ').trim();
 }
