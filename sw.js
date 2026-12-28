@@ -63,7 +63,8 @@ self.addEventListener('fetch', e => {
       if (!r.ok) return r;
       const c = await caches.open(CACHE_PAGINAS), tag = r.headers.get('etag');
       if (tag) { const tem = await c.match(chave); if (tem && tem.headers.get('etag') === tag) return r; }
-      if (!chave.endsWith('/app.html') || versaoDe(await r.clone().text()) === VERSAO) await c.put(chave, r.clone());
+      // Não coube no aparelho = a resposta boa da rede vale assim mesmo. Corpo que caiu no meio (erro de rede) continua indo pra cópia guardada
+      if (!chave.endsWith('/app.html') || versaoDe(await r.clone().text()) === VERSAO) await c.put(chave, r.clone()).catch(err => { if (/^(TypeError|AbortError|NetworkError)$/.test(err && err.name)) throw err; reg('guardar ' + u.pathname, err); });
       return r;
     });
     e.waitUntil(rede.catch(err => { reg('rede ' + u.pathname, err); }));

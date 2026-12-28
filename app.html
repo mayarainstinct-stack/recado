@@ -12787,18 +12787,34 @@ const VERSAO = (document.querySelector('meta[name="app-versao"]') || {}).content
   if (VERSAO) store.set('versao-vista', VERSAO); }
 // Número publicado: versao.txt (18 bytes, o sw não guarda). Sem ele (404, conteúdo estranho ou rede), volta a ler o app.html inteiro, como antes (D3, 28/12/2026)
 async function versaoPublicada() {
-  const falhou = (e, st) => { if (navigator.onLine !== false) registraErro('atualização: ler versao.txt', e, st); };
-  try { const v = await fetch('versao.txt', { cache: 'no-store' });
+  const falhou = (e, st) => registraSeDefeito('atualização: ler versao.txt', e, st);
+  try { const v = await daRede(fetch('versao.txt', { cache: 'no-store' }));
     if (!v.ok) falhou(new Error('HTTP ' + v.status), v.status);
-    else { const t = (await v.text()).trim(); if (/^\d{4}-\d\d-\d\d\.\d+$/.test(t)) return t; falhou(new Error('não veio um número de versão')); }
+    else { const t = (await daRede(v.text())).trim(); if (/^\d{4}-\d\d-\d\d\.\d+$/.test(t)) return t; falhou(new Error('não veio um número de versão')); }
   } catch (e) { falhou(e); }
-  const r = await fetch('app.html', { cache: 'no-cache' }); if (!r.ok) throw Object.assign(new Error('app.html HTTP ' + r.status), { status: r.status });
-  return ((await r.text()).match(/<meta name="app-versao" content="([^"]+)"/) || [])[1] || '';
+  return appPublicado();
+}
+// Falha que vem do fetch/text é rede ("Load failed" na volta do 2º plano é esperado) e não vai pro anel; o resto é defeito e vai com a causa (R2, 28/12/2026)
+function daRede(p) { return p.catch(e => { e.rede = true; throw e; }); }
+function registraSeDefeito(onde, e, st) { if (!(e && e.rede) && navigator.onLine !== false) registraErro(onde, e, st); }
+async function appPublicado() {   // o mesmo pedido que a casca faz ao recarregar
+  const r = await daRede(fetch('app.html', { cache: 'no-cache' })); if (!r.ok) throw Object.assign(new Error('app.html HTTP ' + r.status), { status: r.status });
+  return ((await daRede(r.text())).match(/<meta name="app-versao" content="([^"]+)"/) || [])[1] || '';
+}
+// versao.txt (18 bytes) passa num 4G em que o app.html não passa, e recarregar abria a MESMA versão. Só devolve um caminho se a nova ABRE: já guardada pelo sw dela
+// (e a cópia velha apagada) ou chegando agora. Cada caminho recarrega 1 vez por versão, então nunca em laço (R1, 28/12/2026)
+async function caminhoDaNova(pub) {
+  const tentado = c => sessionStorage.getItem('recarga-' + c + '-' + pub);
+  if (typeof caches !== 'undefined' && !tentado('guardada') && !(await caches.has('recados-paginas-' + VERSAO)) && await caches.has('recados-paginas-' + pub)
+    && await (await caches.open('recados-paginas-' + pub)).match('app.html')) return 'recarga-guardada-' + pub;
+  if (tentado('rede')) return '';
+  const v = await appPublicado();
+  return v && v !== VERSAO ? 'recarga-rede-' + pub : '';
 }
 async function versaoNova() {
-  try { const pub = await versaoPublicada(), nova = !!(pub && VERSAO && pub !== VERSAO);
-    if (nova) swPronto.then(r => r && r.update()).catch(e => registraErro('atualização: buscar a versão ' + pub, e));   // instala a versão nova inteira mesmo sem recarregar agora (algo pela metade): a próxima abertura sem internet já vem completa
-    return nova; } catch (e) { if (navigator.onLine !== false) registraErro('atualização: conferir a versão', e, e && e.status); return false; }
+  try { const pub = await versaoPublicada(); if (!pub || !VERSAO || pub === VERSAO) return '';
+    swPronto.then(r => r && r.update()).catch(e => registraErro('atualização: buscar a versão ' + pub, e));   // instala a versão nova inteira mesmo sem recarregar agora (algo pela metade): a próxima abertura sem internet já vem completa
+    return await caminhoDaNova(pub); } catch (e) { registraSeDefeito('atualização: conferir a versão', e, e && e.status); return ''; }
 }
 function nadaPendente() {
   const ativo = document.activeElement;
@@ -12811,7 +12827,7 @@ let saiuEm = 0;
 function voltouPraPagina(longe) {
   if (!token || chaveVencida) return;
   (FILE ? load() : carregaLista()).catch(() => {}); buscaRapido(); checaStatus();
-  if (longe && Date.now() - pushEm > 5000) versaoNova().then(nova => { if (nova && nadaPendente()) location.reload(); });
+  if (longe && Date.now() - pushEm > 5000) versaoNova().then(como => { if (como && nadaPendente()) { sessionStorage.setItem(como, '1'); location.reload(); } }).catch(e => registraErro('atualização: recarregar', e));
 }
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') { saiuEm = Date.now(); return; }
