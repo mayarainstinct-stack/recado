@@ -4015,13 +4015,13 @@ async function pedeReligar(pc, robo) {
   store.set('religar-id-' + pc, id); return id;
 }
 function esperaReligar(pc, id, robo, msg, reenvia, fim) {   // v726 04/12/2026: o vigia recusa o 1º pedido com o robô vivo; o app lê resultado-<PC>.txt a cada 15 s por até 3 min e pergunta antes de forçar
-  const vez = msg._religar = id; let n = 0; msg.classList.remove('err'); msg.textContent = 'Enviado, esperando o PC...';
+  const vez = msg._religar = id; let n = 0, erroL = null; msg.classList.remove('err');   // P5-16: erroL = por que a última leitura da resposta falhou (404 = o PC ainda não escreveu) msg.textContent = 'Enviado, esperando o PC...';
   const acaba = (t, err) => { msg.textContent = t; msg.classList.toggle('err', !!err); if (fim) fim(); };
   const olha = async () => {
     if (msg._religar !== vez) return;
-    let l = null; try { l = (await lerArquivo('casa/pcs/remoto/resultado-' + pc + '.txt')).split(/\r?\n/).filter(x => x.includes(' ' + id + ' ')).pop(); } catch (e) {}
+    let l = null; try { l = (await lerArquivo('casa/pcs/remoto/resultado-' + pc + '.txt')).split(/\r?\n/).filter(x => x.includes(' ' + id + ' ')).pop(); erroL = null; } catch (e) { erroL = e && e.status === 404 ? null : e || {}; }
     if (msg._religar !== vez) return;
-    if (!l) { if (++n < 12) setTimeout(olha, 15000); else acaba('O PC não respondeu ainda.', true); return; }
+    if (!l) { if (++n < 12) setTimeout(olha, 15000); else acaba(erroL ? msgErro(erroL, 'ler a resposta do PC') + ' O pedido foi enviado: olha o PC daqui a pouco.' : 'O PC não respondeu ainda.', true); return; }
     const m = l.match(/religar-robo\s*([^\s:]*)\s*:\s*(.*)$/) || [], nome = m[1] || robo, res = (m[2] || '').trim();
     if (/^ok\b/.test(res)) return acaba('Reiniciando ' + nome + ' (conversa nova)...');
     const v = res.match(/vivo:\s*(.*?)\s*(;\s*repita.*)?$/);
