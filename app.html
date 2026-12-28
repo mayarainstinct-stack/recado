@@ -6101,19 +6101,13 @@ const cidNovo = () => Date.now().toString(36) + Math.random().toString(36).slice
 const achou = x => { if (!x) throw { sumiu: true }; return x; };   // M4 (28/12): dentro da muda do gravaJson: o item que ia mudar tem de estar no arquivo relido
 // M4 (28/12): a muda que não acha o item que ia mudar lança { sumiu: true }. Antes ela saía calada, o arquivo ficava igual e isso contava como "já gravado" (v831): a tela mostrava feito e nada tinha sido gravado.
 // Relê uma vez antes de desistir (leitura atrasada do GitHub logo depois de outra gravação); continuou sem o item = falha com mensagem própria (msgErro), sem gravar.
-// M3 (28/12): uma fila por arquivo. Duas gravações seguidas no mesmo arquivo chegam na ordem dos toques (antes a 2ª lia o arquivo sem a 1ª e a tela ficava diferente dele).
-// A falha de uma não segura nem derruba a seguinte; uma presa só segura a seguinte por ESPERA_FILA, e depois ela segue sem esperar (o 409 refaz, como antes).
-const filaArq = new Map(); let ESPERA_FILA = 30000;
-async function gravaJson(arq, muda, msg, inicial) {
-  const anterior = filaArq.get(arq); let solta; const minha = new Promise(r => { solta = r; }); filaArq.set(arq, minha);
-  gravandoN++;   // na fila já conta como gravando: a atualização automática e a saída pra outra página esperam
-  try {
-    // setTimeout 0: quem pediu a anterior lê o motivo da falha dela (msgGrava) antes de esta começar e limpar
-    if (anterior) await new Promise(r => { const t = setTimeout(r, ESPERA_FILA); anterior.then(() => { clearTimeout(t); setTimeout(r, 0); }); });
-    return await gravaJsonJa(arq, muda, msg, inicial);
-  } finally { gravandoN--; solta(); if (filaArq.get(arq) === minha) filaArq.delete(arq); }
-}
-async function gravaJsonJa(arq, muda, msg, inicial) {   // lê o JSON mais novo com o sha, aplica a mudança e grava; 409 = alguém gravou junto, refaz em cima do novo
+// M3 (28/12): uma fila por arquivo (gravaJson.filas). Duas gravações seguidas no mesmo arquivo chegam na ordem dos toques (antes a 2ª lia o arquivo sem a 1ª e a tela ficava diferente dele).
+// A falha de uma não segura nem derruba a seguinte; uma presa só segura a seguinte por 15 s (gravaJson.espera), e depois ela segue sem esperar (o 409 refaz, como antes).
+async function gravaJson(arq, muda, msg, inicial) {   // lê o JSON mais novo com o sha, aplica a mudança e grava; 409 = alguém gravou junto, refaz em cima do novo
+  const filas = gravaJson.filas || (gravaJson.filas = new Map()), anterior = filas.get(arq); let solta; const minha = new Promise(r => { solta = r; }); filas.set(arq, minha);
+  gravandoN++; try {   // na fila já conta como gravando: a atualização automática e a saída pra outra página esperam
+  // setTimeout 0: quem pediu a anterior lê o motivo da falha dela (msgGrava) antes de esta começar e limpar
+  if (anterior) await new Promise(r => { const t = setTimeout(r, gravaJson.espera || 15000); anterior.then(() => { clearTimeout(t); setTimeout(r, 0); }); });
   ultimaFalhaGrava = null;
   let mandado = null;   // S5/MU3 (28/12): o conteúdo do último PUT desta chamada que ficou sem resposta boa
   const copia = d => { if (DADOS_OK.test(arq)) dadoGuarda(arq, JSON.stringify(d, null, 1) + '\n'); return d; };   // C2 (28/12): o que acabou de ser gravado vira a cópia deste aparelho na hora (antes só na leitura seguinte: sem internet logo depois, a tela abria sem a última anotação). Falha ao guardar a cópia não desfaz a gravação: o dadoGuarda registra no Diagnóstico
@@ -6134,6 +6128,7 @@ async function gravaJsonJa(arq, muda, msg, inicial) {   // lê o JSON mais novo 
     await espera(t);
   }
   return null;
+  } finally { gravandoN--; solta(); if (filas.get(arq) === minha) filas.delete(arq); }
 }
 // v833: dois caminhos de gravação que faltavam na escada (mesma escada, mesmo "repete": só 409, 5xx, rede e demora repetem; 401/403/404 e pedido recusado param na hora).
 // criaArquivo: arquivo NOVO (foto, anexo, conversa). Repetir é seguro: se a 1ª tentativa chegou e só a resposta se perdeu, o 422 "já existe" da repetição vale como feito. Lança o último erro.
