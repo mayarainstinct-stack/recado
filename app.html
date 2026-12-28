@@ -6871,13 +6871,13 @@ function abreMusica(m) {
       return { daQ, seg, vezes, semana, meta, M, minHoje };
     };
     const resumoEstudio = () => {   // painel e Hoje no estúdio (2b): só o que ela cadastrou, nada inventado
-      const mus = vivos('musica'), anda = mus.filter(x => (x.etapa || 1) < NE), fin = mus.filter(x => (x.etapa || 1) >= NE), P = praticaSemana(), agora = new Date(), dias = x => { const q = P.daQ(x.atualizado || x.criado); return q ? Math.floor((agora - q) / 864e5) : 0; };
-      const paradas = anda.filter(x => dias(x) >= 14).sort((a, b) => dias(b) - dias(a)), h0 = new Date(); h0.setHours(0, 0, 0, 0); const prazo = x => x.data ? Math.round((new Date(x.data + 'T00:00') - h0) / 864e5) : null, pl = (n, um, v) => n + ' ' + (n === 1 ? um : v);
+      const mus = vivos('musica'), anda = mus.filter(x => (x.etapa || 1) < NE), fin = mus.filter(x => (x.etapa || 1) >= NE), P = praticaSemana(), agora = new Date(), dias = x => { const q = P.daQ(x.atualizado || x.criado); return q ? Math.floor((agora - q) / 864e5) : null; };
+      const paradas = anda.filter(x => dias(x) == null || dias(x) >= 14).sort((a, b) => (dias(b) ?? -1) - (dias(a) ?? -1)), h0 = new Date(); h0.setHours(0, 0, 0, 0); const prazo = x => x.data ? Math.round((new Date(x.data + 'T00:00') - h0) / 864e5) : null, pl = (n, um, v) => n + ' ' + (n === 1 ? um : v);
       const C = baseCuidar(), cuid = C.inst.flatMap(x => C.servicos(x).map(([sv, rot, dd]) => Object.assign({ x, rot }, C.estado(x, sv, dd)))).filter(e => e.falta != null).sort((a, b) => a.falta - b.falta);
       const sug = [], ja = new Set(), poe = (id, s) => { if (sug.length < 3 && !ja.has(id)) { ja.add(id); sug.push(s); } };
       anda.filter(x => prazo(x) != null && prazo(x) <= 2).sort((a, b) => prazo(a) - prazo(b)).forEach(x => { const n = prazo(x); poe(x.id, { tipo: 'musica', x, tit: x.nome, sub: n < 0 ? 'Prazo passou há ' + pl(-n, 'dia', 'dias') : n === 0 ? 'Prazo é hoje' : 'Prazo em ' + pl(n, 'dia', 'dias') }); });
       anda.filter(x => x.prioridade === 'alta').forEach(x => poe(x.id, { tipo: 'musica', x, tit: x.nome, sub: 'Prioridade alta · ' + (x.falta ? 'Falta: ' + x.falta : ET[(x.etapa || 1) - 1]) }));
-      if (paradas[0]) poe(paradas[0].id, { tipo: 'musica', x: paradas[0], tit: paradas[0].nome, sub: 'Parada há ' + qt(dias(paradas[0]), 'dia', 'dias') + (paradas[0].falta ? ' · Falta: ' + paradas[0].falta : '') });
+      if (paradas[0]) poe(paradas[0].id, { tipo: 'musica', x: paradas[0], tit: paradas[0].nome, sub: (dias(paradas[0]) == null ? 'Parada, sem data' : 'Parada há ' + qt(dias(paradas[0]), 'dia', 'dias')) + (paradas[0].falta ? ' · Falta: ' + paradas[0].falta : '') });
       cuid.filter(e => e.falta <= 7).forEach(e => poe('c-' + e.x.id + e.rot, { tipo: 'manut', tit: e.rot + ' · ' + e.x.nome, sub: e.falta < 0 ? 'Atrasado ' + pl(-e.falta, 'dia', 'dias') : e.falta === 0 ? 'É pra hoje' : 'Em ' + pl(e.falta, 'dia', 'dias') }));
       const quando = x => P.daQ(x.atualizado || x.criado), ult = d.itens.filter(x => !x.apagado && quando(x)).sort((a, b) => quando(b) - quando(a))[0], grav = mus.filter(x => x.audio && P.daQ(x.criado)).sort((a, b) => P.daQ(b.criado) - P.daQ(a.criado))[0];
       const ideias = vivos('ideia'), recentes = ideias.filter(x => P.daQ(x.criado)).sort((a, b) => P.daQ(b.criado) - P.daQ(a.criado)).concat(ideias.filter(x => !P.daQ(x.criado)).reverse()).slice(0, 3);
@@ -11502,15 +11502,15 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
     // #557 (May 02/12 10:57 "aparecer o novo se eu não tiver entrado dentro da página"): NOVO = entrou depois da última vez que ela abriu; o visto vai no reels-may.json (vistos.itens[chave] e vistos.proj[id] = chaves que existiam quando ela entrou), vale no celular e no PC
     // Sigma 10:59: capa apaga ao ENTRAR no projeto, item só ao abrir ele; junta e grava no máx 1 vez a cada 30 s ou ao sair; sem rede fica guardado no aparelho e vai depois
     const RL_PEND = 'rl-vistos-pend', rlPendLe = () => { try { const j = JSON.parse(store.get(RL_PEND) || 'null'); return j && j.itens ? j : { itens: {}, proj: {} }; } catch (e) { return { itens: {}, proj: {} }; } };
-    let rlPend = rlPendLe(), rlPendT = null;
+    let rlPend = rlPendLe(), rlPendT = null, rlTent = 0;
     const rlVis = () => (RM && RM.vistos) || null, rlVisto = k => !!(((rlVis() || {}).itens || {})[k] || rlPend.itens[k]);
     const rlChaves = p => rlItens(p).map(([q, t]) => rlChave(q, t));
     const rlProjNovo = p => { if (!rlVis()) return false; const ja = new Set([...(((rlVis() || {}).proj || {})[p.id] || []), ...(rlPend.proj[p.id] || [])]); return rlChaves(p).some(k => !rlVisto(k) && !ja.has(k)); };
     const rlGravaVistos = async () => {
       clearTimeout(rlPendT); rlPendT = null; const pe = JSON.parse(JSON.stringify(rlPend)); if (!Object.keys(pe.itens).length && !Object.keys(pe.proj).length) return;
       const nv = await gravaJson(RM_ARQ, dd => { const v = dd.vistos = dd.vistos || {}; v.itens = Object.assign(v.itens || {}, pe.itens); v.proj = v.proj || {}; Object.entries(pe.proj).forEach(([id, ks]) => { v.proj[id] = [...new Set([...(v.proj[id] || []), ...ks])]; }); }, 'Reels: visto pelo app', { decisoes: {} });
-      if (!nv) { rlPendT = setTimeout(rlGravaVistos, 30000); return; }
-      RM = nv; Object.keys(pe.itens).forEach(k => { if (rlPend.itens[k] === pe.itens[k]) delete rlPend.itens[k]; }); Object.entries(pe.proj).forEach(([id, ks]) => { const r = (rlPend.proj[id] || []).filter(k => !ks.includes(k)); if (r.length) rlPend.proj[id] = r; else delete rlPend.proj[id]; });
+      if (!nv) { const e = ultimaFalhaGrava || {}; if ((e.rede || repete(e)) && rlTent < 3) rlPendT = setTimeout(rlGravaVistos, [30000, 120000, 600000][rlTent++]); return; }   // B9 (F12): no máximo 3 novas tentativas, e só do que passa sozinho
+      rlTent = 0; RM = nv; Object.keys(pe.itens).forEach(k => { if (rlPend.itens[k] === pe.itens[k]) delete rlPend.itens[k]; }); Object.entries(pe.proj).forEach(([id, ks]) => { const r = (rlPend.proj[id] || []).filter(k => !ks.includes(k)); if (r.length) rlPend.proj[id] = r; else delete rlPend.proj[id]; });
       store.set(RL_PEND, Object.keys(rlPend.itens).length || Object.keys(rlPend.proj).length ? JSON.stringify(rlPend) : '');
     };
     window.rlGravaVistosAt = rlGravaVistos; if (!window.rlVistoOuve) { window.rlVistoOuve = 1; const sai = () => { if (window.rlGravaVistosAt) window.rlGravaVistosAt(); }; addEventListener('pagehide', sai); document.addEventListener('visibilitychange', () => { if (document.hidden) sai(); }); }
@@ -11519,13 +11519,14 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
       if (proj) { const ja = new Set([...(((rlVis() || {}).proj || {})[proj[0]] || []), ...(rlPend.proj[proj[0]] || [])]), nov = proj[1].filter(k => !ja.has(k)); if (nov.length) { rlPend.proj[proj[0]] = [...(rlPend.proj[proj[0]] || []), ...nov]; mudou = true; } }
       if (!mudou) return; store.set(RL_PEND, JSON.stringify(rlPend)); if (!rlPendT) rlPendT = setTimeout(rlGravaVistos, 30000); rlAbas();
     };
-    const rlLeg = p => ({ ...p.legenda, id: 'legenda', nome: 'Legenda' }), rlLegTx = p => (((RM && RM.legendas) || {})[p.id] || {}).texto || p.legenda.texto;   // #484: a edição dela fica no reels-may.json e vale por cima
+    const rlLeg = p => ({ ...p.legenda, id: 'legenda', nome: 'Legenda' }), rlLegTx = p => { const ed = ((RM && RM.legendas) || {})[p.id] || {}, do_robo = (p.legenda || {}).texto; return (ed.usa === 'nova' && do_robo) || ed.texto || do_robo || ''; };   // #484: a edição dela fica no reels-may.json e vale por cima (até ela mandar usar a nova)
+    const rlLegNova = (leg, ed) => !!(leg && ed && !leg.dela && ed.usa !== 'nova' && leg.texto && leg.texto !== ed.texto && (leg.versao || 1) > Math.max(ed.versao ?? 1, ed.viu || 0));   // M2 (F12): o robô escreveu versão mais nova que a que o texto dela cobria
     // 01/12/2026 (May): projeto com VÁRIOS vídeos ("videos": [{id, titulo, duracao_s, video, historico...}]); projeto antigo só com "video" segue igual.
     // Cada vídeo vira um "mini-projeto" (rlPv) com o id do vídeo: decisão, narração e legenda ficam na chave do vídeo (id antigo = decisões já gravadas valem). Menor primeiro; sem duração vai pro fim.
     const rlDur = v => v.duracao_s > 0 ? v.duracao_s : Infinity;
     const rlPv = p => (p.videos || []).filter(v => v && v.id && v.video && !v.apagado && !v.arquivado).map((v, i) => ({ v, i })).sort((a, b) => (rlDur(a.v) - rlDur(b.v)) || a.i - b.i).map(({ v }) => {
       const leg = ((RM && RM.legendas) || {})[v.id];
-      return { ...p, id: v.id, titulo: p.titulo + ' · ' + v.titulo, _vtitulo: v.titulo, _dur: v.duracao_s, video: v.video, videos: undefined, capa: v.capa, nota: v.nota, historico: v.historico, parte: v.parte, trilhas: v.trilhas, legenda: v.legenda || (leg ? { texto: leg.texto, versao: 1, dono: v.video.dono || 'Hermes' } : undefined), _pai: p };
+      return { ...p, id: v.id, titulo: p.titulo + ' · ' + v.titulo, _vtitulo: v.titulo, _dur: v.duracao_s, video: v.video, videos: undefined, capa: v.capa, nota: v.nota, historico: v.historico, parte: v.parte, trilhas: v.trilhas, legenda: v.legenda || (leg ? { texto: leg.texto, versao: 1, dono: v.video.dono || 'Hermes', dela: true } : undefined), _pai: p };
     });
     const rlItens = p => p.videos ? rlPv(p).flatMap(rlItens) : (p.video ? [[p, null]] : []).concat((p.trilhas || []).map(t => [p, t]), p.legenda && !p._dela ? [[p, rlLeg(p)]] : []);
     const dn = s => String(s || '').split(' ')[0].split('/').reverse().join('');
@@ -11533,7 +11534,7 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
     const rlPara = () => { if (rlTocando) { rlTocando.pause(); rlTocando = null; } document.querySelectorAll('.rl-play.on').forEach(x => { x.classList.remove('on'); x.innerHTML = svg('play'); }); };
     const rlProjetos = () => {   // #492: os do reels.json (Hermes/Orfeu) + os que ela cria no app (reels-may.json); mesmo id = vale o do reels.json, nada duplica
       const base = (RL && RL.projetos) || [], ids = new Set(base.map(x => x.id)), leg = (RM && RM.legendas) || {};
-      return base.map(x => x.legenda || !leg[x.id] ? x : { ...x, legenda: { texto: leg[x.id].texto, versao: 1, dono: (x.video && x.video.dono) || 'Hermes' } }).concat(((RM && RM.projetos) || []).filter(x => !ids.has(x.id)).map(x => ({ ...x, _dela: true, legenda: leg[x.id] ? { texto: leg[x.id].texto, versao: 1, dono: 'Hermes' } : null })));
+      return base.map(x => x.legenda || !leg[x.id] ? x : { ...x, legenda: { texto: leg[x.id].texto, versao: 1, dono: (x.video && x.video.dono) || 'Hermes', dela: true } }).concat(((RM && RM.projetos) || []).filter(x => !ids.has(x.id)).map(x => ({ ...x, _dela: true, legenda: leg[x.id] ? { texto: leg[x.id].texto, versao: 1, dono: 'Hermes', dela: true } : null })));
     };
     const rlNovo = () => {   // #492: só o nome; vazio ou repetido não cria (Sigma 00:06)
       const ops = elD('div', 'pp-ops'), inp = elD('input', 'rl-ta rl-nome-in'), msg = elD('small', 'rl-novo-msg');
@@ -11549,7 +11550,7 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
         const nv = await gravaJson(RM_ARQ, dd => { dd.projetos = dd.projetos || []; if (!dd.projetos.some(x => x.id === id)) dd.projetos.push({ id, titulo: nome, data: hoje, criado: edAgora(), ...(RL_TIPO[rlAbaAt()] !== 'reel' ? { tipo: RL_TIPO[rlAbaAt()] } : {}) }); }, 'Reels: projeto novo ' + id + ' pelo app', { decisoes: {} });
         if (!nv) { sim.disabled = false; sim.textContent = 'Criar'; showNote(msgGrava('criar o projeto'), true); return; }
         RM = nv; p.fecha(); rlMonta();
-        gravaLinha(GERAL.arq, '- [' + stamp(new Date()) + '] @Hermes Projeto novo no Estúdio de criação: "' + nome + '" (id ' + id + '), ainda sem vídeo. Quando tiver o vídeo, cria no reels.json com esse MESMO id que o app junta os dois.');
+        rlAvisa('Hermes', 'Projeto novo no Estúdio de criação: "' + nome + '" (id ' + id + '), ainda sem vídeo. Quando tiver o vídeo, cria no reels.json com esse MESMO id que o app junta os dois.');
         const pn = rlProjetos().find(x => x.id === id); if (pn) rlAbre(pn);
       });
       inp.onkeydown = e => { if (e.key === 'Enter') sim.click(); }; inp.oninput = () => { msg.textContent = ''; };
@@ -11568,22 +11569,22 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
       for (const k of await c.keys()) {
         let pt = ''; try { pt = decodeURI(new URL(k.url).pathname); } catch (e) { pt = new URL(k.url).pathname; } if (!/^\/_(video|foto)\//.test(pt)) continue;   // chave com % estranho não derruba a conta
         let r = null; if (!/^\/_video\//.test(pt) && !/\.(mp4|mov|m4v|webm)$/i.test(pt)) { r = await c.match(k); if (!r || !/^video\//i.test(r.headers.get('content-type') || '')) continue; }
-        let n = tam[k.url]; if (!n) { try { r = r || await c.match(k); n = +(r && r.headers.get('x-tam')) || (r ? (await r.blob()).size : 0); } catch (e) { n = 0; } }
+        let n = tam[k.url]; if (!n) { try { r = r || await c.match(k); n = +(r && r.headers.get('x-tam')) || (r ? (await r.blob()).size : 0); } catch (e) { n = 0; registraErro('reels: medir vídeo guardado', e); } }
         out.push({ k, n, uso: uso[k.url] || 0 });
       }
       rlGuardaMapa(RL_TAM, Object.fromEntries(out.map(x => [x.k.url, x.n]))); return { c, out };
     };
-    const rlTeto = async fica => { try { const { c, out } = await rlGuardados(), uso = rlMapa(RL_USO); let tot = out.reduce((s, x) => s + x.n, 0); for (const x of out.sort((a, b) => a.uso - b.uso)) { if (tot <= RL_TETO) break; if (x.k.url === fica) continue; await c.delete(x.k); delete uso[x.k.url]; tot -= x.n; } rlGuardaMapa(RL_USO, uso); } catch (e) {} };
+    const rlTeto = async fica => { try { const { c, out } = await rlGuardados(), uso = rlMapa(RL_USO); let tot = out.reduce((s, x) => s + x.n, 0); for (const x of out.sort((a, b) => a.uso - b.uso)) { if (tot <= RL_TETO) break; if (x.k.url === fica) continue; await c.delete(x.k); delete uso[x.k.url]; tot -= x.n; } rlGuardaMapa(RL_USO, uso); } catch (e) { registraErro('reels: limite de vídeos guardados', e); } };
     const rlSai = (el, fim) => { if (el.classList.contains('rl-sai')) return; el.classList.add('rl-sai'); setTimeout(() => { el.remove(); if (fim) fim(); }, 260); };   // Sigma 08:13 (nada aparece nem some do nada): entra deslizando da direita e sai voltando pra direita, sem fade
     const rlLimpa = async () => {   // botão à vista embaixo à direita (Sigma 07:45): apaga do celular só as cópias dos vídeos; o Estúdio e o repo ficam e abrir de novo baixa outra vez
       const eu = rlLimpa.n = (rlLimpa.n || 0) + 1; if (!('caches' in window)) return;
-      let g; try { g = await rlGuardados(); } catch (e) { return; }
+      let g; try { g = await rlGuardados(); } catch (e) { registraErro('reels: conferir vídeos guardados', e); return; }
       if (eu !== rlLimpa.n) return;
       const { c, out } = g, tot = out.reduce((s, x) => s + x.n, 0), atual = lugar.firstElementChild;
       if (!out.length) { if (atual && !atual.classList.contains('rl-limpa')) return; const z = elD('p', 'rl-limpa-zero'); z.append(elD('b', '', 'Vídeos baixados'), elD('small', '', '0 MB no celular')); z.setAttribute('role', 'status'); if (!atual) lugar.replaceChildren(z); else if (!atual.disabled) rlSai(atual, () => lugar.replaceChildren(z)); return; }   // May 08:21/08:22 ("não to vendo"): sempre à vista com quanto tem baixado, mesmo zerado; a pílula de MB livres fica os 4 s dela
       const b = bt('rl-bt rec rl-limpa', '', () => {
         const ops = elD('div', 'pp-ops'); let p;
-        const sim = bt('pp-op rec', 'Apagar', async () => { if (!p.fecha()) return; b.disabled = true; b.replaceChildren(elD('b', '', 'Limpando...')); await Promise.all(out.map(x => c.delete(x.k).catch(() => {}))); Object.keys(rlVideos).forEach(k => { try { URL.revokeObjectURL(rlVideos[k]); } catch (e) {} delete rlVideos[k]; }); const ok = elD('p', 'rl-limpa-ok'); ok.append(elD('b', '', rlTamTx(tot) + ' livres'), elD('small', '', 'no celular')); ok.setAttribute('role', 'status'); rlSai(b, () => { lugar.replaceChildren(ok); setTimeout(() => { if (ok.isConnected) rlSai(ok, rlLimpa); }, 4000); }); });
+        const sim = bt('pp-op rec', 'Apagar', async () => { if (!p.fecha()) return; b.disabled = true; b.replaceChildren(elD('b', '', 'Limpando...')); const saiu = await Promise.all(out.map(x => c.delete(x.k).then(() => true, e => { registraErro('reels: apagar vídeo guardado', e); return false; }))), ficou = saiu.filter(v => !v).length; if (ficou) showNote((ficou === 1 ? '1 vídeo não saiu' : ficou + ' vídeos não saíram') + ' do celular. Toca em Limpar de novo.', true); if (ficou === out.length) { b.disabled = false; rlLimpa(); return; } Object.keys(rlVideos).forEach(k => { try { URL.revokeObjectURL(rlVideos[k]); } catch (e) {} delete rlVideos[k]; }); const ok = elD('p', 'rl-limpa-ok'); ok.append(elD('b', '', rlTamTx(out.reduce((s, x, i) => s + (saiu[i] ? x.n : 0), 0)) + ' livres'), elD('small', '', 'no celular')); ok.setAttribute('role', 'status'); rlSai(b, () => { lugar.replaceChildren(ok); setTimeout(() => { if (ok.isConnected) rlSai(ok, rlLimpa); }, 4000); }); });
         ops.style.marginTop = '16px'; ops.append(bt('pp-op volta-nao', 'Agora não', () => p.fecha()), sim); p = abrePopup({ tema: 'rl-pop', x: false, teclado: false, titulo: 'Apagar do celular ' + (out.length === 1 ? 'o vídeo baixado' : 'os ' + out.length + ' vídeos baixados') + ' (' + rlTamTx(tot) + ')?', corpo: [elD('p', 'p-nota', 'O Estúdio fica igual; os salvos em HD ficam em Arquivos > Downloads e saem por lá.'), ops] }); p.ov.style.setProperty('--c', '#D6245F'); rlTema(p.ov);
       });
       b.append(elD('b', '', 'Limpar vídeos'), elD('small', '', rlTamTx(tot) + ' no celular')); b.setAttribute('aria-label', 'Limpar do celular ' + out.length + (out.length === 1 ? ' vídeo baixado, ' : ' vídeos baixados, ') + rlTamTx(tot)); if (atual && atual.classList.contains('rl-limpa') && !atual.disabled) { b.classList.add('rl-fica'); atual.replaceWith(b); } else if (!atual) lugar.replaceChildren(b); else if (atual.classList.contains('rl-limpa-zero')) rlSai(atual, () => lugar.replaceChildren(b));
@@ -11627,30 +11628,37 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
       if (Object.keys(rlPend.itens).length || Object.keys(rlPend.proj).length) rlPendT = rlPendT || setTimeout(rlGravaVistos, 3000);   // ficou guardado sem rede: manda agora
       rlAbas();   // #557: redesenha as abas também (o número de NOVO só existe depois de ler os JSON); rlAbas chama o rlMonta
     };
+    const rlAvisa = async (dono, linha) => {   // B2 (F12): a decisão fica gravada; se o aviso ao robô não foi, ela fica sabendo
+      if (!await gravaLinha(GERAL.arq, '- [' + stamp(new Date()) + '] @' + dono + ' ' + linha)) showNote('Ficou guardado, mas o aviso ao ' + dono + ' não foi: ' + msgGrava('mandar o aviso') + ' Avisa pela Geral.', true);
+    };
     const rlGrava = async (p, t, novo, repinta, desfazendo) => {
       const k = rlChave(p, t), ant = rlDec(p, t), ver = (t || p.video).versao || 1, nome = (t ? (t.id === 'legenda' ? 'legenda' : 'trilha "' + t.nome + '"') : 'vídeo') + ' de ' + p.titulo + ' (versão ' + ver + ')', dono = t ? (t.dono || 'Orfeu') : (p.video.dono || 'Hermes');
       const nv = await gravaJson(RM_ARQ, dd => { dd.decisoes = dd.decisoes || {}; if (novo) dd.decisoes[k] = novo; else delete dd.decisoes[k]; }, 'Reels: ' + (desfazendo ? 'desfez ' : novo.status === 'aprovado' ? 'aprovou ' : 'pediu ajuste em ') + k + ' pelo app', { decisoes: {} });
-      if (!nv) { showNote(msgGrava('guardar a decisão'), true); return; }
+      if (!nv) { showNote(msgGrava('guardar a decisão'), true); return false; }
       RM = nv; repinta(); rlMonta();
-      const lin = desfazendo ? ' Desfeito no Estúdio de criação: ' + nome + ' (vale o de antes, ignora a linha anterior).' : novo.status === 'aprovado' ? ' Aprovado no Estúdio de criação: ' + nome + '.' : ' Ajuste pedido no Estúdio de criação, ' + nome + ': ' + novo.nota;
-      gravaLinha(GERAL.arq, '- [' + stamp(new Date()) + '] @' + dono + lin);
+      const lin = desfazendo ? 'Desfeito no Estúdio de criação: ' + nome + ' (vale o de antes, ignora a linha anterior).' : novo.status === 'aprovado' ? 'Aprovado no Estúdio de criação: ' + nome + '.' : 'Ajuste pedido no Estúdio de criação, ' + nome + ': ' + novo.nota;
+      rlAvisa(dono, lin);
       if (!desfazendo) edFaixaDesfazer(novo.status === 'aprovado' ? 'Aprovado' : 'Ajuste pedido', () => rlGrava(p, t, ant, repinta, true));
+      return true;
     };
     const rlAjuste = (p, t, repinta) => {
-      const ops = elD('div', 'pp-ops'), ta = elD('textarea', 'rl-ta'); let pp; ta.placeholder = 'Ex.: música mais baixa na fala, trocar a capa'; ta.setAttribute('aria-label', 'O que ajustar');
-      const sim = bt('pp-op rec', 'Mandar', () => { const n = ta.value.trim().replace(/\s+/g, ' '); if (!n) { ta.focus(); return; } if (pp.fecha()) rlGrava(p, t, { status: 'ajuste', quando: edAgora(), nota: n }, repinta); });
-      ops.style.marginTop = '16px'; ops.append(bt('pp-op volta-nao', 'Agora não', () => pp.fecha()), sim); pp = abrePopup({ titulo: 'O que ajustar?', corpo: [ta, ops], tema: 'rl-pop', x: false, teclado: false, sujo: () => !!ta.value.trim(), trava: m => m === 'fora' && !!ta.value.trim() }); pp.ov.style.setProperty('--c', '#D6245F'); rlTema(pp.ov); ta.focus();
+      const ops = elD('div', 'pp-ops'), ta = elD('textarea', 'rl-ta'); let pp; ta.placeholder = 'Ex.: música mais baixa na fala, trocar a capa'; ta.setAttribute('aria-label', 'O que ajustar'); const msg = elD('small', 'rl-novo-msg'); msg.setAttribute('role', 'alert');
+      const sim = bt('pp-op rec', 'Mandar', async () => { const n = ta.value.trim().replace(/\s+/g, ' '); if (!n) { ta.focus(); return; } if (sim.disabled) return; sim.disabled = true; sim.textContent = 'Mandando...'; msg.textContent = '';
+        if (await rlGrava(p, t, { status: 'ajuste', quando: edAgora(), nota: n }, repinta)) { pp.fecha(); return; }
+        sim.disabled = false; sim.textContent = 'Mandar'; msg.textContent = msgGrava('guardar a decisão') + ' O que você escreveu continua aqui.'; });   // M1 (F12): o popup só fecha com a decisão gravada
+      ops.style.marginTop = '16px'; ops.append(bt('pp-op volta-nao', 'Agora não', () => pp.fecha()), sim); pp = abrePopup({ titulo: 'O que ajustar?', corpo: [ta, msg, ops], tema: 'rl-pop', x: false, teclado: false, sujo: () => !!ta.value.trim(), trava: m => m === 'fora' && !!ta.value.trim() }); pp.ov.style.setProperty('--c', '#D6245F'); rlTema(pp.ov); ta.focus();
     };
-    const rlCopia = s => { const velho = () => { let ok = false; const ta = elD('textarea'); try { ta.value = s; ta.style.cssText = 'position:fixed;top:-9999px;left:-9999px'; document.body.append(ta); ta.focus(); ta.select(); ok = document.execCommand('copy') === true; } catch (e) { registraErro('copiar legenda', e); } ta.remove(); showNote(ok ? 'Copiada' : 'Não copiou. Segura o dedo no texto pra selecionar.', !ok); }; try { navigator.clipboard.writeText(s).then(() => showNote('Copiada'), velho); } catch (e) { velho(); } };   // Safari do iPhone: writeText direto no toque, sem await antes
-    const rlEdita = (p, repinta) => {
-      const ops = elD('div', 'pp-ops'), ta = elD('textarea', 'rl-ta rl-ta-leg'); let pp; ta.value = rlLegTx(p); ta.setAttribute('aria-label', 'Legenda'); const veio = ta.value;
+    const rlCopia = s => { const ok = () => showNote('Copiada'), falhou = e => { registraErro('reels: copiar legenda', e); showNote('Não copiou. Segura o dedo no texto pra selecionar.', true); }, velho = () => { const ta = elD('textarea'); try { ta.value = s; ta.style.cssText = 'position:fixed;top:-9999px;left:-9999px'; document.body.append(ta); ta.focus(); ta.select(); const r = document.execCommand('copy'); if (r) ok(); else falhou(new Error('o navegador recusou a cópia')); } catch (e) { falhou(e); } ta.remove(); }; try { navigator.clipboard.writeText(s).then(ok, velho); } catch (e) { velho(); } };   // Safari do iPhone: writeText direto no toque, sem await antes
+    const rlEdita = (p, repinta, molde) => {
+      const leg = p.legenda || molde; const ops = elD('div', 'pp-ops'), ta = elD('textarea', 'rl-ta rl-ta-leg'); let pp; ta.value = rlLegTx(p); ta.setAttribute('aria-label', 'Legenda'); const veio = ta.value, msg = elD('small', 'rl-novo-msg'); msg.setAttribute('role', 'alert');
       const sim = bt('pp-op rec', 'Guardar', async () => {
-        const n = ta.value.trim(); if (!n) { ta.focus(); return; } if (!pp.fecha()) return; if (n === rlLegTx(p)) return;
-        const nv = await gravaJson(RM_ARQ, dd => { dd.legendas = dd.legendas || {}; dd.legendas[p.id] = { texto: n, quando: edAgora(), versao: p.legenda.versao || 1 }; }, 'Reels: editou a legenda de ' + p.id + ' pelo app', { decisoes: {} });
-        if (!nv) { showNote(msgGrava('guardar a legenda'), true); return; }
-        RM = nv; repinta(); gravaLinha(GERAL.arq, '- [' + stamp(new Date()) + '] @' + (p.legenda.dono || 'Orfeu') + ' Legenda editada no Estúdio de criação (' + p.titulo + '): ' + n.replace(/\s+/g, ' '));
+        const n = ta.value.trim(); if (!n) { ta.focus(); return; } if (sim.disabled) return; if (n === rlLegTx(p)) { pp.fecha(); return; }
+        sim.disabled = true; sim.textContent = 'Guardando...'; msg.textContent = '';
+        const nv = await gravaJson(RM_ARQ, dd => { dd.legendas = dd.legendas || {}; const a = dd.legendas[p.id], pend = rlLegNova(leg, a); dd.legendas[p.id] = { texto: n, quando: edAgora(), versao: pend ? a.versao ?? 1 : leg.dela ? 0 : leg.versao || 1, ...(pend && a.viu ? { viu: a.viu } : {}) }; }, 'Reels: editou a legenda de ' + p.id + ' pelo app', { decisoes: {} });
+        if (!nv) { sim.disabled = false; sim.textContent = 'Guardar'; msg.textContent = msgGrava('guardar a legenda') + ' O que você escreveu continua aqui.'; showNote(msgGrava('guardar a legenda'), true); return; }   // M1 (F12)
+        pp.fecha(); p.legenda = leg; RM = nv; repinta(); rlAvisa(leg.dono || 'Orfeu', 'Legenda editada no Estúdio de criação (' + p.titulo + '): ' + n.replace(/\s+/g, ' '));
       });
-      ops.style.marginTop = '16px'; ops.append(bt('pp-op volta-nao', 'Agora não', () => pp.fecha()), sim); pp = abrePopup({ titulo: 'Editar a legenda', corpo: [ta, ops], tema: 'rl-pop', x: false, teclado: false, sujo: () => ta.value !== veio, trava: m => m === 'fora' && ta.value !== veio }); pp.ov.style.setProperty('--c', '#D6245F'); rlTema(pp.ov); ta.focus();
+      ops.style.marginTop = '16px'; ops.append(bt('pp-op volta-nao', 'Agora não', () => pp.fecha()), sim); pp = abrePopup({ titulo: 'Editar a legenda', corpo: [ta, msg, ops], tema: 'rl-pop', x: false, teclado: false, sujo: () => ta.value !== veio, trava: m => m === 'fora' && ta.value !== veio }); pp.ov.style.setProperty('--c', '#D6245F'); rlTema(pp.ov); ta.focus();
     };
     const rlLinha = (p, t, repinta) => {
       const L = elD('section', 'rl-lin'), top = elD('div', 'rl-lin-top'), tx = elD('div'), d = rlDec(p, t), ver = (t || p.video).versao, lg = t && t.id === 'legenda', ed = lg && ((RM && RM.legendas) || {})[p.id];
@@ -11664,9 +11672,18 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
         const pl = bt('rl-play', '', () => tocaEm(0, 'tudo'));
         pl.innerHTML = svg('play'); pl.setAttribute('aria-label', 'Ouvir ' + t.nome); top.append(pl);
       }
-      tx.append(elD('b', '', t ? t.nome : 'Vídeo final'), elD('small', '', [ver ? 'Versão ' + ver + (rlHora((t || p.video).quando) ? ' · ' + rlHora((t || p.video).quando) : '') : '', !sons.length && t && t.obs, ed ? 'Editada por você' : ''].filter(Boolean).join(' · '))); top.append(tx);
+      tx.append(elD('b', '', t ? t.nome : 'Vídeo final'), elD('small', '', [ver ? 'Versão ' + ver + (rlHora((t || p.video).quando) ? ' · ' + rlHora((t || p.video).quando) : '') : '', !sons.length && t && t.obs, ed && ed.usa !== 'nova' ? 'Editada por você' : ''].filter(Boolean).join(' · '))); top.append(tx);
       top.append(elD('span', 'rl-chip ' + (d ? d.status : 'novo'), d ? (d.status === 'aprovado' ? 'Aprovado ' : 'Ajuste ') + d.quando.slice(-5) : 'Pra ver')); L.append(top);
       if (lg) { const lt = elD('p', 'rl-leg curta', rlLegTx(p)); lt.onclick = () => lt.classList.toggle('curta'); L.append(lt); }
+      if (lg && rlLegNova(p.legenda, ed)) {   // M2 (F12): o texto dela continua valendo; a versão nova aparece à parte e ela escolhe
+        const ver2 = p.legenda.versao || 1, muda = f => gravaJson(RM_ARQ, dd => { const x = (dd.legendas || {})[p.id]; if (x) f(x); }, 'Reels: versão nova da legenda de ' + p.id + ' pelo app', { decisoes: {} });
+        const escolhe = async (b, f) => { b.disabled = true; const nv = await muda(f); if (!nv) { b.disabled = false; showNote(msgGrava('guardar a escolha'), true); return false; } RM = nv; repinta(); return true; };
+        const nova = elD('p', 'rl-leg', p.legenda.texto), cx = elD('div', 'rl-ops'); nova.hidden = true;
+        const vb = bt('rl-bt', 'Ver a nova', () => { nova.hidden = !nova.hidden; vb.textContent = nova.hidden ? 'Ver a nova' : 'Esconder a nova'; });
+        const ub = bt('rl-bt', 'Usar a nova', async () => { const antes = { usa: ed.usa, viu: ed.viu }; if (await escolhe(ub, x => { x.usa = 'nova'; x.viu = ver2; })) edFaixaDesfazer('Usando a legenda nova', async () => { const n2 = await muda(x => { for (const [k, v] of Object.entries(antes)) if (v === undefined) delete x[k]; else x[k] = v; }); if (n2) { RM = n2; repinta(); } else showNote(msgGrava('desfazer'), true); }); });
+        const fb = bt('rl-bt', 'Ficar com a minha', () => escolhe(fb, x => { x.viu = ver2; }));
+        cx.append(vb, ub, fb); L.append(elD('p', 'rl-nota', 'O ' + (p.legenda.dono || 'Orfeu') + ' escreveu uma versão nova; o seu texto continua aqui.'), nova, cx);
+      }
       if (sons.length) {   // May 23:26/23:28: 1 linha por som, hora e título; toca na linha = ouve dali (Sigma 23:28); May 23:32: tocando, a linha do tempo anda e o som da vez acende
         const D0 = t.dur || sons[sons.length - 1].t + 1, ls = elD('div', 'rl-sons'), tl = bt('rl-tl', '', null), barra = elD('span', 'rl-tl-fill'), cab = elD('span', 'rl-tl-cab'), hora = elD('span', 'rl-tl-tx', '0,0 / ' + D0.toFixed(1).replace('.', ',')), lis = [];
         tl.setAttribute('aria-label', 'Linha do tempo da trilha'); tl.append(barra, cab);
@@ -11680,20 +11697,29 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
       const ok = d && d.status === 'aprovado', ops = elD('div', 'rl-ops');
       if (lg) ops.append(bt('rl-bt', 'Copiar', () => rlCopia(rlLegTx(p))), bt('rl-bt', 'Editar', () => rlEdita(p, repinta)));
       if (t && !lg) { let pronto = null; const bx = bt('rl-bt rl-bx', 'Baixar', async () => { if (pronto) { await compartilhaUm(pronto, true); return; } const t0 = bx.textContent; bx.textContent = 'Baixando…'; bx.disabled = true; try { const r = await api(apiDe(t.audio), { ...RAW, tempo: 120000 }); if (!r.ok) throw erroDe(r.status, { gh: r.gh }); const nome = t.audio.split('/').pop(); pronto = new File([await r.blob()], nome, { type: 'audio/mp4' }); await compartilhaUm(pronto, true); } catch (e) { showNote(msgCatch('baixar arquivo', e, 'baixar o arquivo'), true); } bx.textContent = t0; bx.disabled = false; }); bx.setAttribute('aria-label', 'Baixar ' + t.nome); ops.append(bx); }   // May 25/11 18:28: baixar a trilha no iPhone pra passar no Suno
-      ops.append(bt('rl-bt' + (d && d.status === 'ajuste' ? ' on' : ''), 'Pedir ajuste', () => rlAjuste(p, t, repinta)), bt('rl-bt rec' + (ok ? ' on' : ''), ok ? 'Aprovado' : 'Aprovar', () => { if (!ok) rlGrava(p, t, { status: 'aprovado', quando: edAgora(), nota: '' }, repinta); }));
+      const k = rlChave(p, t), ab = bt('rl-bt rec' + (ok ? ' on' : ''), ok ? 'Aprovado' : 'Aprovar', async () => { if (ok || rlIndo.has(k)) return; rlIndo.add(k); ab.disabled = true; let foi = false; try { foi = await rlGrava(p, t, { status: 'aprovado', quando: edAgora(), nota: '' }, repinta); } finally { rlIndo.delete(k); if (!foi) { ab.disabled = false; repinta(); } } });
+      ab.disabled = !ok && rlIndo.has(k); ops.append(bt('rl-bt' + (d && d.status === 'ajuste' ? ' on' : ''), 'Pedir ajuste', () => rlAjuste(p, t, repinta)), ab);
       L.append(ops); return L;
     };
-    const rlUrlVideo = async (p, prog) => {   // #487: o play e a narração baixam pelo mesmo caminho (link, sessão, cache do aparelho ou API c/ progresso)
+    const rlIndo = new Set();   // B3 (F12): aprovação em voo (a aba é redesenhada, a trava não pode ficar no botão)
+    const rlUrlVideo = async (p, prog, corta) => {   // B1 (F12): corta = sinal de quem abriu; fechou a tela, o download para
+      const largou = () => { if (corta && corta.aborted) throw Object.assign(new Error('fechado'), { abortado: true }); };   // #487: o play e a narração baixam pelo mesmo caminho (link, sessão, cache do aparelho ou API c/ progresso)
       if (p.video.link) return p.video.link.replace(/([?&])dl=0/, '$1raw=1');
       if (rlVideos[p.video.arquivo]) return rlVideos[p.video.arquivo];
       const arq = p.video.arquivo, chaveV = a => '/_video/' + encodeURI(a) + '@' + (p.video.versao || 1);   // May 21:52: o app recarregou e baixou tudo de novo; agora o vídeo fica guardado no aparelho
-      for (const a of [...new Set([arq, leveDe(arq)])]) { try { const c = 'caches' in window && await caches.open(CACHE_FOTOS), g = c && await c.match(chaveV(a)); if (g) { const u = URL.createObjectURL(await g.blob()); rlVideos[arq] = u; rlUsou(new URL(chaveV(a), location.href).href); return u; } } catch (e) {} }
+      for (const a of [...new Set([arq, leveDe(arq)])]) { try { const c = 'caches' in window && await caches.open(CACHE_FOTOS), g = c && await c.match(chaveV(a)); if (g) { const u = URL.createObjectURL(await g.blob()); rlVideos[arq] = u; rlUsou(new URL(chaveV(a), location.href).href); return u; } } catch (e) { registraErro('reels: ler vídeo guardado', e); } }
       let ver = arq; if (!RE_LEVE.test(arq)) { try { if (await fichaArq(leveDe(arq))) ver = leveDe(arq); } catch (e) { /* sem saber se há leve: toca o do projeto, como antes */ } }   // v858: visualiza na leve
       const chV = chaveV(ver), chU = new URL(chV, location.href).href;
-      const r = await api(apiDe(ver), { ...RAW, cache: 'default', tempo: 900000 }); if (!r.ok) throw erroDe(r.status, { gh: r.gh }); const tot = +r.headers.get('content-length') || 0, rd = r.body && r.body.getReader(), pd = []; let n = 0;
-      if (rd) for (;;) { const { done, value } = await rd.read(); if (done) break; pd.push(value); n += value.length; if (prog) prog(n, tot); }
-      const bl = rd ? new Blob(pd, { type: 'video/mp4' }) : await r.blob(), u = URL.createObjectURL(bl); rlVideos[p.video.arquivo] = u; if ('caches' in window) caches.open(CACHE_FOTOS).then(c => c.put(chV, new Response(bl, { headers: { 'content-type': 'video/mp4', 'x-tam': String(bl.size) } }))).then(() => { rlUsou(chU); return rlTeto(chU); }).then(() => rlLimpa()).catch(() => {});
+      largou(); const r = await api(apiDe(ver), { ...RAW, cache: 'default', tempo: 900000, corta }); if (!r.ok) throw erroDe(r.status, { gh: r.gh }); const tot = +r.headers.get('content-length') || 0, rd = r.body && r.body.getReader(), pd = []; let n = 0;
+      if (rd) try { for (;;) { const { done, value } = await rd.read(); if (done) break; pd.push(value); n += value.length; if (prog) prog(n, tot); } }
+      catch (e) { largou(); const demora = e && e.name === 'AbortError'; throw Object.assign(new Error(demora ? 'timeout' : 'rede: ' + ((e && e.message) || e)), demora ? { timeout: true } : { rede: true }, { recebidos: n, total: tot }); }   // M3 (F12): quanto tinha chegado vai junto
+      const bl = rd ? new Blob(pd, { type: 'video/mp4' }) : await r.blob(), u = URL.createObjectURL(bl); rlVideos[p.video.arquivo] = u; if ('caches' in window) caches.open(CACHE_FOTOS).then(c => c.put(chV, new Response(bl, { headers: { 'content-type': 'video/mp4', 'x-tam': String(bl.size) } }))).then(() => { rlUsou(chU); return rlTeto(chU); }).then(() => rlLimpa()).catch(e => registraErro('reels: guardar vídeo no aparelho', e));
       return u;
+    };
+    const rlNaoBaixou = (p, e) => {   // M3 (F12): diz a causa e registra arquivo, versão, bytes e status
+      const mb = b => Math.round((b || 0) / 1e6), det = p.video.arquivo + ' v' + (p.video.versao || 1) + ', ' + (e.recebidos || 0) + ' de ' + (e.total || '?') + ' bytes, status ' + (e.status || '-') + ': ' + (e.message || e);
+      const tx = msgMidia('reels: baixar vídeo', { message: det, status: e.status, rede: e.rede, timeout: e.timeout, limite: e.limite }, 'baixar o vídeo');
+      return (e.recebidos > 0 ? 'A conexão caiu no meio (' + mb(e.recebidos) + (e.total ? ' de ' + mb(e.total) : '') + ' MB).' : tx) + ' Toca pra tentar de novo.';
     };
     const rlNarra = (p, repinta) => {   // #487 (May 25/11 22:26): ela grava a narração c/ o vídeo passando; vai pro Hermes cortar e organizar
       const ov = elD('div', 'rl-ver rl-nar'), topo = elD('div', 'rl-ver-topo'), tt = elD('div'), xb = elD('button', 'pp-x rl-x'), midia = elD('div', 'rl-ver-midia'), cx = elD('div', 'rl-nar-v'), v = elD('video'), conta = elD('b', 'rl-nar-conta'), baixo = elD('div', 'rl-nar-baixo'), est = elD('p', 'rl-nar-est', 'Baixando o vídeo…'), fone = elD('label', 'rl-nar-fone'), ck = elD('input'), ops = elD('div', 'rl-nar-ops');
@@ -11702,10 +11728,10 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
       v.playsInline = true; v.setAttribute('playsinline', ''); v.muted = true; v.preload = 'auto'; if (p.video) cx.append(v, conta); else { const mi = elD('div', 'rl-nar-semv'); mi.innerHTML = icone('mic'); mi.append(elD('small', '', 'Ainda sem vídeo: grava só a sua voz')); cx.append(mi, conta); } midia.append(cx);   // #492
       ck.type = 'checkbox'; fone.append(ck, elD('span', '', 'Ouvir o vídeo (só com fone)'));
       ck.onchange = () => { v.muted = !ck.checked; if (ck.checked) showNote('Só com fone: sem fone a música do vídeo vaza na sua narração.'); };   // Sigma 22:28: padrão mudo
-      let rec = null, t0 = 0, relogio = null, ouvindo = null, cancela = false, vivo = true, recado = null; const tomadas = [], MAX = 3;   // May 22:47: grava inteira até 3 vezes, regravar não apaga a anterior
+      let rec = null, t0 = 0, relogio = null, ouvindo = null, cancela = false, vivo = true, recado = null; const tomadas = [], MAX = 3, corta = new AbortController();   // May 22:47: grava inteira até 3 vezes, regravar não apaga a anterior
       const tempo = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
       const paraOuvir = () => { if (ouvindo) { ouvindo.pause(); URL.revokeObjectURL(ouvindo.src); ouvindo = null; } v.pause(); };
-      const fecha = () => { vivo = false; if (rec) { cancela = true; rec.stop(); } paraOuvir(); clearInterval(relogio); removeEventListener('keydown', esc, true); ov.classList.add('sai'); setTimeout(() => ov.remove(), 260); };
+      const fecha = () => { vivo = false; corta.abort(); if (rec) { cancela = true; rec.stop(); } paraOuvir(); clearInterval(relogio); removeEventListener('keydown', esc, true); ov.classList.add('sai'); setTimeout(() => ov.remove(), 260); };
       const sair = () => {   // E2: com tomada gravada e não mandada, o X pede o segundo toque (igual ao Descartar)
         if ((tomadas.length || rec) && !xb.dataset.conf) { xb.dataset.conf = '1'; xb.classList.add('confirma'); xb.setAttribute('aria-label', 'Toca de novo pra sair sem mandar'); est.textContent = rec ? 'Ainda gravando. Toca de novo no X pra sair e jogar a gravação fora; pra ficar com ela, toca em Parar.' : 'Toca de novo no X pra sair sem mandar. As tomadas gravadas se perdem.'; setTimeout(() => { delete xb.dataset.conf; xb.classList.remove('confirma'); xb.setAttribute('aria-label', 'Fechar'); }, 5000); return; }
         fecha();
@@ -11786,7 +11812,7 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
         avisoCurto('Mandado pro Hermes'); fecha(); repinta();
       };
       baixo.append(est, tomadasEl, fone, ops); ov.append(topo, midia, baixo); document.body.append(ov);
-      if (!p.video) pinta('pronto'); else rlUrlVideo(p, (n, tot) => { est.textContent = 'Baixando o vídeo ' + Math.round(n / 1e6) + (tot ? ' de ' + Math.round(tot / 1e6) : '') + ' MB'; }).then(u => { if (!vivo) return; v.src = u; pinta('pronto'); }).catch(e => { est.textContent = msgMidia('reels: baixar vídeo', e, 'baixar o vídeo'); });
+      if (!p.video) pinta('pronto'); else rlUrlVideo(p, (n, tot) => { est.textContent = 'Baixando o vídeo ' + Math.round(n / 1e6) + (tot ? ' de ' + Math.round(tot / 1e6) : '') + ' MB'; }, corta.signal).then(u => { if (!vivo) return; v.src = u; pinta('pronto'); }).catch(e => { if (vivo) est.textContent = msgMidia('reels: baixar vídeo', e, 'baixar o vídeo'); });
     };
     const RL_COR_TOMADA = ['#38BDF8', '#C084FC', '#F9A8D4'];   // #495: azul, lilás, rosa claro; nunca o verde de Aprovado nem o amarelo de Ajuste (Sigma 07:27); AA no fundo escuro
     const rlNarracoes = p => {   // #487: o que ela já gravou, do mais novo pro mais velho
@@ -11829,24 +11855,25 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
       if (p.videos) { const L = rlPv(p); if (L.length === 1) return rlAbre(L[0]); if (L.length) return rlAbreProj(p, L); }
       const ov = elD('div', 'rl-ver'), topo = elD('div', 'rl-ver-topo'), midia = elD('div', 'rl-ver-midia'), info = elD('div', 'rl-ver-info'), xb = elD('button', 'pp-x rl-x'), tt = elD('div');
       ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-label', p.titulo); ov.style.setProperty('--c', '#D6245F'); rlTema(ov); xb.type = 'button'; xb.innerHTML = icone('close'); xb.setAttribute('aria-label', 'Fechar'); if (op.de) ov.classList.add(op.de > 0 ? 'rl-de-dir' : 'rl-de-esq');   // #573: entra deslizando do lado de onde veio o dedo
-      const seq = p.video ? rlSeq() : [], pos = seq.findIndex(q => q.id === p.id); tt.append(elD('b', '', p.titulo), elD('small', '', [(p.video && p.video.quando ? p.video.quando.slice(0, 10) : p.data) || '', pos >= 0 && seq.length > 1 ? (pos + 1) + ' de ' + seq.length : ''].filter(Boolean).join(' · '))); topo.append(tt, xb);   // Sigma 01/12 11:06: o dia do cabeçalho é o da versão, não o do projeto; #573: "3 de 12" = o lugar dele entre os vídeos da aba
+      const corta = new AbortController(), seq = p.video ? rlSeq() : [], pos = seq.findIndex(q => q.id === p.id); tt.append(elD('b', '', p.titulo), elD('small', '', [(p.video && p.video.quando ? p.video.quando.slice(0, 10) : p.data) || '', pos >= 0 && seq.length > 1 ? (pos + 1) + ' de ' + seq.length : ''].filter(Boolean).join(' · '))); topo.append(tt, xb);   // Sigma 01/12 11:06: o dia do cabeçalho é o da versão, não o do projeto; #573: "3 de 12" = o lugar dele entre os vídeos da aba
       const esc = e => { if (e.key === 'Escape' && !document.querySelector('.rl-pop')) { e.stopImmediatePropagation(); fecha(); }
-        else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && !document.querySelector('.rl-pop') && !/^(INPUT|TEXTAREA|SELECT|VIDEO|AUDIO)$/.test((e.target || {}).tagName || '') && !(e.target && e.target.isContentEditable)) { const o = document.querySelectorAll('.rl-ver:not(.sai)'); if (o[o.length - 1] === ov && vai(e.key === 'ArrowRight' ? 1 : -1)) e.preventDefault(); } }, fecha = () => { rlPara(); ov.querySelectorAll('video').forEach(v => v.pause()); removeEventListener('keydown', esc, true); ov.classList.add('sai'); setTimeout(() => ov.remove(), 260); };   // Esc fecha só o vídeo, não a tela de trás; #573: setas trocam de vídeo (com o foco no player elas ficam pro avançar/voltar do próprio vídeo)
+        else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && !document.querySelector('.rl-pop') && !/^(INPUT|TEXTAREA|SELECT|VIDEO|AUDIO)$/.test((e.target || {}).tagName || '') && !(e.target && e.target.isContentEditable)) { const o = document.querySelectorAll('.rl-ver:not(.sai)'); if (o[o.length - 1] === ov && vai(e.key === 'ArrowRight' ? 1 : -1)) e.preventDefault(); } }, fecha = () => { corta.abort(); rlPara(); ov.querySelectorAll('video').forEach(v => v.pause()); removeEventListener('keydown', esc, true); ov.classList.add('sai'); setTimeout(() => ov.remove(), 260); };   // Esc fecha só o vídeo, não a tela de trás; #573: setas trocam de vídeo (com o foco no player elas ficam pro avançar/voltar do próprio vídeo)
       const vai = dir => {   // #573: dir 1 = próximo, -1 = anterior, na ordem da aba; devolve false no primeiro/último (não faz nada)
         const alvo = pos >= 0 ? seq[pos + dir] : null; if (!alvo) return false;
         const mudo = (ov.querySelector('video') || {}).muted; if (typeof mudo === 'boolean' && !ov.querySelector('video').hidden) rlMudo = mudo;
-        rlPara(); ov.querySelectorAll('video').forEach(x => x.pause()); removeEventListener('keydown', esc, true); rlAbre(alvo, { de: dir, toca: true }); setTimeout(() => ov.remove(), 0); return true;   // sai depois do toque terminar: tirar o elemento no meio do gesto deixava os toques seguintes sem chegar
+        corta.abort(); rlPara(); ov.querySelectorAll('video').forEach(x => x.pause()); removeEventListener('keydown', esc, true); rlAbre(alvo, { de: dir, toca: true }); setTimeout(() => ov.remove(), 0); return true;   // sai depois do toque terminar: tirar o elemento no meio do gesto deixava os toques seguintes sem chegar
       };
       addEventListener('keydown', esc, true); xb.onclick = fecha;
       if (p.video) {
         const v = elD('video'), cv = elD('div', 'rl-v'), tp = elD('button', 'rl-vtampa'), ti = elD('img'), pl = elD('span', 'rl-vplay'), bar = elD('i'), st = elD('small', '', 'Tocar o vídeo'); v.playsInline = true; v.setAttribute('playsinline', ''); v.controls = true; v.preload = 'none'; v.onplay = rlPara; v.onvolumechange = () => { rlMudo = v.muted; }; v.hidden = true;
+        v.onerror = () => { if (!v.src) return; const c = (v.error && v.error.code) || 0; registraErro('reels: tocar vídeo', p.video.arquivo + ' v' + (p.video.versao || 1) + ', erro ' + c + ' do player' + (v.error && v.error.message ? ': ' + v.error.message : '')); showNote('O vídeo não tocou neste aparelho (erro ' + c + '). Fecha e abre de novo; se continuar, usa Salvar vídeo em HD.', true); };
         tp.type = 'button'; tp.setAttribute('aria-label', 'Tocar o vídeo de ' + p.titulo); ti.alt = ''; pl.innerHTML = svg('play'); const pg = elD('b', 'rl-vbarra'); pg.append(bar); tp.append(ti, pl, pg, st); cv.append(tp, v); midia.append(cv);
         if (p.video.quadro) fotoUrl(p.video.quadro).then(u => { ti.src = u; v.poster = u; }).catch(() => {});   // May 21:44: na esquerda vai o melhor quadro do próprio vídeo (reels/quadro.py), a thumb dela fica só na direita
         const toca = u => { if (rlMudo !== null) v.muted = rlMudo; v.src = u; v.hidden = false; tp.classList.add('sai'); setTimeout(() => tp.remove(), 220); v.play().catch(() => {}); };   // #573: o mudo/som que ela escolheu vale no vídeo novo
         tp.onclick = async () => {   // Sigma 21:30: 44 MB pela API travava antes de começar; agora baixa só no toque, com barra, e guarda o link na sessão pra abrir na hora da 2ª vez
           if (tp.disabled) return; tp.disabled = true; tp.classList.add('baixando');
-          try { toca(await rlUrlVideo(p, (n, tot) => { if (tot) { bar.style.width = (n / tot * 100).toFixed(1) + '%'; st.textContent = 'Baixando ' + Math.round(n / 1e6) + ' de ' + Math.round(tot / 1e6) + ' MB'; } else st.textContent = 'Baixando ' + Math.round(n / 1e6) + ' MB'; })); }
-          catch (e) { tp.disabled = false; tp.classList.remove('baixando'); bar.style.width = '0'; st.textContent = 'Não baixou. Toca pra tentar de novo.'; }
+          try { const u = await rlUrlVideo(p, (n, tot) => { if (tot) { bar.style.width = (n / tot * 100).toFixed(1) + '%'; st.textContent = 'Baixando ' + Math.round(n / 1e6) + ' de ' + Math.round(tot / 1e6) + ' MB'; } else st.textContent = 'Baixando ' + Math.round(n / 1e6) + ' MB'; }, corta.signal); if (!corta.signal.aborted && ov.isConnected && !ov.classList.contains('sai')) toca(u); }
+          catch (e) { if (corta.signal.aborted) return; tp.disabled = false; tp.classList.remove('baixando'); bar.style.width = '0'; st.textContent = rlNaoBaixou(p, e); }
         };
         if (op.toca) setTimeout(() => { if (tp.isConnected) tp.onclick(); }, 0);   // #573: veio deslizando, já começa a tocar (a vinda do dedo vale como o toque no Tocar)
         // #573 deslizar de lado troca de vídeo (mesma ideia do abreZoom): 50 px e bem mais horizontal que vertical, não pega a barra do player (faixa de baixo do vídeo) e no primeiro/último estica e volta
@@ -11858,7 +11885,7 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
           if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) { if (!vai(dx < 0 ? 1 : -1)) solta(250); } else if (h) solta(250); }, { capture: true });
         midia.addEventListener('touchcancel', () => { t0 = null; horiz = null; solta(250); }, { passive: true, capture: true });
       } else { const s = elD('div', 'rl-sem'); s.innerHTML = svg('nota'); s.append(elD('b', '', 'O vídeo ainda não saiu'), elD('small', '', (p.trilhas || []).length ? 'As trilhas já estão aqui embaixo pra ouvir.' : 'Grava a narração e escreve a legenda enquanto isso.')); midia.append(s); }
-      if (p.video && p.capa) { let pronto = null; const tb = bt('rl-thumb', '', async () => { if (pronto) { await compartilhaUm(pronto, true); return; } try { const r = await api(apiDe(p.capa), { ...RAW, tempo: 120000 }); if (!r.ok) throw erroDe(r.status, { gh: r.gh }); const nome = p.capa.split('/').pop(); pronto = new File([await r.blob()], nome, { type: 'image/jpeg' }); await compartilhaUm(pronto, true); } catch (e) { showNote(msgCatch('baixar arquivo', e, 'baixar o arquivo'), true); } }), ti = elD('img'), ic = elD('span');
+      if (p.video && p.capa) { let pronto = null; const tb = bt('rl-thumb', '', async () => { if (pronto) { await compartilhaUm(pronto, true); return; } const aviso = elD('small', '', 'Baixando…'); tb.disabled = true; tb.append(aviso); try { const r = await api(apiDe(p.capa), { ...RAW, tempo: 120000 }); if (!r.ok) throw erroDe(r.status, { gh: r.gh }); const nome = p.capa.split('/').pop(); pronto = new File([await r.blob()], nome, { type: 'image/jpeg' }); await compartilhaUm(pronto, true); } catch (e) { showNote(msgCatch('baixar arquivo', e, 'baixar o arquivo'), true); } finally { tb.disabled = false; aviso.remove(); } }), ti = elD('img'), ic = elD('span');
         ti.alt = ''; ic.innerHTML = icone('download'); tb.setAttribute('aria-label', 'Salvar a thumbnail de ' + p.titulo); fotoUrl(p.capa).then(u => { ti.src = u; }).catch(() => {}); tb.append(ti, ic); midia.classList.add('dupla'); midia.append(tb); }   // May 21:18: vídeo na esquerda e thumbnail na direita; toca na thumb pra salvar
       const rlUrlHd = u => { u = String(u || '').trim(); if (!/^https?:\/\//i.test(u)) return ''; let m = u.match(/drive\.google\.com\/file\/d\/([\w-]+)/); if (m) return 'https://drive.google.com/uc?export=download&id=' + m[1]; if (/dropbox\.com/i.test(u)) return /([?&])dl=\d/.test(u) ? u.replace(/([?&])dl=\d/, '$1dl=1') : u + (u.includes('?') ? '&' : '?') + 'dl=1'; return u; };   // #501: o HD vem do dado (video.hd, link compartilhado); Dropbox dl=1, Drive uc?export=download, outro link abre como está
       const hd = () => { const url = rlUrlHd(p.video.hd), arq = p.video.arquivo; if (!url && !arq) return null;
@@ -11876,17 +11903,17 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
           const vel = (p.historico || []).map(h => h.video || h).filter(h => h && h.versao).sort((a, b) => b.versao - a.versao);   // 01/12/2026: versões antigas do vídeo (o arquivo velho sai do repo; fica o registro)
           if (vel.length) { const hb = bt('rl-hist', '', () => { const ab = hl.hidden; hl.hidden = !ab; hb.classList.toggle('on', ab); hb.setAttribute('aria-expanded', String(ab)); }), hl = elD('div', 'rl-hist-lista'); hb.setAttribute('aria-expanded', 'false'); hb.append(elD('span', '', 'Versões antigas (' + vel.length + ')')); hb.insertAdjacentHTML('beforeend', icone('chev')); hl.hidden = true;
             vel.forEach(h => { const c = elD('div', 'rl-lin rl-vel'), nt = elD('p', 'rl-vel-nota curta', h.nota || 'Sem nota.'); nt.onclick = () => nt.classList.toggle('curta'); c.append(elD('b', '', 'Versão ' + h.versao + (rlHora(h.quando) ? ' · ' + rlHora(h.quando) : '')), nt); hl.append(c); }); info.append(hb, hl); }
-          if (!p.legenda || !rlLegTx(p)) { const eb = bt('rl-bt rl-nar-bt', '', () => { if (!p.legenda) p.legenda = { texto: '', versao: 1, dono: 'Hermes' }; rlEdita(p, pintaInfo); }); eb.innerHTML = icone('pen'); eb.append(elD('span', '', 'Escrever legenda')); info.append(eb); }
+          if (!p.legenda || !rlLegTx(p)) { const eb = bt('rl-bt rl-nar-bt', '', () => rlEdita(p, pintaInfo, { texto: '', versao: 1, dono: 'Hermes', dela: true })); eb.innerHTML = icone('pen'); eb.append(elD('span', '', 'Escrever legenda')); info.append(eb); }
           if (p.nota) info.append(elD('p', 'rl-nota', p.nota));
           if (p.tipo !== 'recurso') { const pj = p._pai || p, ja = rlPost(pj), apr = rlItens(pj).length && rlItens(pj).every(([q, t]) => (rlDec(q, t) || {}).status === 'aprovado'), pb = bt('rl-bt rl-nar-bt' + (ja || !apr ? '' : ' rec'), '', async () => {   // Sigma 23:30: rosa cheio só depois de aprovado; antes fica contornado   // #552: Postei marca dia e hora (reels-may.json), tem desfazer; postado volta pra Editando pelo mesmo botão
             const marca = v => gravaJson(RM_ARQ, dd => { dd.postados = dd.postados || {}; dd.postados[pj.id] = v; }, 'Reels: ' + (v ? 'postou ' : 'voltou pra edição ') + pj.id + ' pelo app', { decisoes: {} });
             pb.disabled = true; const nv = await marca(ja ? false : edAgora()); if (!nv) { pb.disabled = false; showNote(msgGrava('guardar'), true); return; } RM = nv; fecha(); rlMonta();
-            edFaixaDesfazer(ja ? pj.titulo + ' voltou pra Editando' : pj.titulo + ' foi pra Postado', async () => { const n2 = await marca(ja); if (n2) { RM = n2; rlMonta(); } }); });
+            edFaixaDesfazer(ja ? pj.titulo + ' voltou pra Editando' : pj.titulo + ' foi pra Postado', async () => { const n2 = await marca(ja); if (n2) { RM = n2; rlMonta(); } else showNote(msgGrava('desfazer'), true); }); });
             pb.innerHTML = icone(ja ? 'back' : 'check'); pb.append(elD('span', '', ja ? 'Voltar pra Editando' : 'Postei')); if (ja) info.append(elD('p', 'rl-nota', ja === 'sem data' ? 'Postado (sem data)' : 'Postado em ' + ja)); info.append(pb); }
           if (p._dela) { const ap = bt('rl-apaga', 'Apagar projeto', async () => { if (!ap.dataset.conf) { ap.dataset.conf = '1'; ap.textContent = 'Toca de novo pra apagar'; ap.classList.add('confirma'); return; }   // nada se apaga: marca apagado c/ data e tem desfazer (Sigma 00:06)
             const marca = desf => gravaJson(RM_ARQ, dd => { const x = (dd.projetos || []).find(y => y.id === p.id); if (x) { if (desf) delete x.apagado; else x.apagado = edAgora(); } }, 'Reels: ' + (desf ? 'desfez apagar ' : 'apagou ') + p.id + ' pelo app', { decisoes: {} });
             const nv = await marca(false); if (!nv) { showNote(msgGrava('apagar'), true); return; } RM = nv; fecha(); rlMonta();
-            edFaixaDesfazer('Projeto apagado', async () => { const n2 = await marca(true); if (n2) { RM = n2; rlMonta(); } }); }); info.append(ap); } }
+            edFaixaDesfazer('Projeto apagado', async () => { const n2 = await marca(true); if (n2) { RM = n2; rlMonta(); } else showNote(msgGrava('desfazer'), true); }); }); info.append(ap); } }
         if (aba === 'legenda') { const cb = bt('rl-bt rec rl-hd', '', () => rlCopia(rlLegTx(p))), card = rlLinha(p, rlLeg(p), pintaInfo); cb.innerHTML = icone('clipboard'); cb.append(elD('span', '', 'Copiar legenda')); [...card.querySelectorAll('.rl-bt')].filter(b => b.textContent === 'Copiar' || (p._dela && /^(Pedir ajuste|Aprovar|Aprovado)$/.test(b.textContent))).forEach(b => b.remove()); info.append(cb, card); }
         if (aba === 'narracoes') info.append(...rlNarracoes(p).slice(1));
         if (aba === 'trilha') { const tr = p.trilhas.map((t, i) => [t, i]).sort((x, y) => ((x[0].versao || 0) - (y[0].versao || 0)) || (x[1] - y[1])).map(x => x[0]), ul = tr.pop(); info.append(rlLinha(p, ul, pintaInfo));
