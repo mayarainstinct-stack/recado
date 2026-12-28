@@ -310,9 +310,10 @@ async function api(url, op = {}) {
   const ctl = new AbortController(), envio = op.method && op.method !== 'GET';
   setTimeout(() => ctl.abort(), op.tempo || (envio ? 90000 : 20000));
   if (op.corta) op.corta.addEventListener('abort', () => ctl.abort());   // v858: quem pediu pode cancelar
+  const abortado = () => op.corta && op.corta.aborted ? Object.assign(new Error('cancelado'), { cortado: true }) : Object.assign(new Error('timeout'), { timeout: true });   // cancelado de propósito não é demora (nem se repete)
   let r;
   try { r = await fetch(url, { cache: 'no-cache', ...op, headers: { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json', ...(op.headers || {}) }, signal: ctl.signal }); }
-  catch (e) { throw Object.assign(new Error(e.name === 'AbortError' ? 'timeout' : 'rede'), e.name === 'AbortError' ? { timeout: true } : { rede: true }); }
+  catch (e) { throw e.name === 'AbortError' ? abortado() : Object.assign(new Error('rede'), { rede: true }); }
   { const tam = +r.headers.get('content-length') || 0; if (tam) { baixado.push([Date.now(), tam]); while (baixado.length && baixado[0][0] < Date.now() - 3600000) baixado.shift(); } }   // quanto a Geral baixou (dados móveis, Sigma 22:57)
   if (r.ok && !envio) ultimaLeituraOk = Date.now();   // qualquer leitura que voltou ok conta, não só a da Geral (Sigma 16:15)
   const resta = r.headers.get('x-ratelimit-remaining'); if (resta !== null) limiteResta = resta + ' de ' + (r.headers.get('x-ratelimit-limit') || '?');   // pro Diagnóstico
@@ -325,6 +326,8 @@ async function api(url, op = {}) {
     throw erroDe(r.status, { limite: true, gh: r.gh });
   }
   if (r.status >= 500) pausaPollAte = Date.now() + 30000;   // GitHub fora: o polling dá um respiro de 30 s
+  // o relógio continua valendo enquanto o corpo desce: parou ou caiu no meio sai como demora ou rede (o gravaJson repete), nunca como erro cru. Arquivo com defeito continua SyntaxError
+  for (const m of ['json', 'text', 'blob', 'arrayBuffer']) { const le = r[m]; if (typeof le === 'function') r[m] = () => le.call(r).catch(e => { throw e && e.name === 'AbortError' ? abortado() : e && e.name === 'TypeError' ? Object.assign(new Error('rede'), { rede: true }) : e; }); }
   return r;
 }
 async function apiOk(url, op) { const r = await api(url, op); if (!r.ok) throw erroDe(r.status, { gh: r.gh }); return r; }
@@ -2448,6 +2451,7 @@ async function hdBaixa(j, daFila) {
   } catch (e) {
     if (motivo === 'cancelou') j.estado = 'parado';
     else {
+      if (motivo === 'travou') e.timeout = true;   // o relógio do download cortou: no Diagnóstico é demora, não cancelamento
       const ate = j.n ? (j.tot ? ' em ' + mbTx(j.n) + ' de ' + mbTx(j.tot) + ' MB' : ' em ' + mbTx(j.n) + ' MB') : '';
       const geral = msgCatch('baixar o vídeo', e, 'baixar o vídeo');
       j.estado = 'erro';
