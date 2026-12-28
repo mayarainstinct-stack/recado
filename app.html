@@ -3189,11 +3189,13 @@ const lemLoteDe = x => x && x.foto && x.t === 'pergunta' ? String(x.id).replace(
 function lemLotes(trab) { const g = {}; lemArq.filter(x => !lemResp.has(x.id) && lemLoteDe(x)).forEach(x => (g[lemLoteDe(x)] = g[lemLoteDe(x)] || []).push(x)); Object.keys(g).forEach(k => { if (g[k].length < 3) delete g[k]; }); return g; }
 const lemLoteTitulo = its => String(its[0].q || 'Fotos').replace(/,?\s*foto \d+ de \d+/i, '').replace(/\s*:\s*/, ': ').trim();
 function lemPopupLote(k, its, trab) {
-  const ov = elD('div', 'fixa-pop lem-fundo'), card = elD('div', 'pp-card lem-card'); card.style.setProperty('--quem', '#7C3AED'); ov.dataset.qs = 'lote=' + k;
+  let p;
   const bts = elD('div', 'lem-bts'), abre = elD('button', 'pp-op rec', 'Abrir as ' + its.length + ' fotos'), dep = elD('button', 'pp-op depois', 'Depois'); abre.type = dep.type = 'button';
-  dep.onclick = () => { lemLoteAdiado.add(k); ov.remove(); setTimeout(mostraProximoLembrete, 300); };
-  abre.onclick = () => { ov.remove(); lemTelaLote(k, its, trab); };
-  bts.append(abre, dep); card.append(elD('small', 'lem-de', 'Lembrete · Fotos'), elD('div', 'pp-perg', lemLoteTitulo(its)), bts); ov.append(card); document.body.append(ov);
+  dep.onclick = () => p.fecha();
+  abre.onclick = () => { if (p.fecha('abrir')) lemTelaLote(k, its, trab); };
+  bts.append(abre, dep);
+  p = abrePopup({ corpo: [elD('small', 'lem-de', 'Lembrete · Fotos'), elD('div', 'pp-perg', lemLoteTitulo(its)), bts], tema: 'lem-fundo', cor: '#7C3AED', x: false, fora: false, puxar: false, aoFechar: m => { if (m !== 'abrir') { lemLoteAdiado.add(k); setTimeout(mostraProximoLembrete, 300); } } });   // voltar e Esc = Depois
+  p.card.classList.add('lem-card'); p.ov.dataset.qs = 'lote=' + k; p.ov.setAttribute('aria-label', 'Lembrete · Fotos');
 }
 function lemTelaLote(k, its, trab) {
   const tl = elD('div', 'lote-tela'), topo = elD('div', 'lote-topo'), cont = elD('small', 'lote-cont'), fecha = elD('button', 'lote-fecha', 'Pronto'), grade = elD('div', 'lote-grade'); fecha.type = 'button';
@@ -3232,17 +3234,18 @@ function mostraProximoLembrete() {
   if (lk) { lemPopupLote(lk, lotes[lk], trab); return; }
   const h = new URLSearchParams(qs), conv = h.get('conv') || GERAL.arq;
   const perg = h.get('t') === 'pergunta', tela = perg ? 'Pergunta' : h.get('t') === 'fin' ? 'Finanças' : 'Checklist', cor = perg ? '#7C3AED' : h.get('t') === 'fin' ? '#16A34A' : '#1D4ED8';
-  const ov = elD('div', 'fixa-pop lem-fundo'), card = elD('div', 'pp-card lem-card'); card.style.setProperty('--quem', cor); ov.dataset.qs = qs;
-  const esconde = () => ov.remove(); ov.onclick = e => { if (e.target === ov && !perg) esconde(); };   // fora = só esconde, continua na fila; pergunta não fecha no toque de fora (era o toque pra baixar o teclado, Sigma #99/#113)
+  let p, ta, gravando = false;
+  const esconde = () => p.fecha();   // só esconde, continua na fila
   const bts = elD('div', 'lem-bts'), bt = (txt, cls, fn) => { const b = elD('button', 'pp-op ' + cls, txt); b.type = 'button'; b.dataset.t = txt; b.onclick = () => fn(b); bts.append(b); return b; };
-  card.append(elD('small', 'lem-de', 'Lembrete · ' + tela), elD('div', 'pp-perg', h.get('q') || 'Lembrete'), bts);
-  { const xb = elD('button', 'pp-x'); xb.type = 'button'; xb.innerHTML = icone('close'); xb.setAttribute('aria-label', 'Fechar o lembrete sem responder'); xb.onclick = esconde; card.append(xb); }   // #571: sair sem responder (não marca nada; continua na fila e volta depois)
+  // pergunta não fecha no toque de fora (era o toque pra baixar o teclado, Sigma #99/#113); com resposta digitada, voltar, Esc e puxar avisam antes; gravando, só o toque fora esconde (como antes)
+  p = abrePopup({ corpo: [elD('small', 'lem-de', 'Lembrete · ' + tela), elD('div', 'pp-perg', h.get('q') || 'Lembrete'), bts], tema: 'lem-fundo', cor, fora: !perg, xDireto: true, rotuloX: 'Fechar o lembrete sem responder', sujo: () => !!ta && !!ta.value.trim(), trava: m => gravando && m !== 'fora' });
+  const ov = p.ov, card = p.card; card.classList.add('lem-card'); ov.dataset.qs = qs; ov.setAttribute('aria-label', 'Lembrete · ' + tela);
+  card.append(card.querySelector('button.pp-x'));   // #571: sair sem responder (não marca nada; continua na fila e volta depois); o X fica no fim do cartão
   if (h.get('foto')) {   // pergunta com foto (Lyra 13/11, fotos de Capitólio uma por uma): a foto vem em cima da pergunta, do tamanho da tela; toque amplia
     const fb = elD('button', 'lem-foto esq'); fb.type = 'button'; fb.setAttribute('aria-label', 'Ver a foto maior'); const im = elD('img'); im.alt = 'Foto da pergunta'; fb.append(im); card.querySelector('.pp-perg').before(fb);
     fotoUrl(h.get('foto'), true).then(u => { im.src = u; im.onload = () => fb.classList.remove('esq'); fb.onclick = () => abreZoom(u, h.get('foto')); }).catch(() => { fb.replaceWith(elD('small', 'lem-de', 'A foto não carregou.')); });
   }
   // v819: o lembrete só some DEPOIS que a resposta foi gravada no lembretes.json; falhou = continua na tela, com o motivo, e dá pra tocar de novo (um toque por vez: gravando)
-  let gravando = false;
   const libera = () => { gravando = false; card.querySelectorAll('button').forEach(x => { x.disabled = false; if (x.dataset.t) x.textContent = x.dataset.t; }); };
   const resolvido = async (resp, btn) => {
     if (gravando) return false; gravando = true; card.querySelectorAll('button').forEach(x => { x.disabled = true; }); if (btn && btn.dataset.t) btn.textContent = 'Guardando…';
@@ -3258,10 +3261,10 @@ function mostraProximoLembrete() {
   if (perg) {   // pergunta com 2 a 4 alternativas (#lembrete=t=pergunta&q=texto&ops=A|B|C): tocar numa grava a resposta na conversa; "Depois" mantém na fila
     bts.classList.add('pergunta'); const q = h.get('q') || 'Pergunta', ops = (h.get('ops') || '').split('|').map(x => x.trim()).filter(Boolean).slice(0, 4);
     ops.forEach(alt => { const b = bt(alt, 'rec', async () => { if (gravando) return; bts.querySelectorAll('button').forEach(x => { x.disabled = true; }); const linha = '- [' + stamp(new Date()) + '] @Lyra ' + alt + ' ⟪re: ' + q.replace(/[⟪⟫:\n]/g, ' ').slice(0, 60) + '⟫'; if (await gravaLinha(GERAL.arq, linha)) { if (await resolvido(alt, b)) showNote('Resposta enviada: ' + alt); } else { bts.querySelectorAll('button').forEach(x => { x.disabled = false; }); showNote('Não enviei (' + lemMotivo() + '). Toca de novo.', true); } }); });
-    const outra = elD('div', 'lem-outra'), ta = elD('textarea'); ta.rows = 2; ta.placeholder = 'Ou escreve sua resposta aqui…';   // espaço pra ela digitar a própria resposta (May 13/11 11:22)
+    const outra = elD('div', 'lem-outra'); ta = elD('textarea'); ta.rows = 2; ta.placeholder = 'Ou escreve sua resposta aqui…';   // espaço pra ela digitar a própria resposta (May 13/11 11:22)
     const manda = elD('button', 'pp-op rec', 'Mandar'); manda.type = 'button'; manda.dataset.t = 'Mandar'; outra.append(ta, manda); bts.before(outra);
     manda.onclick = async () => { if (gravando) return; const t = ta.value.trim().replace(/\s+/g, ' '); if (!t) { ta.focus(); return; } manda.disabled = true; manda.textContent = 'Mandando…'; const linha = '- [' + stamp(new Date()) + '] ' + t + ' ⟪re: ' + q.replace(/[⟪⟫:\n]/g, ' ').slice(0, 60) + '⟫'; if (await gravaLinha(GERAL.arq, linha)) { if (await resolvido(t, manda)) showNote('Resposta enviada.'); } else { manda.disabled = false; manda.textContent = 'Mandar'; showNote('Não enviei (' + lemMotivo() + '). Toca de novo.', true); } };
-    bt('Depois', 'depois', esconde); ov.append(card); document.body.append(ov); return;
+    bt('Depois', 'depois', esconde); return;
   }
   const sim = bt('Sim', 'rec', async () => {
     if (gravando) return; sim.disabled = true; sim.textContent = 'Marcando…';
@@ -3271,7 +3274,6 @@ function mostraProximoLembrete() {
     } else { const idc = h.get('id'), q = edAgora(); if (await gravaJson(conv === TRAB.arq ? 'menu/edicoes/checklist-trabalho.json' : 'menu/edicoes/checklist.json', d => { d.itens = d.itens || []; edAplica(d.itens, { tipo: 'feito', id: idc, on: true, quando: q }, true); }, 'Lembrete marcado como feito pelo app', { itens: [] })) { if (await resolvido('Sim', sim)) showNote('Marcado como feito.'); } else { sim.disabled = false; sim.textContent = 'Sim'; showNote('Não marquei (' + lemMotivo() + '). Toca de novo.', true); } }
   });
   bt('Não', '', b => resolvido('Não', b)); bt('Ver', '', ver);
-  ov.append(card); document.body.append(ov);
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(() => lemCarrega().then(mostraProximoLembrete), 300); });
 window.addEventListener('hashchange', () => { if (token && !chaveVencida) trataHashLembrete(); });
@@ -6560,7 +6562,7 @@ function abreMusica(m) {
     const confirmaApagar = (nome, fn) => abreConfirma({ titulo: 'Apagar ' + nome + '?', nota: 'Some da tela e fica guardado; dá pra desfazer logo depois.', sim: 'Apagar', aoSim: fn });   // excluir pede confirmação ANTES (texto da May, item 13)
     const PRATICOU = [['musica', 'Música'], ['exercicio', 'Exercício'], ['tecnica', 'Técnica'], ['improviso', 'Improviso']], COMO = [['ruim', 'Ruim'], ['ok', 'Ok'], ['boa', 'Boa'], ['otima', 'Ótima']];
     const formPratica = (x, inst, equip, dur, aoGuardar) => {   // fase 3a: as 5 perguntas do fim da sessão (instrumento, o que praticou, quanto durou, como foi, obs); dur vem do cronômetro
-      const ov = elD('div', 'fixa-pop tm-pr-pop'), card = elD('div', 'pp-card tm-pr-card'), xb = elD('button', 'pp-x'); xb.type = 'button'; xb.innerHTML = icone('close'); xb.setAttribute('aria-label', 'Fechar');
+      let p;
       let qual = x ? x.instrumento : (store.get('mus-pr-inst') || (inst[0] || {}).id), usei = new Set(x ? x.usei || [] : JSON.parse(store.get('mus-pr-usei') || '[]'));
       let pr = new Set(x ? x.praticou || [] : []), como = x ? x.como || '' : '';
       const linhaI = elD('div', 'tm-pr-chips'), linhaE = elD('div', 'tm-pr-chips'), ta = elD('textarea'), q = elD('input'); ta.rows = 3; ta.placeholder = 'O que tocou, como foi (opcional)'; ta.value = x ? x.nota || '' : ''; q.type = 'text'; q.value = x ? x.quando : edAgora(); q.setAttribute('aria-label', 'Quando');
@@ -6571,12 +6573,13 @@ function abreMusica(m) {
         linhaC.replaceChildren(...COMO.map(([k, t]) => { const b = elD('button', 'tm-pr-chip' + (como === k ? ' on' : ''), t); b.type = 'button'; b.onclick = () => { como = como === k ? '' : k; pinta(); }; return b; })); };
       pinta();
       const ok = elD('button', 'pp-op rec', 'Guardar'); ok.type = 'button';
-      ok.onclick = async () => { if (!qual) return; const v = { instrumento: qual, usei: [...usei], nota: ta.value.trim(), quando: q.value.trim() || edAgora(), praticou: [...pr], praticou_txt: pt.value.trim(), como, dur_min: parseInt(du.value, 10) > 0 ? parseInt(du.value, 10) : 0 }, vaz = Object.keys(v).filter(k => ['praticou', 'praticou_txt', 'como', 'dur_min'].includes(k) && (Array.isArray(v[k]) ? !v[k].length : !v[k])); vaz.forEach(k => delete v[k]); try { store.set('mus-pr-inst', qual); store.set('mus-pr-usei', JSON.stringify(v.usei)); } catch (e) {} ov.remove();
+      ok.onclick = async () => { if (!qual) return; const v = { instrumento: qual, usei: [...usei], nota: ta.value.trim(), quando: q.value.trim() || edAgora(), praticou: [...pr], praticou_txt: pt.value.trim(), como, dur_min: parseInt(du.value, 10) > 0 ? parseInt(du.value, 10) : 0 }, vaz = Object.keys(v).filter(k => ['praticou', 'praticou_txt', 'como', 'dur_min'].includes(k) && (Array.isArray(v[k]) ? !v[k].length : !v[k])); vaz.forEach(k => delete v[k]); try { store.set('mus-pr-inst', qual); store.set('mus-pr-usei', JSON.stringify(v.usei)); } catch (e) {} if (!p.fecha()) return;
         if (aoGuardar) aoGuardar(true); const foi = await grava(l => { if (x) { const r = l.find(y => y.id === x.id); if (r) { vaz.forEach(k => delete r[k]); Object.assign(r, v, { atualizado: edAgora() }); } } else l.push(Object.assign({ id: 'pratica-' + Date.now().toString(36), secao: 'pratica', criado: edAgora() }, v)); }, x ? 'Música: prática editada pelo app' : dur != null ? 'Música: sessão do cronômetro (pelo app)' : 'Música: toquei hoje (pelo app)'); if (!foi && aoGuardar) aoGuardar(false); };
       const bts = elD('div', 'lem-bts'); bts.append(ok);
-      if (x) { const ap = elD('button', 'pp-op depois', 'Apagar prática'); ap.type = 'button'; ap.onclick = () => confirmaApagar('esta prática', async () => { ov.remove(); const qd = edAgora(); if (await grava(l => { const r = l.find(y => y.id === x.id); if (r) r.apagado = qd; }, 'Música: prática apagada pelo app (fica guardada)')) edFaixaDesfazer('Prática apagada', () => grava(l => { const r = l.find(y => y.id === x.id); if (r) delete r.apagado; }, 'Música: prática de volta')); }); bts.append(ap); }
-      card.append(xb, elD('b', 'tm-pr-tit', x ? 'Editar a prática' : dur != null ? 'Sessão de ' + dur + ' min' : 'Toquei hoje'), elD('small', 'tm-pr-rot', 'Instrumento'), linhaI, elD('small', 'tm-pr-rot', 'O que praticou'), linhaP, pt, elD('small', 'tm-pr-rot', 'Quanto tempo durou'), duW, elD('small', 'tm-pr-rot', 'Como foi'), linhaC, elD('small', 'tm-pr-rot', 'O que usei'), linhaE, elD('small', 'tm-pr-rot', 'Quando'), q, elD('small', 'tm-pr-rot', 'Anotação'), ta, bts);
-      xb.onclick = () => ov.remove(); ov.append(card); document.body.append(ov);
+      if (x) { const ap = elD('button', 'pp-op depois', 'Apagar prática'); ap.type = 'button'; ap.onclick = () => confirmaApagar('esta prática', async () => { if (!p.fecha()) return; const qd = edAgora(); if (await grava(l => { const r = l.find(y => y.id === x.id); if (r) r.apagado = qd; }, 'Música: prática apagada pelo app (fica guardada)')) edFaixaDesfazer('Prática apagada', () => grava(l => { const r = l.find(y => y.id === x.id); if (r) delete r.apagado; }, 'Música: prática de volta')); }); bts.append(ap); }
+      const tit = x ? 'Editar a prática' : dur != null ? 'Sessão de ' + dur + ' min' : 'Toquei hoje';
+      p = abrePopup({ tema: 'tm-pr-pop', fora: false, puxar: false, teclado: false, xDireto: true, sujo: m => m !== 'x' && !!textoEscrito(p.card), corpo: [elD('b', 'tm-pr-tit', tit), elD('small', 'tm-pr-rot', 'Instrumento'), linhaI, elD('small', 'tm-pr-rot', 'O que praticou'), linhaP, pt, elD('small', 'tm-pr-rot', 'Quanto tempo durou'), duW, elD('small', 'tm-pr-rot', 'Como foi'), linhaC, elD('small', 'tm-pr-rot', 'O que usei'), linhaE, elD('small', 'tm-pr-rot', 'Quando'), q, elD('small', 'tm-pr-rot', 'Anotação'), ta, bts] });
+      p.card.classList.add('tm-pr-card'); p.ov.setAttribute('aria-label', tit);
     };
     const baseCuidar = () => {   // a conta do Cuidar num lugar só: a aba Cuidar e o Hoje no estúdio usam a mesma (2b, Sigma 07:24)
           const SERV = [['cordas', 'Cordas', 60], ['regulagem', 'Regulagem', 180], ['limpeza', 'Limpeza', 30]], inst = vivos('setup').filter(x => !x.bloqueado && (x.tipo === 'guitarra' || /viol[aã]o|baixo|guitarra|telecaster/i.test(x.nome))), hoje = new Date(); hoje.setHours(0, 0, 0, 0);
