@@ -7368,7 +7368,9 @@ function abreContraste(m) {
     const prazoTx = p => { const dt = diaDe(p.prazo); if (!dt) return ['Sem prazo', '']; const n = Math.round((dt - hoje()) / 864e5); return n < 0 ? ['Atrasado ' + (-n) + (n === -1 ? ' dia' : ' dias'), 'atrasado'] : n === 0 ? ['Entrega hoje', 'perto'] : n <= 3 ? ['Faltam ' + n + (n === 1 ? ' dia' : ' dias'), 'perto'] : ['Até ' + edDataBr(p.prazo).slice(0, 5), '']; };
     const abertos = () => E.itens.filter(p => !p.apagado && !p.feito);
     const form = (p) => edFormulario({ titulo: p ? 'Editar pedido' : 'Pedido novo', campos: E.campos, v: p || { etapa: ETAPAS[0] }, aoSalvar: async v => { if (p) await E.edita(p.id, v); else await E.lanca(v, 'Pedido novo da Contraste pelo app'); pinta(); }, apagarForte: 'Apagar pedido', aoApagar: p ? async () => { await E.apaga(p.id, true); pinta(); edFaixaDesfazer('Pedido de ' + p.cliente + ' apagado', async () => { await E.apaga(p.id, false); pinta(); }); } : null });
+    const avancou = new Map();   // S2 v866: o botão novo nasce no mesmo lugar; 2º toque do mesmo pedido em 600 ms não anda outra etapa
     const avanca = async p => {
+      if (Date.now() - (avancou.get(p.id) || 0) < 600) return; avancou.set(p.id, Date.now());
       const i = ETAPAS.indexOf(p.etapa || ETAPAS[0]);
       if (i < ETAPAS.length - 1) { const antes = p.etapa; await E.edita(p.id, { etapa: ETAPAS[i + 1] }); pinta(); edFaixaDesfazer(p.cliente + ': ' + ETAPAS[i + 1], async () => { await E.edita(p.id, { etapa: antes }); pinta(); }); return; }
       const v = await edPedeValor('Pago? Quanto entrou', p.valor); if (v === undefined || v === null) return;
