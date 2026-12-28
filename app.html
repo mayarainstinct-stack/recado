@@ -8256,8 +8256,8 @@ function finAplicaLanc(d, l) {   // o LANCAMENTOS.md antigo (o que ela lançou a
 // (cópia final em contas/backup-antes-de-unificar-24-11-2026/). Cada conta: pagar/receber/divida (com total e histórico), fixa/entrada (todo mês), anual.
 function finMonta(o) {
   const tem = v => v !== undefined && v !== null && v !== '', ok = c => c.tipo && !c.apagado, pessoas = [], fixas = [], anuais = [];
-  (o.contas || []).filter(c => ok(c) && /^(pagar|receber|divida)$/.test(c.tipo)).forEach(c => { const t = finNum(c.total) || finNum(c.valor); pessoas.push({ id: c.id, nome: c.nome, pessoa: c.pessoa || '', inicio: c.inicio || '', lado: c.tipo === 'receber' ? 'receber' : 'pagar', total: t, pago: 0, falta: t, criado: c.criado || '', dia: finNum(c.dia) || (finData(c.inicio) && !/^\d{4}-\d\d$/.test(c.inicio) ? finData(c.inicio).getDate() : null), lembrar: c.lembrar_em || '', grupo: c.grupo || '', vp: finNum(c.valor) || (finNum(c.parcelas) && t ? Math.round(t / finNum(c.parcelas) * 100) / 100 : null), como: c.nota || '', pagamentos: [], origem: 'app', divida: c.tipo === 'divida', parcelas: finNum(c.parcelas) || null }); });
-  (o.contas || []).filter(c => ok(c) && /^(fixa|entrada)$/.test(c.tipo)).forEach(c => fixas.push({ id: c.id, nome: c.nome, tipo: c.tipo, dia: finNum(c.dia) || null, valor: finNum(c.valor), metade: c.metade === true || c.metade === 'sim', nota: c.nota || '', de: c.ultima || '', pagos: [], lembrar: c.lembrar_em || '', repete: c.repete || '', a_cada: finNum(c.a_cada) || 0, inicio: c.inicio || '', criado: c.criado || '', adiada: c.adiada && typeof c.adiada === 'object' ? c.adiada : {} }));
+  (o.contas || []).filter(c => ok(c) && /^(pagar|receber|divida)$/.test(c.tipo)).forEach(c => { const t = finNum(c.total) || finNum(c.valor); pessoas.push({ id: c.id, nome: c.nome, pessoa: c.pessoa || '', inicio: c.inicio || '', lado: c.tipo === 'receber' ? 'receber' : 'pagar', total: t, pago: 0, falta: t, criado: c.criado || '', dia: finNum(c.dia) || (finData(c.inicio) && !/^\d{4}-\d\d$/.test(c.inicio) ? finData(c.inicio).getDate() : null), lembrar: c.lembrar_em || '', migrada: /migrada/.test(c.origem || ''), grupo: c.grupo || '', vp: finNum(c.valor) || (finNum(c.parcelas) && t ? Math.round(t / finNum(c.parcelas) * 100) / 100 : null), como: c.nota || '', pagamentos: [], origem: 'app', divida: c.tipo === 'divida', parcelas: finNum(c.parcelas) || null }); });
+  (o.contas || []).filter(c => ok(c) && /^(fixa|entrada)$/.test(c.tipo)).forEach(c => fixas.push({ id: c.id, nome: c.nome, tipo: c.tipo, dia: finNum(c.dia) || null, valor: finNum(c.valor), metade: c.metade === true || c.metade === 'sim', nota: c.nota || '', de: c.ultima || '', pagos: [], lembrar: c.lembrar_em || '', repete: c.repete || '', migrada: /migrada/.test(c.origem || ''), a_cada: finNum(c.a_cada) || 0, inicio: c.inicio || '', criado: c.criado || '', adiada: c.adiada && typeof c.adiada === 'object' ? c.adiada : {} }));
   (o.contas || []).filter(c => ok(c) && c.tipo === 'anual').forEach(c => anuais.push({ id: c.id, nome: c.nome, mes: c.mes || '', nota: c.nota || '' }));
   const alvo = {}; pessoas.forEach(p => { alvo[p.id] = p; }); fixas.forEach(f => { alvo[f.id] = f; });
   (o.pagos || []).filter(g => !g.apagado && g.feito).forEach(g => {
@@ -8272,8 +8272,9 @@ function finMonta(o) {
 const finParte = f => f.tipo === 'fixa' && f.metade ? f.valor / 2 : f.valor;   // a May paga a metade dela; a outra é do Gabriel
 // pagamento p (de conta fixa) cobre o vencimento o? Com vencimento gravado vale o dia; nas mensais e anuais vale o mês dele (o dia da conta pode ter mudado)
 const finCobre = (y, o, iso, multi, outroMes) => y.venc ? y.venc === iso || (!multi && y.venc.slice(0, 7) === finChave(o)) : !multi && !outroMes && y.chave === finChave(o);
-// A1: desde quando o app tem registro da conta (o mês inteiro do cadastro, ou do 1º pagamento; o "Início" só empurra pra frente). Sem nenhum dos dois não se cobra mês passado
-const finDesde = (x, pagos) => { const c = finData(x.criado) || (pagos[0] ? finData(pagos[0].data) : null), m = c && new Date(c.getFullYear(), c.getMonth(), 1), i = finData(x.inicio); return m && i && i > m ? i : m; };
+// A1: desde quando o app tem registro da conta (o mês inteiro do cadastro, ou do 1º pagamento; o "Início" só empurra pra frente). Sem nenhum dos dois não se cobra mês passado.
+// Vale o dia exato (nada antes dele) na conta migrada em lote (o cadastro é o dia da migração) e na semanal sem cadastro (o 1º pagamento não prova as semanas anteriores)
+const finDesde = (x, pagos) => { const cad = finData(x.criado), c = cad || (pagos[0] ? finData(pagos[0].data) : null), exato = x.migrada || (!cad && (x.repete === 'semanal' || x.repete === 'dias')), m = c && (exato ? c : new Date(c.getFullYear(), c.getMonth(), 1)), i = finData(x.inicio); return m && i && i > m ? i : m; };
 // vencimentos de meses anteriores (até 12; a planilha de um ano passado pede mais) sem pagamento registrado, do mais antigo pro mais novo
 function finAtrasos(x, hoje, meses = 12) {
   const out = [], atual = finChave(hoje), mesDe = k => new Date(hoje.getFullYear(), hoje.getMonth() - k, 1);
@@ -8289,14 +8290,22 @@ function finAtrasos(x, hoje, meses = 12) {
   // parcela e dívida com dia: nunca passa do que falta; o que foi pago a mais num mês abate o mês sem pagamento
   const desde = x.dia && x.falta > 0.005 ? finDesde(x, x.pagamentos) : null; if (!desde) return out;
   const vp = x.vp || finNum((x.pagamentos[x.pagamentos.length - 1] || {}).valor) || x.falta, doMes = k => x.pagamentos.filter(y => y.chave === finChave(mesDe(k)));
-  let sobra = 0, resta = x.falta;
-  for (let k = meses; k >= 0; k--) if (finChave(mesDe(k)) >= finChave(desde)) sobra += Math.max(0, doMes(k).reduce((n, y) => n + finNum(y.valor), 0) - vp);
-  for (let k = meses; k > 0; k--) {
-    const q = finDiaMes(mesDe(k).getFullYear(), mesDe(k).getMonth(), x.dia); if (q < desde || doMes(k).length) continue;
-    const abate = Math.min(sobra, vp); sobra -= abate;
-    const valor = Math.round(Math.min(vp - abate, resta) * 100) / 100; if (valor <= 0.005) continue;
-    resta = Math.round((resta - valor) * 100) / 100; out.push({ q, iso: '', de: null, valor });
-  }
+  // os 12 meses da tela pegam o que falta primeiro; o que a planilha olha além disso fica com a sobra, pra ela bater com a tela
+  let resta = x.falta;
+  const faixa = (de, ate) => {
+    const ls = []; let sobra = 0;
+    for (let k = de; k >= ate; k--) if (finChave(mesDe(k)) >= finChave(desde)) sobra += Math.max(0, doMes(k).reduce((n, y) => n + finNum(y.valor), 0) - vp);
+    for (let k = de; k >= Math.max(ate, 1); k--) {
+      const q = finDiaMes(mesDe(k).getFullYear(), mesDe(k).getMonth(), x.dia); if (q < desde || doMes(k).length) continue;
+      const abate = Math.min(sobra, vp); sobra -= abate;
+      const valor = Math.round(Math.min(vp - abate, resta) * 100) / 100; if (valor <= 0.005) continue;
+      resta = Math.round((resta - valor) * 100) / 100; ls.push({ q, iso: '', de: null, valor });
+    }
+    return ls;
+  };
+  const recentes = faixa(Math.min(meses, 12), 0);
+  if (meses > 12) out.push(...faixa(meses, 13));
+  out.push(...recentes);
   return out;
 }
 // pagamento lançado pela lista Devo (sem cartão): vai pro mês atrasado mais antigo. Valor que cobre as atrasadas e ainda o mês de hoje fica no mês de hoje (a sobra abate as antigas)
@@ -8358,7 +8367,7 @@ function finPedePago(titulo, sugestao, lado, forma) {
 function finVencDoLembrete(c, q, pagos) {
   if (c.repete !== 'semanal' && c.repete !== 'dias') return '';
   const feitos = new Set(pagos.map(g => g.data)), ocs = [-1, 0, 1].flatMap(n => finVenc(c, q.getFullYear(), q.getMonth() + n)).map(finIsoD).filter(iso => !feitos.has(iso));
-  return ocs.sort((a, b) => Math.abs(finData(a) - q) - Math.abs(finData(b) - q) || b.localeCompare(a))[0] || '';
+  return ocs.sort((a, b) => Math.abs(finData(a) - q) - Math.abs(finData(b) - q) || a.localeCompare(b))[0] || '';
 }
 // lembrete: conta do financas.json com "lembrar em" que chegou e ainda não foi paga entra na fila do popup de lembrete (uma vez por conta e data)
 async function finLembretes() {
