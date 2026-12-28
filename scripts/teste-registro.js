@@ -222,6 +222,18 @@ const casos = {
     const b = abreComApp(ap), sb = comRelato(b); await pausa(); b.c.registraErro('Agenda', 'dois', 500); await b.roda('relataFalhas()');
     ok(sb.length === 1 && sb[0].includes('| dois') && !sb[0].includes('| um |'), JSON.stringify(sb));
   },
+  async 'só a marca de enviado não cabe: 1 relato só na mesma sessão, e o anel que deixa de caber depois avisa'() {
+    const ap = aparelho(), s = abreComApp(ap), subiu = comRelato(s); await pausa(); s.c.registraErro('Geral', 'um', 500);
+    const grava = ap.ls.set.bind(ap.ls); ap.ls.set = (k, v) => { if (k === 'erros-anel-enviado') throw Object.assign(new Error('cheio'), { name: 'QuotaExceededError' }); return grava(k, v); };
+    for (let i = 0; i < 6; i++) { await s.roda('relataFalhas()'); await pausa(5); }
+    ok(subiu.length === 1, subiu.length + ' relatos'); ok(!telasDe(s).includes('armazenamento: erros-anel'), 'linha do cheio com o anel gravado');
+    ap.cheio = true; s.c.registraErro('Agenda', 'dois', 500); await pausa(); ok(telasDe(s).includes('armazenamento: erros-anel'), 'anel não coube e ninguém avisou');
+  },
+  async 'null ou texto solto dentro do anel gravado: erro novo entra e o relato sobe'() {
+    const ap = aparelho(); ap.ls.set('erros-anel', '[null,"solto",{"id":"a","em":1000,"tela":"Geral","msg":"antigo","st":""}]');
+    const s = abreComApp(ap), subiu = comRelato(s); await pausa(); s.c.registraErro('Agenda', 'novo', 500); await s.roda('relataFalhas()');
+    ok(s.anel().length === 2 && subiu.length === 1 && subiu[0].includes('| novo') && subiu[0].includes('| antigo'), JSON.stringify([s.anel(), subiu]));
+  },
   async 'erro no mesmo milissegundo da marca, ou com o relógio atrasado, sobe'() {
     for (const atraso of [0, 6e4]) {
       const s = abreComApp(aparelho()), subiu = comRelato(s); await pausa(); s.roda('const T0 = Date.now(); Date.now = () => T0'); s.c.registraErro('Geral', 'primeiro', 500);

@@ -28,7 +28,8 @@ if (!window.ESCADA_GRAVACAO) { window.ESCADA_GRAVACAO = [600, 1200, 2500, 5000, 
       rq.onsuccess = () => { const db = rq.result; try { const tx = db.transaction('anel', modo), r = fn(tx.objectStore('anel')); tx.oncomplete = () => { db.close(); fim(ok, r && r.result); }; tx.onerror = tx.onabort = () => { db.close(); fim(erro, tx.error); }; } catch (e) { db.close(); fim(erro, e); } };
     } catch (e) { fim(erro, e); }
   });
-  const lerAnel = () => { if (reserva) return reserva.slice(); try { const l = JSON.parse(ler(ANEL) || '[]'); return Array.isArray(l) ? l : []; } catch (e) { return []; } };
+  const linhaOk = x => !!x && typeof x === 'object';   // null ou texto solto no anel gravado derrubava o registro e o relato
+  const lerAnel = () => { if (reserva) return reserva.slice(); try { const l = JSON.parse(ler(ANEL) || '[]'); return Array.isArray(l) ? l.filter(linhaOk) : []; } catch (e) { return []; } };
   const guardaCopia = () => {   // várias falhas seguidas = 1 gravação, sempre do anel mais novo, e só depois de ler a cópia anterior
     if (agendada) return; agendada = true;
     cadeia = cadeia.then(() => { agendada = false; if (!reserva) return; return banco('readwrite', s => {
@@ -39,18 +40,21 @@ if (!window.ESCADA_GRAVACAO) { window.ESCADA_GRAVACAO = [600, 1200, 2500, 5000, 
   };
   // hora sempre crescente: erro no mesmo milissegundo da marca de enviado (ou com o relógio do aparelho atrasado) ficava com hora de já enviado e nunca subia
   const horaNova = l => Math.max(Date.now(), (Number(ler('erros-anel-enviado')) || 0) + 1, (window.anelEnviado || 0) + 1, ...l.map(x => ((x && Number(x.em)) || 0) + 1));
+  let avisouCheio = false;
   const gravaAnel = l => {
+    let anelOk = false;
     try {
-      localStorage.setItem(ANEL, JSON.stringify(l));
+      localStorage.setItem(ANEL, JSON.stringify(l)); anelOk = true;
       const env = window.anelEnviado || 0; if (env > (Number(ler('erros-anel-enviado')) || 0)) localStorage.setItem('erros-anel-enviado', String(env));   // a marca que só estava na memória vai junto; se não couber, cai na cópia reserva com o anel
-      reserva = null; falhaLocal = '';
+      reserva = null; falhaLocal = ''; avisouCheio = false;
       if (temCopia && restaurado) { temCopia = false; cadeia = cadeia.then(() => banco('readwrite', s => s.delete('erros'))).catch(e => { falhaCopia = nomeDe(e); }); }
     } catch (e) {
-      if (!falhaLocal) { falhaLocal = nomeDe(e); l = juntaAneis(l, [{ id: idDe(), em: horaNova(l), tela: 'armazenamento: ' + ANEL, msg: 'o aparelho não deixou gravar o registro de erros (' + falhaLocal + '): vai para a cópia reserva', st: 'armazenamento', on: navigator.onLine === false ? 0 : 1, v: versao() }]); }
+      if (!falhaLocal) falhaLocal = nomeDe(e);
+      if (!anelOk && !avisouCheio) { avisouCheio = true; l = juntaAneis(l, [{ id: idDe(), em: horaNova(l), tela: 'armazenamento: ' + ANEL, msg: 'o aparelho não deixou gravar o registro de erros (' + falhaLocal + '): vai para a cópia reserva', st: 'armazenamento', on: navigator.onLine === false ? 0 : 1, v: versao() }]); }
       reserva = l; guardaCopia();
     }
   };
-  const juntaAneis = (a, b) => { const m = new Map(); a.concat(b).forEach(x => { if (!x) return; const k = x.id || x.em + '|' + x.tela, y = m.get(k); if (!y || x.em > y.em || (x.em === y.em && (x.n || 1) >= (y.n || 1))) m.set(k, x); }); return umaLinhaCheio(Array.from(m.values())).sort((x, y) => x.em - y.em).slice(-50); };
+  const juntaAneis = (a, b) => { const m = new Map(); a.concat(b).forEach(x => { if (!linhaOk(x)) return; const k = x.id || x.em + '|' + x.tela, y = m.get(k); if (!y || x.em > y.em || (x.em === y.em && (x.n || 1) >= (y.n || 1))) m.set(k, x); }); return umaLinhaCheio(Array.from(m.values())).sort((x, y) => x.em - y.em).slice(-50); };
   // Cheio por dias: "o aparelho não deixou gravar o registro" é 1 linha com a contagem, não 1 por abertura (enchia as 50 vagas). A que já subiu no relato só soma, sem hora nova, pra não subir de novo
   function umaLinhaCheio(l) {
     const ig = l.filter(x => x.st === 'armazenamento' && x.tela === 'armazenamento: ' + ANEL).sort((x, y) => x.em - y.em); if (ig.length < 2) return l;
