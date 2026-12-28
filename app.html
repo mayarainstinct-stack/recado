@@ -3917,10 +3917,51 @@ let diagDeLink = location.hash === '#diagnostico';   // #469 (true já na carga:
 function saiDiagLink() { document.documentElement.classList.remove('abre-diag'); if (!diagDeLink) return; diagDeLink = false; if (FILE) { document.body.classList.toggle('modo-trab', FILE === TRAB.arq); document.body.classList.toggle('na-geral', FILE === GERAL.arq); } }   // fechou sem voltar pra Máquinas: a conversa assume o modo dela
 const fechouPainel = () => { if (voltaParaOrigem) { voltaParaOrigem = false; setTimeout(() => { try { history.back(); } catch (e) {} }, 60); } };
 new MutationObserver(sincTrab).observe(painel, { attributes: true, attributeFilter: ['hidden'] });   // v821: fechou o painel = o visual do Trabalho desliga
+// POPUP-BASE começo (v866): função única de popup e pilha do voltar. As provas rodam este bloco em Node: só pode usar o que está nos parâmetros de lá.
+const pilhaPopups = [];   // popups abertos pelo abrePopup, na ordem; o último é o de cima
+function popupDeCima() {   // tira da pilha quem já saiu da tela (fechado por qualquer caminho); quem está saindo ainda conta: o voltar não passa por ele
+  for (let i = pilhaPopups.length - 1; i >= 0; i--) if (!pilhaPopups[i].ov.isConnected) pilhaPopups.splice(i, 1);
+  return pilhaPopups[pilhaPopups.length - 1] || null;
+}
+// forma: 'centro' | 'folha' | 'alto'. motivo do aoFechar: 'x' | 'fora' | 'esc' | 'voltar' | 'puxar' | 'codigo'. sujo() verdadeiro = tem texto que se perderia.
+function abrePopup({ titulo, corpo, forma = 'centro', tema = '', cor, x = true, fora = true, sujo = () => false, aoFechar, rotuloX = 'Fechar', foco } = {}) {
+  const ov = elD('div', 'fixa-pop' + (forma === 'centro' ? '' : ' ' + forma) + (tema ? ' ' + tema : '')), card = elD('div', 'pp-card'), antes = document.activeElement, vv = window.visualViewport;
+  ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); if (titulo) ov.setAttribute('aria-label', titulo);
+  if (cor) card.style.setProperty('--quem', cor);
+  let fechado = false, certo = false;
+  const cabe = () => { ov.style.setProperty('--vv-h', vv.height + 'px'); ov.style.top = vv.offsetTop + 'px'; ov.style.height = vv.height + 'px'; ov.style.bottom = 'auto'; };   // o cartão cabe acima do teclado
+  const fecha = (motivo = 'codigo') => {
+    if (fechado) return; fechado = true; document.removeEventListener('keydown', esc, true); if (vv) { vv.removeEventListener('resize', cabe); vv.removeEventListener('scroll', cabe); }
+    ov.classList.add('saindo'); setTimeout(() => { ov.remove(); if (antes && antes.isConnected && antes.focus) antes.focus({ preventScroll: true }); }, 180);
+    if (aoFechar) aoFechar(motivo);
+  };
+  // fechar a pedido dela: com texto, tocar fora não fecha; X, voltar, Esc e puxar pedem o 2º pedido (a regra do X do formulário, M5)
+  const pede = motivo => {
+    if (fechado) return false;
+    if (sujo() && !certo) {
+      certo = x && motivo !== 'fora';
+      showNote(x ? 'O que você escreveu não foi guardado. Toca no X de novo pra descartar.' : 'O que você escreveu não foi guardado.', true); return false;
+    }
+    fecha(motivo); return true;
+  };
+  const esc = e => { if (e.key !== 'Escape' || document.querySelector('.zoom') || (popupDeCima() || {}).ov !== ov) return; e.stopPropagation(); pede('esc'); };
+  if (x) { const xb = elD('button', 'pp-x'); xb.type = 'button'; xb.innerHTML = icone('close'); xb.setAttribute('aria-label', rotuloX); xb.onclick = () => pede('x'); card.append(xb); }
+  if (titulo) card.append(elD('div', 'pp-perg', titulo));
+  card.append(...[].concat(corpo || []));
+  card.addEventListener('input', () => { certo = false; });
+  ov.onclick = e => { if (e.target === ov && fora) pede('fora'); };
+  ov.append(card); document.body.append(ov); pilhaPopups.push({ ov, voltar: () => pede('voltar') });
+  document.addEventListener('keydown', esc, true); if (vv) { cabe(); vv.addEventListener('resize', cabe); vv.addEventListener('scroll', cabe); }
+  fechaPuxando(ov, () => { if (!pede('puxar')) { card.classList.remove('puxado'); card.style.transition = card.style.transform = card.style.opacity = ''; } }, () => sujo() ? { scrollTop: 1 } : card, () => card);
+  if (foco) foco.focus();
+  return { ov, card, fecha };
+}
+// POPUP-BASE fim
 addEventListener('popstate', () => {   // voltar do navegador (deslizar da borda) = o mesmo voltar do app
   ultimoPop = Date.now();
   if (fechandoPainel) { fechandoPainel = false; return; }
   if (history.state && history.state.painel && history.state.painel > pilha.length) { try { history.back(); } catch (e) {} return; }   // deslize pra FRENTE (direita pra esquerda no iPhone) refazia uma tela antiga e podia cair no Trabalho (May, 10/11/2026): pra frente não vale, desfaz na hora
+  { const pp = popupDeCima(); if (pp) { if (!painel.hidden && pilha.length) try { history.pushState({ painel: pilha.length }, ''); } catch (e) { registraErro('popup: refazer o passo do voltar', e); } pp.voltar(); return; } }   // v866: popup do abrePopup fecha e a tela de baixo não muda
   if (painel.hidden || !pilha.length) return;
   { const pops = document.querySelectorAll('.fixa-pop'), pop = pops[pops.length - 1];   // C4 (28/12): com formulário ou pergunta por cima (são filhos do body, ficam por cima do painel), o voltar trocava a tela por baixo e deixava o formulário aberto em cima de outra tela
     if (pop) { try { history.pushState({ painel: pilha.length }, ''); } catch (e) {} const x = pop.querySelector('.ed-form') ? pop.querySelector('.pp-x') : null; if (x) x.click(); return; } }   // a tela fica onde está (o passo do histórico é refeito); no formulário o voltar vale como o toque no X (sem nada escrito fecha; com algo escrito pede o 2º toque, M5). Outras perguntas ficam abertas esperando a resposta
