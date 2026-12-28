@@ -3738,13 +3738,31 @@ function atualizaSeloPainel() {
 async function lerArquivo(arq) {
   if (!DADOS_OK.test(arq)) return (await apiOk(apiDe(arq), RAW)).text();
   const mapa = leituraTela; mapa[arq] = 1;   // v835: guarda o mapa DESTA tela; leitura atrasada de tela que já saiu cai no mapa velho e não pinta selo na tela nova
-  try { return await lerArquivoCacheavel(arq); } finally { if (mapa === leituraTela) atualizaSeloPainel(); }
+  try { return await lerArquivoCacheavel(arq, true); } finally { if (mapa === leituraTela) atualizaSeloPainel(); }
 }
 // v835 (X2 em todo leitor): leitura que falhou (rede, 404/5xx, tempo, JSON inválido) ou veio VAZIA por falha nunca vira tela vazia nem sobrescreve a cópia boa:
 // devolve a última cópia boa, marca o selo com a hora dela e registra a causa real (arquivo + tela). 404 de arquivo que nunca foi guardado = ainda não existe: sem ruído.
-async function lerArquivoCacheavel(arq) {
+const DADOS_PACIENCIA = /^(saude\/|menu\/(agenda|pos-cirurgia)\.json$)/i, PACIENCIA_MS = 3000;
+async function lerArquivoCacheavel(arq, tela) {   // tela: quem está esperando é ela (a cópia de fundo espera a rede o tempo todo)
   let t = null, erro = null;
-  try { t = await (await apiOk(apiDe(arq), RAW)).text(); if (/\.json$/i.test(arq)) JSON.parse(t); } catch (e) { erro = e; }
+  const busca = (async () => { try { t = await (await apiOk(apiDe(arq), RAW)).text(); if (/\.json$/i.test(arq)) JSON.parse(t); } catch (e) { erro = e; } })();
+  // M2 (28/12): sinal fraco não segura a tela 20 s: com cópia boa no aparelho, 3 s sem resposta já mostram a cópia (com o selo); a rede continua e renova a cópia
+  if (tela && DADOS_PACIENCIA.test(arq)) {
+    const copia = await dadoLe(arq);
+    if (copia && String(copia.t).trim()) {
+      let relogio; const demorou = await Promise.race([busca.then(() => false), new Promise(r => { relogio = setTimeout(() => r(true), PACIENCIA_MS); })]); clearTimeout(relogio);
+      if (demorou) {
+        dadosAntigos[arq] = copia.q;
+        busca.then(async () => {
+          if (erro) { registraErro('ler ' + arq + ' (depois de mostrar a cópia)', erro, erro.status); return; }
+          const agora = await dadoLe(arq); if (!String(t).trim() || (agora && agora.q > copia.q)) return;   // gravaram por cima enquanto a resposta vinha: a resposta é velha
+          await dadoGuarda(arq, t); if (t !== copia.t) avisoCurto('Chegou versão nova. Abre a tela de novo para ver.');
+        }).catch(e => registraErro('ler ' + arq + ' (depois de mostrar a cópia)', e));
+        return copia.t;
+      }
+    }
+  }
+  await busca;
   if (!erro && String(t).trim()) { delete dadosAntigos[arq]; dadoGuarda(arq, t); return t; }
   const velho = await dadoLe(arq), temBoa = velho !== null && String(velho.t).trim() !== '';
   if (!erro) { if (!temBoa) return t; erro = Object.assign(new Error('leitura vazia (corpo sem texto)'), { vazio: true }); }   // vazio sem cópia boa: arquivo novo de verdade, devolve como veio
@@ -6189,6 +6207,7 @@ function abreGrupo(m) {
     if (m.estilo) c.classList.add('gr-' + m.estilo);
     if (m.estilo === 'saude') painel.classList.add('tema-saude');
     const g = elD('div', 'gr-grade' + (m.estilo ? ' gr-grade-' + m.estilo : (m.itens || []).some(x => x.tipo === 'planta' && !x.apagado) ? ' gr-grade-planta' : '')); c.append(g);   // #318 4/5: grupo sem estilo próprio que tem a Planta = planta clicável (cômodos com parede e porta); Mídia (cinema) = estante; Saúde = prontuário, tudo no base.css
+    if (m.estilo === 'saude') { avisoSaudeEl = elD('div', 'saude-aviso'); c.insertBefore(avisoSaudeEl, g); pintaAvisoSaude(); }
     const chave = 'grupo-ordem:' + m.nome; let ordem = []; try { ordem = JSON.parse(store.get(chave) || '[]'); } catch (e) {}
     const pos = x => { const i = ordem.indexOf(x.nome); return i < 0 ? 999 : i; }, itensG = (m.itens || []).filter(x => !x.apagado).map((x, i) => [x, i]).sort((a, b) => pos(a[0]) - pos(b[0]) || a[1] - b[1]).map(a => a[0]);   // a ordem que ela arrumou arrastando (neste aparelho); item novo vai pro fim
     // Saúde se arruma sozinha (May, 18/11/2026: "jogando o mais próximo pra cima"): pasta com data (campo data DD/MM/AAAA, ou DD/MM no sub) — a mais próxima de hoje primeiro; as sem data no meio, na ordem de antes; as que já passaram no fim, marcadas
@@ -6561,6 +6580,9 @@ function abreSaudeLista(m, soGrupo) {   // soGrupo: tela filha com um grupo só 
     const nota = skCarga(); c.append(nota); let E;
     try { E = await edAbre({ arq: m.arq }); } catch (e) { nota.textContent = msgErro(e, 'abrir esta tela'); return; }
     E.aoMudar = () => pinta();
+    const rasc = rascunhos(m.arq); limpaRasc(rasc, E.itens);
+    const salvaResp = (x, bruto) => salvaResposta(E, rasc, x, bruto, () => pinta(), () => { if (!abertoR) pinta(); }, () => { if (!abertoR) { abertoR = x.id; pinta(); } });
+    const abreResp = id => { const ant = abertoR && abertoR !== id ? E.itens.find(y => y.id === abertoR) : null; abertoR = id; if (ant && rasc[ant.id] != null) salvaResp(ant, rasc[ant.id]); else pinta(); };
     nota.remove();
     const campos = E.campos, marcavel = !!E.base.marcavel, semAbas = !!E.base.sem_abas; let aba = '', filtroG = 'ordem', abertoR = '', soFalta = false;
     const velho = E.base.migrar_marcas_de;   // marcas antigas (neste aparelho) passam uma vez pro arquivo
@@ -6616,15 +6638,16 @@ function abreSaudeLista(m, soGrupo) {   // soGrupo: tela filha com um grupo só 
           if (x.tipo !== 'nota' && (campos || []).some(k => k.nome === 'resposta')) {   // resposta do médico, escrita no app depois da consulta (May, 11/11/2026): toque abre o campo embaixo da pergunta
             if (abertoR === x.id) {
               const cx = elD('div', 'sl-resp-ed'), ta = elD('textarea'), bs = elD('div', 'sl-resp-bt'), sv = elD('button', 'sl-resp-salva', 'Guardar'), ca = elD('button', 'sl-resp-cancela', 'Cancelar');
-              ta.value = x.resposta || ''; ta.rows = 4; ta.placeholder = 'Escreva a resposta. Pode usar o microfone do teclado.'; ta.setAttribute('aria-label', 'Resposta'); sv.type = ca.type = 'button';
-              sv.onclick = async () => { const v = ta.value.trim(); abertoR = ''; if (v === (x.resposta || '').trim()) { pinta(); return; } await E.edita(x.id, v ? { resposta: v, respondida: x.resposta && x.respondida ? x.respondida : edAgora() } : { resposta: '', respondida: '' }); pinta(); };   // salvar sem mexer não regrava a hora; corrigir o texto mantém a hora da consulta (Sigma #224)
-              ca.onclick = () => { abertoR = ''; pinta(); }; bs.append(sv, ca); cx.append(ta, bs); tx.append(cx);
+              ta.value = rasc[x.id] != null ? rasc[x.id] : (x.resposta || ''); ta.oninput = () => { rasc[x.id] = ta.value; }; ta.rows = 4; ta.placeholder = 'Escreva a resposta. Pode usar o microfone do teclado.'; ta.setAttribute('aria-label', 'Resposta'); sv.type = ca.type = 'button';
+              sv.onclick = () => { abertoR = ''; salvaResp(x, ta.value); };
+              ca.onclick = () => { abertoR = ''; delete rasc[x.id]; pinta(); }; bs.append(sv, ca); cx.append(ta, bs); tx.append(cx);
               setTimeout(() => { try { ta.focus(); } catch (e) {} }, 60);
             } else if (x.resposta) {
               const rs = elD('button', 'sl-resposta'); rs.type = 'button'; rs.setAttribute('aria-label', 'Editar a resposta');
               const rt = elD('span', 'sl-resp-t'); slNeg(rt, x.resposta); rs.append(elD('span', 'sl-resp-sinal', '✓ Respondida' + (x.respondida ? ' em ' + edQuando(x.respondida) : '')), rt);
-              rs.onclick = () => { abertoR = x.id; pinta(); }; tx.append(rs);
-            } else { const bt = elD('button', 'sl-escreve', 'Escrever a resposta'); bt.type = 'button'; bt.onclick = () => { abertoR = x.id; pinta(); }; tx.append(bt); }
+              rs.onclick = () => abreResp(x.id); tx.append(rs);
+              if (rasc[x.id] != null) tx.append(elD('small', 'sl-feito', 'Tem uma mudança sua que não foi salva. Toca na resposta pra continuar.'));
+            } else { const bt = elD('button', 'sl-escreve', rasc[x.id] != null ? 'Continuar a resposta (não foi salva)' : 'Escrever a resposta'); bt.type = 'button'; bt.onclick = () => abreResp(x.id); tx.append(bt); }
           }
           if (x.tipo !== 'nota') {
             if (marcavel) { const ck = elD('button', 'li-ck'); ck.type = 'button'; ck.setAttribute('aria-label', x.feito ? 'Desmarcar' : 'Marcar como feito'); ck.innerHTML = '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 6.5"/></svg>'; ck.onclick = async () => { await E.feito(x.id, !x.feito); pinta(); }; linha.append(ck); }
@@ -10920,6 +10943,7 @@ function abreExames(m) {
     try { d = objetoDe(JSON.parse(await lerArquivo(m.arq))); } catch (e) { p.textContent = msgErro(e, 'abrir esta tela'); return; }
     p.remove(); if (faltaLista(d, m.arq, ['exames', 'abas'], c)) return;   // v822: sem exames ou sem abas a tela mostra o aviso (antes: d.abas[0].id derrubava)
     d.exames = soObjetos(d.exames); d.abas = soObjetos(d.abas); d.exames.forEach(x => { if (!Array.isArray(x.pontos)) x.pontos = []; });
+    ['umavez', 'perguntas'].forEach(k => { if (Array.isArray(d[k])) return; if (d[k] != null) registraErro(m.arq, 'a lista ' + k + ' veio em formato errado; a aba abriu vazia', 'formato'); d[k] = []; });   // B3: arquivo sem a lista não derruba a aba
     // Exames editáveis (Sigma #151, 12/11/2026): lança, edita e apaga resultado direto no saude/exames.json; apagar só marca "apagado" (nada se apaga)
     const vivosEx = () => d.exames.forEach(x => { x._todos = x._todos || x.pontos; x.pontos = x._todos.filter(q => !q.apagado); });
     vivosEx(); d.exames = d.exames.filter(x => x.pontos.length || x._todos.length);
@@ -10927,16 +10951,17 @@ function abreExames(m) {
     const deForm = f => { const q = { data: f.data.trim(), v: parseFloat(String(f.v).replace(',', '.')), lab: (f.lab || '').trim() }; if ((f.nota || '').trim()) q.nota = f.nota.trim(); return q; };
     const ordData = pts => pts.sort((a, b) => (a.data.split('/').reverse().join('')).localeCompare(b.data.split('/').reverse().join('')));
     const fechaFichas = () => document.querySelectorAll('.ficha').forEach(f => f.remove());
+    const naoGravou = () => ({ avisa: msgGrava('guardar') + ' O que você escreveu continua aqui.' });   // M3 (28/12): o formulário só fecha se gravou
     const gravaPt = async (x, fn, msg) => {
       const antes = JSON.parse(JSON.stringify(x._todos)); fn(x._todos); ordData(x._todos); vivosEx(); fechaFichas(); pinta();
-      if (await gravaJson(m.arq, dd => { const xx = (dd.exames || []).find(e => e.id === x.id); if (xx) { fn(xx.pontos); ordData(xx.pontos); } }, msg, null)) return true;
+      if (await gravaJson(m.arq, dd => { const xx = achou((dd.exames || []).find(e => e.id === x.id)); fn(xx.pontos); ordData(xx.pontos); }, msg, null)) return true;
       x._todos.splice(0, x._todos.length, ...antes); vivosEx(); pinta(); showNote(msgGrava('guardar') + ' Voltou como estava.', true); return false;
     };
     const achaPt = (pts, q) => pts.findIndex(y => y.data === q.data && y.v === q.v && (y.lab || '') === (q.lab || '') && !y.apagado);
-    const lancaPt = x => edFormulario({ titulo: 'Novo resultado · ' + x.nome, campos: camposPt, aoSalvar: async f => { const q = deForm(f); q.criado = edAgora(); await gravaPt(x, pts => pts.push(q), 'Exame: resultado novo pelo app'); } });
+    const lancaPt = x => { const criado = edAgora(); edFormulario({ titulo: 'Novo resultado · ' + x.nome, campos: camposPt, aoSalvar: async f => { const q = deForm(f); q.criado = criado; if (!(await gravaPt(x, pts => { const i = pts.findIndex(y => y.criado === criado); if (i < 0) pts.push(q); else pts[i] = q; }, 'Exame: resultado novo pelo app'))) throw naoGravou(); } }); };
     const editaPt = (x, q) => edFormulario({ titulo: 'Editar · ' + x.nome, campos: camposPt, v: { data: q.data, v: String(q.v).replace('.', ','), lab: q.lab || '', nota: q.nota || '' },
-      aoSalvar: async f => { const n = deForm(f); await gravaPt(x, pts => { const i = achaPt(pts, q); if (i >= 0) pts[i] = Object.assign({}, pts[i], n, { atualizado: edAgora() }); }, 'Exame: resultado editado pelo app'); },
-      apagarForte: 'Apagar resultado', aoApagar: async () => { const quando = edAgora(); if (await gravaPt(x, pts => { const i = achaPt(pts, q); if (i >= 0) pts[i].apagado = quando; }, 'Exame: resultado apagado pelo app (fica guardado)')) edFaixaDesfazer('Resultado apagado', () => gravaPt(x, pts => { const y = pts.find(z => z.apagado === quando && z.data === q.data); if (y) delete y.apagado; }, 'Apagado desfeito pelo app')); } });
+      aoSalvar: async f => { const n = Object.assign({ nota: '' }, deForm(f)), em = edAgora(); if (!(await gravaPt(x, pts => { const i = achaPt(pts, q); if (i < 0) return achou(pts.some(y => y.atualizado === em && y.data === n.data && y.v === n.v)); pts[i] = Object.assign({}, pts[i], n, { atualizado: em }); }, 'Exame: resultado editado pelo app'))) throw naoGravou(); },
+      apagarForte: 'Apagar resultado', aoApagar: async () => { const quando = edAgora(); if (await gravaPt(x, pts => { const i = achaPt(pts, q); if (i < 0) return achou(pts.some(y => y.apagado === quando)); pts[i].apagado = quando; }, 'Exame: resultado apagado pelo app (fica guardado)')) edFaixaDesfazer('Resultado apagado', () => gravaPt(x, pts => { delete achou(pts.find(z => z.apagado === quando && z.data === q.data)).apagado; }, 'Apagado desfeito pelo app')); } });
     const num = (v, u) => v.toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + (u ? ' ' + u : '');
     const sit = (x, v) => (x.max != null && v > x.max) ? ['acima', 'Acima'] : (x.min != null && v < x.min) ? ['abaixo', 'Abaixo'] : ['ok', 'Dentro'];
     const ano = s => String(s).slice(-4);
@@ -10987,13 +11012,13 @@ function abreExames(m) {
         const camposU = [{ nome: 'n', rotulo: 'Exame', tipo: 'texto', obrigatorio: true }, { nome: 'v', rotulo: 'Resultado (com unidade)', tipo: 'texto', obrigatorio: true }, { nome: 'f', rotulo: 'Faixa de referência', tipo: 'texto' }, { nome: 'ok', rotulo: 'Dentro da faixa?', tipo: 'escolha', opcoes: [['1', 'Sim'], ['0', 'Não']], padrao: '1' }];
         const gravaU = async (fn, msg) => { const antes = JSON.parse(JSON.stringify(d.umavez)); fn(d.umavez); pinta(); if (await gravaJson(m.arq, dd => { dd.umavez = dd.umavez || []; fn(dd.umavez); }, msg, null)) return true; d.umavez.splice(0, d.umavez.length, ...antes); pinta(); showNote(msgGrava('guardar') + ' Voltou como estava.', true); return false; };
         const achaG = (gs, g) => gs.find(x => x.data === g.data && x.lab === g.lab), achaI = (its, it) => its.findIndex(y => y[0] === it[0] && y[1] === it[1] && !(y[4] && y[4].apagado));
-        const formU = (g, it) => edFormulario({ titulo: (it ? 'Editar · ' : 'Novo exame · ') + g.data, campos: camposU, v: it ? { n: it[0], v: it[1], f: it[2], ok: it[3] ? '1' : '0' } : {},
-          aoSalvar: async f => { const novo = [f.n.trim(), f.v.trim(), (f.f || '').trim(), f.ok === '0' ? 0 : 1]; await gravaU(gs => { const gg = achaG(gs, g); if (!gg) return; if (it) { const k = achaI(gg.itens, it); if (k >= 0) gg.itens[k] = novo.concat([Object.assign({}, gg.itens[k][4], { editado: edAgora() })]); } else gg.itens.push(novo.concat([{ criado: edAgora() }])); }, 'Exames: resultado único ' + (it ? 'editado' : 'novo') + ' pelo app'); },
-          apagarForte: 'Apagar exame', aoApagar: it ? async () => { const quando = edAgora(); if (await gravaU(gs => { const gg = achaG(gs, g), k = gg ? achaI(gg.itens, it) : -1; if (k >= 0) gg.itens[k] = gg.itens[k].slice(0, 4).concat([Object.assign({}, gg.itens[k][4], { apagado: quando })]); }, 'Exames: resultado único apagado pelo app (fica guardado)')) edFaixaDesfazer('Resultado apagado', () => gravaU(gs => { const gg = achaG(gs, g), y = gg && gg.itens.find(z => z[4] && z[4].apagado === quando); if (y) delete y[4].apagado; }, 'Apagado desfeito pelo app')); } : null });
+        const formU = (g, it, criado = edAgora()) => edFormulario({ titulo: (it ? 'Editar · ' : 'Novo exame · ') + g.data, campos: camposU, v: it ? { n: it[0], v: it[1], f: it[2], ok: it[3] ? '1' : '0' } : {},
+          aoSalvar: async f => { const novo = [f.n.trim(), f.v.trim(), (f.f || '').trim(), f.ok === '0' ? 0 : 1]; if (!(await gravaU(gs => { const gg = achou(achaG(gs, g)); if (it) { const k = achaI(gg.itens, it); if (k < 0) return achou(gg.itens.some(y => y[0] === novo[0] && y[1] === novo[1] && !(y[4] && y[4].apagado))); gg.itens[k] = novo.concat([Object.assign({}, gg.itens[k][4], { editado: edAgora() })]); } else { const k = gg.itens.findIndex(y => y[4] && y[4].criado === criado), linha = novo.concat([{ criado }]); if (k < 0) gg.itens.push(linha); else gg.itens[k] = linha; } }, 'Exames: resultado único ' + (it ? 'editado' : 'novo') + ' pelo app'))) throw naoGravou(); },
+          apagarForte: 'Apagar exame', aoApagar: it ? async () => { const quando = edAgora(); if (await gravaU(gs => { const gg = achou(achaG(gs, g)), k = achaI(gg.itens, it); if (k < 0) return achou(gg.itens.some(y => y[4] && y[4].apagado === quando)); gg.itens[k] = gg.itens[k].slice(0, 4).concat([Object.assign({}, gg.itens[k][4], { apagado: quando })]); }, 'Exames: resultado único apagado pelo app (fica guardado)')) edFaixaDesfazer('Resultado apagado', () => gravaU(gs => { delete achou(achou(achaG(gs, g)).itens.find(z => z[4] && z[4].apagado === quando))[4].apagado; }, 'Apagado desfeito pelo app')); } : null });
         d.umavez.forEach(g => { const s = elD('section', 'sl-card'); s.append(elD('h3', '', g.data + ' · ' + g.lab)); const t = elD('table', 'ex-tab ex-uni');
           g.itens.filter(it => !(it[4] && it[4].apagado)).forEach(it => { const [n, v, f, ok] = it, tr = elD('tr', ok ? 'ex-ok' : ''), ed = elD('td', 'ex-ed'); ed.append(edMini('note', 'Editar ' + n, () => formU(g, it))); tr.append(elD('td', '', n), elD('td', '', v), elD('td', 'ex-fxc', f), ed); t.append(tr); });
           const mais = elD('button', 'gostei check-limpa tr-novo', '+ Exame neste dia'); mais.type = 'button'; mais.onclick = () => formU(g, null); s.append(t, mais); w.append(s); });
-        const dia = elD('button', 'gostei check-limpa tr-novo', '+ Dia novo'); dia.type = 'button'; dia.onclick = () => edFormulario({ titulo: 'Dia novo de exame', campos: [{ nome: 'data', rotulo: 'Data (DD/MM/AAAA)', tipo: 'texto', obrigatorio: true, valida: 'data', erro: 'Data no formato DD/MM/AAAA, e que exista.' }, { nome: 'lab', rotulo: 'Laboratório', tipo: 'texto', obrigatorio: true }], aoSalvar: async f => { await gravaU(gs => { if (!gs.some(x => x.data === f.data.trim() && x.lab === f.lab.trim())) gs.push({ data: f.data.trim(), lab: f.lab.trim(), itens: [], criado: edAgora() }); }, 'Exames: dia novo de exame pelo app'); } }); w.append(dia);
+        const dia = elD('button', 'gostei check-limpa tr-novo', '+ Dia novo'); dia.type = 'button'; dia.onclick = () => edFormulario({ titulo: 'Dia novo de exame', campos: [{ nome: 'data', rotulo: 'Data (DD/MM/AAAA)', tipo: 'texto', obrigatorio: true, valida: 'data', erro: 'Data no formato DD/MM/AAAA, e que exista.' }, { nome: 'lab', rotulo: 'Laboratório', tipo: 'texto', obrigatorio: true }], aoSalvar: async f => { if (!(await gravaU(gs => { if (!gs.some(x => x.data === f.data.trim() && x.lab === f.lab.trim())) gs.push({ data: f.data.trim(), lab: f.lab.trim(), itens: [], criado: edAgora() }); }, 'Exames: dia novo de exame pelo app'))) throw naoGravou(); } }); w.append(dia);
       } else if (aba === 'perguntas') {
         const vivasP = d.perguntas.filter(p => !(p[2] && p[2].apagado));   // pergunta editável (Sigma #151): [tema, texto, { apagado, criado }]; apagar só marca
         cabecalho({ icone: 'chart', sub: qt(vivasP.length, 'pergunta pra levar', 'perguntas pra levar') });
@@ -11002,10 +11027,10 @@ function abreExames(m) {
         const acha = (ps, q) => ps.findIndex(p => p[0] === q[0] && p[1] === q[1] && !(p[2] && p[2].apagado));
         vivasP.forEach((pg, i) => { const [t, q] = pg, s = elD('section', 'sl-card ex-perg'); s.append(elD('span', 'ex-n', String(i + 1)), elD('div')); s.lastChild.append(elD('h3', '', t), elD('p', '', q));
           s.append(edMini('note', 'Editar pergunta', () => edFormulario({ titulo: 'Editar pergunta', campos: camposPg, v: { t, q },
-            aoSalvar: async f => { await gravaPg(ps => { const k = acha(ps, pg); if (k >= 0) ps[k] = [f.t.trim(), f.q.trim(), Object.assign({}, ps[k][2], { editado: edAgora() })]; }, 'Exames: pergunta editada pelo app'); },
-            apagarForte: 'Apagar pergunta', aoApagar: async () => { const quando = edAgora(); if (await gravaPg(ps => { const k = acha(ps, pg); if (k >= 0) ps[k] = [ps[k][0], ps[k][1], Object.assign({}, ps[k][2], { apagado: quando })]; }, 'Exames: pergunta apagada pelo app (fica guardada)')) edFaixaDesfazer('Pergunta apagada', () => gravaPg(ps => { const y = ps.find(z => z[2] && z[2].apagado === quando && z[1] === q); if (y) delete y[2].apagado; }, 'Apagado desfeito pelo app')); } })));
+            aoSalvar: async f => { if (!(await gravaPg(ps => { const k = acha(ps, pg); if (k < 0) return achou(ps.some(p => p[0] === f.t.trim() && p[1] === f.q.trim())); ps[k] = [f.t.trim(), f.q.trim(), Object.assign({}, ps[k][2], { editado: edAgora() })]; }, 'Exames: pergunta editada pelo app'))) throw naoGravou(); },
+            apagarForte: 'Apagar pergunta', aoApagar: async () => { const quando = edAgora(); if (await gravaPg(ps => { const k = acha(ps, pg); if (k < 0) return achou(ps.some(p => p[2] && p[2].apagado === quando)); ps[k] = [ps[k][0], ps[k][1], Object.assign({}, ps[k][2], { apagado: quando })]; }, 'Exames: pergunta apagada pelo app (fica guardada)')) edFaixaDesfazer('Pergunta apagada', () => gravaPg(ps => { delete achou(ps.find(z => z[2] && z[2].apagado === quando && z[1] === q))[2].apagado; }, 'Apagado desfeito pelo app')); } })));
           w.append(s); });
-        const nova = elD('button', 'gostei check-limpa tr-novo', '+ Pergunta'); nova.type = 'button'; nova.onclick = () => edFormulario({ titulo: 'Nova pergunta', campos: camposPg, aoSalvar: async f => { await gravaPg(ps => ps.push([f.t.trim(), f.q.trim(), { criado: edAgora() }]), 'Exames: pergunta nova pelo app'); } }); w.append(nova);
+        const nova = elD('button', 'gostei check-limpa tr-novo', '+ Pergunta'); nova.type = 'button'; nova.onclick = () => { const criado = edAgora(); edFormulario({ titulo: 'Nova pergunta', campos: camposPg, aoSalvar: async f => { if (!(await gravaPg(ps => { const k = ps.findIndex(p => p[2] && p[2].criado === criado), linha = [f.t.trim(), f.q.trim(), { criado }]; if (k < 0) ps.push(linha); else ps[k] = linha; }, 'Exames: pergunta nova pelo app'))) throw naoGravou(); } }); }; w.append(nova);
         if (d.duvidas) { const s = elD('section', 'sl-card'); s.append(elD('h3', '', 'Conferir no papel')); const ul = elD('ul'); d.duvidas.forEach(t => ul.append(elD('li', '', t))); s.append(ul); w.append(s); }
       }
     };
@@ -11675,8 +11700,8 @@ async function abreCarteirinha(arq) {   // May 11/11: abre direto o CARTÃO DA F
   ov.vira = vira;
   let c; try { c = await carregaCarteirinha(arq); } catch (e) { return aviso(msgCatch('carteirinha: abrir', e, 'abrir a carteirinha')); }
   const frente = c.frente || c.imagem; if (!frente) return aviso('Sem foto da carteirinha.');
-  try { lados = [await cartSemBorda(await fotoUrl(frente, true))]; im.src = lados[0]; } catch (e) { return aviso('Sem foto da carteirinha.'); }
-  if (c.verso) { pontos.hidden = false; fotoUrl(c.verso, true).then(cartSemBorda).then(u => lados.push(u)).catch(() => { pontos.hidden = true; }); }
+  try { lados = [await cartSemBorda(await fotoUrl(frente, true))]; im.src = lados[0]; } catch (e) { return aviso(msgFalha('carteirinha: foto', e, 'abrir a foto da carteirinha', 'A foto da carteirinha não abriu neste aparelho. Feche e abra de novo.')); }
+  if (c.verso) { pontos.hidden = false; fotoUrl(c.verso, true).then(cartSemBorda).then(u => lados.push(u)).catch(e => { pontos.hidden = true; const p = elD('p', 'p-nota', msgFalha('carteirinha: verso', e, 'carregar o verso', 'O verso não carregou. Feche e abra de novo.')); p.style.cssText = 'position:absolute;left:12px;right:64px;bottom:12px;margin:0;background:#fff;padding:6px 8px'; ov.append(p); }); }
 }
 function blocoCarteirinha(b, tit, tx) {
   const w = elD('section', 'vs-bloco'); tit(b, w); const g = elD('div', 'vs-pass'), k = elD('button', 'vs-pass-btn'); k.type = 'button';
@@ -11719,7 +11744,7 @@ function abreMapa(x) {   // Google Maps dentro do app (embed sem chave): acha o 
   p.corpo.append(abas, elD('p', 'pr-legenda', x.pino || x.nome || ''));
   if (x.mapaExterno) { const a = elD('a', 'pr-externo', x.mapaExternoRotulo || 'Abrir no app de mapas'); a.href = paraGoogleMaps(x.mapaExterno); a.target = '_blank'; a.rel = 'noopener'; p.corpo.append(a); }
   (b1 || b2).click();
-  if (!navigator.onLine) { cx.classList.add('erro'); cx.textContent = 'O mapa precisa de internet. Use o botão abaixo para abrir no app de mapas.'; }
+  if (!navigator.onLine) { abas.style.display = 'none'; cx.classList.add('erro'); cx.textContent = 'O mapa precisa de internet. Use o botão abaixo para abrir no app de mapas.'; }
 }
 function cartoesDoc(b, tit, tx) {   // cartões de documento com as páginas em miniatura (cada miniatura carrega só quando aparece na tela)
   const w = elD('section', 'vs-bloco'); tit(b, w); if (b.texto) w.append(tx('p', 'vs-laudo-dica', b.texto));
@@ -11751,19 +11776,29 @@ function cartoesDoc(b, tit, tx) {   // cartões de documento com as páginas em 
 // ---- Pasta Consulta (May, 11/11/2026): perguntas com "perguntada", anotações por áudio/texto com fila sem internet, números do exame
 const EVC = {};   // lista de perguntas aberta (a mesma da tela Perguntas pro médico), reaproveitada por 2 minutos: marcar e trocar de aba não perde a marca que ainda está indo pro arquivo
 async function evcAbre(arq) { const k = EVC[arq]; if (k && Date.now() - k.t < 120000) return k.E; const E = await edAbre({ arq }); EVC[arq] = { E, t: Date.now() }; return E; }
+// A2 (28/12): o que ela escreve como resposta do médico fica no aparelho até a gravação confirmar (sobrevive a redesenho, falha, troca de tela e app fechado)
+const RASC = {};
+function rascunhos(arq) {
+  if (RASC[arq]) return RASC[arq];
+  const chave = 'rasc-resp:' + arq; let lido = {}; try { lido = JSON.parse(store.get(chave) || '{}') || {}; } catch (e) { registraErro('rascunho da resposta: ler', e); }
+  const guarda = o => store.set(chave, Object.keys(o).length ? JSON.stringify(o) : '');
+  return RASC[arq] = new Proxy(lido, { set(o, k, v) { o[k] = v; guarda(o); return true; }, deleteProperty(o, k) { delete o[k]; guarda(o); return true; } });
+}
+const limpaRasc = (rasc, itens) => Object.keys(rasc).forEach(id => { const x = itens.find(y => y.id === id); if (x && (x.resposta || '').trim() === rasc[id].trim()) delete rasc[id]; });   // só ao abrir a tela: o que já está gravado não é rascunho
+async function salvaResposta(E, rasc, x, bruto, pinta, gravou, reabre) {   // o caminho único do "Guardar"; se a gravação voltar atrás, o rascunho continua e o campo reabre
+  const v = String(bruto || '').trim();
+  if (v === (x.resposta || '').trim()) { delete rasc[x.id]; pinta(); return; }   // salvar sem mexer não regrava a hora; corrigir o texto mantém a hora da consulta (Sigma #224)
+  rasc[x.id] = bruto;
+  await E.edita(x.id, v ? { resposta: v, respondida: x.resposta && x.respondida ? x.respondida : edAgora() } : { resposta: '', respondida: '' });
+  const envio = E.enviando; pinta(); if (envio) await envio;
+  const y = E.itens.find(z => z.id === x.id);
+  if (y && (y.resposta || '').trim() === v) { if (rasc[x.id] === bruto) delete rasc[x.id]; gravou(); } else if (y) reabre();
+}
 function blocoPerguntasDia(b, tit, tx) {
   const w = elD('section', 'vs-bloco vs-pd'); tit(b, w); const corpo = elD('div', 'vs-pd-corpo'); corpo.append(skCarga(3)); w.append(corpo);
   let E = null, aberto = '', outrasAberto = false;
-  const rasc = {};   // S1: o que ela está escrevendo em cada resposta sobrevive ao redesenho da tela
-  const salvaResp = async (x, bruto) => {   // o caminho único do "Salvar"; se a gravação voltar atrás, o rascunho continua e o campo reabre
-    const v = String(bruto || '').trim();
-    if (v === (x.resposta || '').trim()) { delete rasc[x.id]; pinta(); return; }   // salvar sem mexer não regrava a hora; corrigir o texto mantém a hora da consulta (Sigma #224)
-    rasc[x.id] = bruto;
-    await E.edita(x.id, v ? { resposta: v, respondida: x.resposta && x.respondida ? x.respondida : edAgora() } : { resposta: '', respondida: '' });
-    const envio = E.enviando; pinta(); if (envio) await envio;
-    const y = E.itens.find(z => z.id === x.id);
-    if (y && (y.resposta || '').trim() === v) { if (rasc[x.id] === bruto) delete rasc[x.id]; } else if (y && !aberto) { aberto = x.id; pinta(); }
-  };
+  const rasc = rascunhos(b.arq);   // S1 + A2
+  const salvaResp = (x, bruto) => salvaResposta(E, rasc, x, bruto, () => pinta(), () => { if (!aberto) pinta(); }, () => { if (!aberto) { aberto = x.id; pinta(); } });
   const abre = id => { const ant = aberto && aberto !== id ? E.itens.find(y => y.id === aberto) : null; aberto = id; if (ant && rasc[ant.id] != null) salvaResp(ant, rasc[ant.id]); else pinta(); };   // S1: trocar de pergunta salva a resposta que estava sendo escrita
   const pinta = () => {
     const its = E.itens.filter(x => x.grupo === b.grupo && x.tipo !== 'nota' && !x.apagado), feitas = its.filter(x => x.perguntada).length;
@@ -11806,17 +11841,77 @@ function blocoPerguntasDia(b, tit, tx) {
       dt.append(sm); corpo.append(dt); alvo = dt; sub = null; card = null; lista(outras, true);
     }
   };
-  evcAbre(b.arq).then(e => { E = e; E.aoMudar = pinta; pinta(); }).catch(e => { corpo.replaceChildren(elD('p', 'p-nota', msgCatch('evc: abrir', e, 'abrir a tela'))); });
+  evcAbre(b.arq).then(e => { E = e; E.aoMudar = pinta; if (!E.enviando) limpaRasc(rasc, E.itens); pinta(); }).catch(e => { corpo.replaceChildren(elD('p', 'p-nota', msgCatch('evc: abrir', e, 'abrir a tela'))); });
   return w;
 }
 // Anotações da consulta: áudio (grava, ouve, sobe pro Inst) e texto curto. Sem internet vai pra uma fila no aparelho (áudio no IndexedDB) e sobe sozinho quando a rede volta.
 const CONS_BLOBS = {};
+const CONS_MEM = {}, CONS_SEM_IDB = new Set(), CONS_SUBINDO = {}, CONS_OUVE = {};   // M4 (28/12): a fila vale pro app inteiro, não só pra tela da pasta
+const consLe = pasta => { if (CONS_MEM[pasta]) return CONS_MEM[pasta]; try { return JSON.parse(localStorage.getItem('cons-fila:' + pasta) || '[]'); } catch (e) { registraErro('consulta: ler a fila', e); return []; } };
+const consGrava = (pasta, f) => { try { localStorage.setItem('cons-fila:' + pasta, JSON.stringify(f)); delete CONS_MEM[pasta]; return true; } catch (e) { CONS_MEM[pasta] = f; return false; } };
+function consPastas() {
+  let ks = []; try { ks = Object.keys(localStorage).filter(k => k.startsWith('cons-fila:')).map(k => k.slice(10)); } catch (e) { registraErro('consulta: procurar anotações paradas', e); }
+  return [...new Set([...ks, ...Object.keys(CONS_MEM)])];
+}
+const consPendentes = () => consPastas().reduce((n, p) => n + consLe(p).filter(x => !x.perdido).length, 0);
+// S1 (28/12): enquanto grava, o que já foi falado vai ficando no aparelho (cons-grav:<id> + áudio). App fechado ou descartado pelo iPhone no meio = a parte guardada entra na fila na próxima vez
+const CONS_GRAVANDO = new Set();   // gravação em curso nesta abertura do app: não é "interrompida"
+function consRecupera() {
+  let ks = []; try { ks = Object.keys(localStorage).filter(k => k.startsWith('cons-grav:')); } catch (e) { registraErro('consulta: procurar gravação interrompida', e); }
+  ks.forEach(k => {
+    const id = k.slice(10); if (CONS_GRAVANDO.has(id)) return;
+    let g; try { g = JSON.parse(localStorage.getItem(k)); if (!g || !g.pasta || !g.nome) throw new Error('marca incompleta'); } catch (e) { registraErro('consulta: ler a gravação interrompida', e); return; }
+    const f = consLe(g.pasta);
+    if (!f.some(x => x.id === id) && !consGrava(g.pasta, [...f, { id, tipo: 'audio', nome: g.nome, dur: g.dur, criado: g.criado }])) return;   // a fila não coube: a marca fica pra próxima vez
+    localStorage.removeItem(k); registraErro('consulta: gravação interrompida', 'recuperada até ' + (g.dur || 0) + ' s (' + id + ')', 'recuperado');
+  });
+}
+const consTiraMarca = id => { try { localStorage.removeItem('cons-grav:' + id); } catch (e) { registraErro('consulta: limpar a marca da gravação', e); } };
+function consSobeTudo() {
+  consRecupera();
+  if (navigator.onLine === false) return;
+  consPastas().filter(p => consLe(p).some(x => !x.perdido)).forEach(p => consSobe(p).catch(e => registraErro('consulta: subir anotações paradas', e, e && e.status)));
+}
+function consSobe(pasta) {   // uma subida por pasta por vez; devolve o primeiro erro (null = tudo subiu)
+  return CONS_SUBINDO[pasta] || (CONS_SUBINDO[pasta] = consSobeFila(pasta).finally(() => { delete CONS_SUBINDO[pasta]; pintaAvisoSaude(); }));
+}
+async function consSobeFila(pasta) {
+  const arqIdx = pasta + '/anotacoes.json', lerFila = () => consLe(pasta), gravaFila = f => consGrava(pasta, f), ouve = item => { if (CONS_OUVE[pasta]) CONS_OUVE[pasta](item); };
+  let erro = null, voltas = 0;
+  const falhou = new Set();
+  do {   // S4: item que entrou durante a subida sobe na volta seguinte
+    for (const it of lerFila()) {
+      if (it.perdido || falhou.has(it.id)) continue;
+      try {
+        if (it.tipo === 'audio' && !it.subiu) {
+          const urlA = apiDe(it.nome); let ja = false;
+          if (it.tentou) { const r = await api(urlA, { method: 'HEAD', tempo: 20000 }); ja = r.ok; if (!ja && r.status !== 404) throw erroDe(r.status, { gh: r.gh }); }
+          if (!ja) {
+            const bl = CONS_BLOBS[it.id] || await audioGuardado('cons-' + it.id); if (!bl) { gravaFila(lerFila().map(x => x.id === it.id ? { ...x, perdido: true } : x)); registraErro('consulta: áudio perdido', 'o áudio ' + it.id + ' (' + (it.dur || '?') + ' s, ' + (it.criado || '') + ') não está mais no IndexedDB deste aparelho; item mantido na fila como perdido', 'audio-perdido'); ouve(null); continue; }   // v831: nunca descarta calado: fica visível como "áudio perdido" até ela descartar
+            const b64 = await new Promise((ok2, erro2) => { const fr = new FileReader(); fr.onload = () => ok2(String(fr.result).split(',')[1]); fr.onerror = erro2; fr.readAsDataURL(bl); });
+            gravaFila(lerFila().map(x => x.id === it.id ? { ...x, tentou: true } : x));
+            await apiOk(urlA, { method: 'PUT', tempo: Math.min(600000, Math.max(90000, 30000 + Math.round(bl.size / 10))), body: JSON.stringify({ message: 'Anotação da consulta (áudio)', content: b64 }) });   // S4: áudio longo ganha mais tempo (conta de 10 KB por segundo, teto de 10 min)
+            try { guardaFoto(it.nome, await bl.arrayBuffer()); } catch (e) {}   // já fica pra ouvir sem internet
+          }
+          gravaFila(lerFila().map(x => x.id === it.id ? { ...x, subiu: true } : x));
+        }
+        const item = { id: it.id, tipo: it.tipo, criado: it.criado }; if (it.nome) item.arq = it.nome; if (it.dur) item.dur = it.dur; if (it.texto) item.texto = it.texto;
+        const ok = await gravaJson(arqIdx, d => { d.itens = d.itens || []; edAplica(d.itens, { tipo: 'lanca', item }, false); }, 'Anotação da consulta pelo app', { sobre: 'Anotações da consulta feitas pelo app (áudio e texto).', itens: [] });
+        if (!ok) throw ultimaFalhaGrava || new Error('rede');
+        gravaFila(lerFila().filter(x => x.id !== it.id)); consTiraMarca(it.id); tiraAudio('cons-' + it.id); delete CONS_BLOBS[it.id]; CONS_SEM_IDB.delete(it.id); ouve(item);
+      } catch (e) {   // S4: um item que falha não segura os outros
+        falhou.add(it.id); if (!erro) erro = e || new Error('rede');
+        if (e !== ultimaFalhaGrava) registraErro('consulta: sincronizar anotações', e, e && e.status);
+        if (navigator.onLine === false || (e && (e.limite || e.status === 401 || e.status === 403))) break;   // sem internet, chave recusada ou GitHub pedindo espera: os outros iam falhar igual
+      }
+    }
+  } while (!erro && ++voltas < 20 && lerFila().some(x => !x.perdido && !falhou.has(x.id)));
+  return erro;
+}
 function blocoAnotacoes(b, tit, tx) {
-  const pasta = b.pasta, arqIdx = pasta + '/anotacoes.json', chaveFila = 'cons-fila:' + pasta;
-  let filaMem = null; const semIdb = new Set();   // S3: o que o aparelho não deixou guardar fica na memória desta tela (e avisa), em vez de sumir calado
-  const lerFila = () => { if (filaMem) return filaMem; try { return JSON.parse(localStorage.getItem(chaveFila) || '[]'); } catch (e) { return []; } };
-  const gravaFila = f => { try { localStorage.setItem(chaveFila, JSON.stringify(f)); filaMem = null; return true; } catch (e) { filaMem = f; return false; } };
-  const soNaMemoria = () => !!filaMem || lerFila().some(x => semIdb.has(x.id));
+  const pasta = b.pasta, arqIdx = pasta + '/anotacoes.json', semIdb = CONS_SEM_IDB;   // S3: o que o aparelho não deixou guardar fica na memória (e avisa), em vez de sumir calado
+  const lerFila = () => consLe(pasta), gravaFila = f => consGrava(pasta, f);
+  const soNaMemoria = () => !!CONS_MEM[pasta] || lerFila().some(x => semIdb.has(x.id));
   const AVISO_MEM = 'O celular não deixou guardar no aparelho (sem espaço ou modo privado). Não feche o app até aparecer "Tudo guardado".';
   const chaveData = s => String(s || '').replace(/^(\d\d)\/(\d\d)\/(\d{4}) (\d\d:\d\d)/, '$3-$2-$1 $4');
   const w = elD('section', 'vs-bloco vs-an'); tit(b, w);
@@ -11827,7 +11922,7 @@ function blocoAnotacoes(b, tit, tx) {
   const gt = elD('button', 'vs-an-guarda', 'Guardar o texto'); gt.type = 'button';
   const lista = elD('div', 'vs-an-lista');
   w.append(bt, cancela, st, ta, gt, elD('h3', 'vs-tit', 'Anotações guardadas'), lista);
-  let rec = null, partes = [], t0 = 0, timer = null, cancel = false, remotos = [], sincronizando = false, erroAbrir = null, denovo = null, tentativa = 0;
+  let rec = null, abrindo = false, t0 = 0, timer = null, cancel = false, remotos = [], sincronizando = false, erroAbrir = null, denovo = null, tentativa = 0;
   const pintaBt = () => { bt.replaceChildren(); bt.classList.toggle('gravando', !!rec); cancela.hidden = !rec; if (rec) bt.append(elD('span', 'vs-an-rec'), elD('b', '', 'Parar e guardar'), tempo); else bt.append(elD('span', 'vs-an-mic', '🎤'), elD('b', '', 'Gravar anotação')); };
   const pinta = () => {
     const fila = lerFila(), todos = [...fila.map(x => ({ ...x, esperando: true })), ...remotos.filter(r => !fila.some(f => f.id === r.id))];
@@ -11840,7 +11935,7 @@ function blocoAnotacoes(b, tit, tx) {
       cab.append(elD('b', '', (x.tipo === 'audio' ? 'Áudio' : 'Texto') + ' · ' + edQuando(x.criado) + (x.dur ? ' · ' + Math.floor(x.dur / 60) + ':' + pad(x.dur % 60) : '')));
       if (x.esperando) cab.append(elD('span', 'vs-an-espera', x.perdido ? 'Áudio perdido neste aparelho' : 'Esperando internet'));
       li.append(cab);
-      if (x.perdido) { li.append(elD('p', 'vs-an-texto', 'O áudio desta anotação não está mais guardado neste aparelho e não deu para subir. Se foi você que gravou, grave de novo.')); const ds = elD('button', 'vs-an-cancela', 'Descartar'); ds.type = 'button'; ds.onclick = () => { gravaFila(lerFila().filter(y => y.id !== x.id)); delete CONS_BLOBS[x.id]; tiraAudio('cons-' + x.id); registraErro('consulta: áudio perdido descartado', 'descartado por ela: ' + x.id, 'descartado'); pinta(); st.textContent = 'Descartado.'; }; li.append(ds); lista.append(li); return; }
+      if (x.perdido) { li.append(elD('p', 'vs-an-texto', 'O áudio desta anotação não está mais guardado neste aparelho e não deu para subir. Se foi você que gravou, grave de novo.')); const ds = elD('button', 'vs-an-cancela', 'Descartar'); ds.type = 'button'; ds.onclick = () => { gravaFila(lerFila().filter(y => y.id !== x.id)); consTiraMarca(x.id); delete CONS_BLOBS[x.id]; tiraAudio('cons-' + x.id); registraErro('consulta: áudio perdido descartado', 'descartado por ela: ' + x.id, 'descartado'); pinta(); st.textContent = 'Descartado.'; }; li.append(ds); lista.append(li); return; }
       if (x.tipo === 'audio') {
         const au = elD('audio'); au.controls = true; au.preload = 'metadata'; au.setAttribute('aria-label', 'Ouvir a gravação'); li.append(au);
         const url = x.esperando ? (CONS_BLOBS[x.id] ? Promise.resolve(URL.createObjectURL(CONS_BLOBS[x.id])) : audioGuardado('cons-' + x.id).then(bl => URL.createObjectURL(bl))) : fotoUrl(x.arq);
@@ -11852,35 +11947,9 @@ function blocoAnotacoes(b, tit, tx) {
   const carrega = async () => { try { remotos = (JSON.parse(await lerArquivo(arqIdx)).itens || []).filter(x => !x.apagado); erroAbrir = null; } catch (e) { erroAbrir = e && e.status === 404 ? null : (e || new Error('rede')); } pinta(); };   // 404 = ainda não existe = lista vazia
   const sincroniza = async () => {
     if (sincronizando || !lerFila().filter(x => !x.perdido).length) return; sincronizando = true; clearTimeout(denovo);
-    let erro = null, voltas = 0;
-    const falhou = new Set();
-    do {   // S4: item que entrou durante a subida sobe na volta seguinte
-      for (const it of lerFila()) {
-        if (it.perdido || falhou.has(it.id)) continue;
-        try {
-        if (it.tipo === 'audio' && !it.subiu) {
-          const urlA = apiDe(it.nome); let ja = false;
-          if (it.tentou) { const r = await api(urlA, { method: 'HEAD', tempo: 20000 }); ja = r.ok; if (!ja && r.status !== 404) throw erroDe(r.status, { gh: r.gh }); }
-          if (!ja) {
-            const bl = CONS_BLOBS[it.id] || await audioGuardado('cons-' + it.id); if (!bl) { gravaFila(lerFila().map(x => x.id === it.id ? { ...x, perdido: true } : x)); registraErro('consulta: áudio perdido', 'o áudio ' + it.id + ' (' + (it.dur || '?') + ' s, ' + (it.criado || '') + ') não está mais no IndexedDB deste aparelho; item mantido na fila como perdido', 'audio-perdido'); continue; }   // v831: nunca descarta calado: fica visível como "áudio perdido" até ela descartar
-            const b64 = await new Promise((ok2, erro2) => { const fr = new FileReader(); fr.onload = () => ok2(String(fr.result).split(',')[1]); fr.onerror = erro2; fr.readAsDataURL(bl); });
-            gravaFila(lerFila().map(x => x.id === it.id ? { ...x, tentou: true } : x));
-            await apiOk(urlA, { method: 'PUT', tempo: Math.min(600000, Math.max(90000, 30000 + Math.round(bl.size / 10))), body: JSON.stringify({ message: 'Anotação da consulta (áudio)', content: b64 }) });   // S4: áudio longo ganha mais tempo (conta de 10 KB por segundo, teto de 10 min)
-            try { guardaFoto(it.nome, await bl.arrayBuffer()); } catch (e) {}   // já fica pra ouvir sem internet
-          }
-          gravaFila(lerFila().map(x => x.id === it.id ? { ...x, subiu: true } : x));
-        }
-        const item = { id: it.id, tipo: it.tipo, criado: it.criado }; if (it.nome) item.arq = it.nome; if (it.dur) item.dur = it.dur; if (it.texto) item.texto = it.texto;
-        const ok = await gravaJson(arqIdx, d => { d.itens = d.itens || []; edAplica(d.itens, { tipo: 'lanca', item }, false); }, 'Anotação da consulta pelo app', { sobre: 'Anotações da consulta feitas pelo app (áudio e texto).', itens: [] });
-        if (!ok) throw ultimaFalhaGrava || new Error('rede');
-        gravaFila(lerFila().filter(x => x.id !== it.id)); if (!remotos.some(r => r.id === item.id)) remotos.push(item); tiraAudio('cons-' + it.id); delete CONS_BLOBS[it.id]; semIdb.delete(it.id); pinta();
-        } catch (e) {   // S4: um item que falha não segura os outros
-          falhou.add(it.id); if (!erro) erro = e || new Error('rede');
-          if (e !== ultimaFalhaGrava) registraErro('consulta: sincronizar anotações', e, e && e.status);
-          if (navigator.onLine === false || (e && (e.limite || e.status === 401 || e.status === 403))) break;   // sem internet, chave recusada ou GitHub pedindo espera: os outros iam falhar igual
-        }
-      }
-    } while (!erro && ++voltas < 20 && lerFila().some(x => !x.perdido && !falhou.has(x.id)));
+    CONS_OUVE[pasta] = item => { if (item && !remotos.some(r => r.id === item.id)) remotos.push(item); pinta(); };
+    let erro = null;
+    try { erro = await consSobe(pasta); } catch (e) { erro = e || new Error('rede'); registraErro('consulta: sincronizar anotações', e, e && e.status); }
     if (!erro) { tentativa = 0; st.textContent = lerFila().some(x => x.perdido) ? 'O resto foi guardado. Um áudio se perdeu neste aparelho: toque em Descartar nele.' : 'Tudo guardado.'; }
     else {
       st.textContent = msgErro(erro, 'guardar a anotação') + (soNaMemoria() ? ' ' + AVISO_MEM : ' Ela fica guardada no celular e sobe sozinha quando der.');   // v831: a causa de verdade (sem internet, chave, demora, GitHub instável), não "sem internet" pra tudo
@@ -11890,29 +11959,52 @@ function blocoAnotacoes(b, tit, tx) {
   };
   const entra = it => { const guardou = gravaFila([...lerFila(), it]); pinta(); st.textContent = guardou && !semIdb.has(it.id) ? 'Guardando...' : (semIdb.has(it.id) ? avisoGuardaAudio() + ' ' : '') + 'Guardando... ' + AVISO_MEM; sincroniza(); };
   const novoId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-  const guardaGravacao = async (blob, dur) => {
-    if (blob.size < 1500) { showNote('Áudio curto demais.', true); return; }
-    const id = novoId(), nome = nomeArq(pasta + '/audios', new Date(), 0, /webm/.test(blob.type) ? 'webm' : 'm4a');
+  const guardaGravacao = async (blob, dur, g) => {
+    const { id, nome, criado } = g;
+    if (blob.size < 1500) { showNote('Áudio curto demais.', true); consTiraMarca(id); tiraAudio('cons-' + id); return; }
     CONS_BLOBS[id] = blob; if (!(await guardaAudio('cons-' + id, blob))) semIdb.add(id);   // S3: não coube no aparelho = fica na memória e avisa
-    entra({ id, tipo: 'audio', nome, dur, criado: edAgora() });
+    entra({ id, tipo: 'audio', nome, dur, criado });
+    if (!CONS_MEM[pasta]) consTiraMarca(id);   // a fila guardou: a marca de "gravando" já cumpriu o papel
   };
   const comeca = async () => {
+    if (rec || abrindo) return;   // S2: o 2º toque com o microfone ainda abrindo ligava outro gravador por cima do primeiro
     if (!navigator.mediaDevices || !window.MediaRecorder) { showNote('Este navegador não grava áudio. Abre pelo ícone da tela de início.', true); return; }
+    abrindo = true;
     try {
       const stream = await pegaMic(), tipo = tipoAudio();
-      rec = new MediaRecorder(stream, tipo ? { mimeType: tipo } : undefined); partes = []; cancel = false;
-      rec.ondataavailable = e => { if (e.data.size) partes.push(e.data); };
-      rec.onstop = () => { soltaMicStream(); const g = rec, dur = Math.round((Date.now() - t0) / 1000); rec = null; clearInterval(timer); pintaBt(); if (!cancel) guardaGravacao(new Blob(partes, { type: g.mimeType || tipo || 'audio/mp4' }), dur); };
-      rec.start(); t0 = Date.now(); tempo.textContent = '0:00'; clearInterval(timer); timer = setInterval(() => { if (!w.isConnected && rec && rec.state !== 'inactive') { clearInterval(timer); try { rec.stop(); avisoCurto('Gravação da consulta guardada'); } catch (e) { soltaMicStream(); } return; } const sg = Math.floor((Date.now() - t0) / 1000); tempo.textContent = Math.floor(sg / 60) + ':' + pad(sg % 60); }, 250);   // S2: saiu da tela gravando = para, guarda e solta o microfone
+      if (!w.isConnected) { soltaMicStream(); return; }   // saiu da tela enquanto o microfone abria
+      const g = rec = new MediaRecorder(stream, tipo ? { mimeType: tipo } : undefined), pedacos = []; cancel = false;
+      const id = novoId(), nome = nomeArq(pasta + '/audios', new Date(), 0, /webm/.test(g.mimeType || tipo) ? 'webm' : 'm4a'), criado = edAgora();
+      const junta = () => new Blob(pedacos, { type: g.mimeType || tipo || 'audio/mp4' });
+      let ultima = 0, escrita = Promise.resolve(), semParte = false;
+      const guardaParte = () => {   // S1: regrava no aparelho o que já foi falado
+        const parte = junta(), dur = Math.round((Date.now() - t0) / 1000); if (semParte || parte.size < 1500) return; ultima = Date.now();
+        escrita = escrita.then(async () => {
+          if (!(await guardaAudio('cons-' + id, parte))) { semParte = true; st.textContent = 'Gravando. ' + avisoGuardaAudio() + ' Não feche o app antes de parar e guardar.'; return; }
+          localStorage.setItem('cons-grav:' + id, JSON.stringify({ pasta, nome, criado, dur }));
+        }).catch(e => { semParte = true; registraErro('consulta: guardar a gravação em curso', e); });
+      };
+      const escondeu = () => { if (document.hidden && g.state === 'recording') { try { g.requestData(); } catch (e) { registraErro('consulta: pedir a parte gravada', e); } } };   // tela bloqueou ou saiu do app: guarda já
+      g.ondataavailable = e => { if (!e.data.size) return; pedacos.push(e.data); if (g.state === 'recording' && (document.hidden || Date.now() - ultima >= (Date.now() - t0 < 60000 ? 4000 : 20000))) guardaParte(); };
+      g.onstop = async () => {
+        document.removeEventListener('visibilitychange', escondeu); soltaMicStream(); const dur = Math.round((Date.now() - t0) / 1000), some = cancel; rec = null; clearInterval(timer); pintaBt();
+        try {
+          await escrita;
+          if (some) { consTiraMarca(id); tiraAudio('cons-' + id); } else await guardaGravacao(junta(), dur, { id, nome, criado });
+        } finally { CONS_GRAVANDO.delete(id); }
+      };
+      CONS_GRAVANDO.add(id); t0 = Date.now(); g.start(3000); document.addEventListener('visibilitychange', escondeu);
+      tempo.textContent = '0:00'; clearInterval(timer); timer = setInterval(() => { if (!w.isConnected && rec && rec.state !== 'inactive') { clearInterval(timer); try { rec.stop(); avisoCurto('Gravação da consulta guardada'); } catch (e) { soltaMicStream(); } return; } const sg = Math.floor((Date.now() - t0) / 1000); tempo.textContent = Math.floor(sg / 60) + ':' + pad(sg % 60); }, 250);   // S2: saiu da tela gravando = para, guarda e solta o microfone
       pintaBt(); st.textContent = 'Gravando. Toca de novo pra parar e guardar.'; if (CFG.vibracao !== false && navigator.vibrate) navigator.vibrate(20);
     } catch (e) { rec = null; soltaMicStream(); pintaBt(); showNote(e && e.name === 'NotAllowedError' ? 'Sem acesso ao microfone. Libera em Ajustes → Apps → Safari → Microfone (Permitir).' : 'Microfone não abriu (' + ((e && e.name) || 'erro') + ').', true); }
+    finally { abrindo = false; }
   };
   bt.onclick = () => { if (rec) rec.stop(); else comeca(); };
   cancela.onclick = () => { if (rec) { cancel = true; rec.stop(); st.textContent = 'Gravação descartada.'; } };
   gt.onclick = () => { const v = ta.value.trim(); if (!v) { showNote('Escreva a anotação primeiro.'); return; } ta.value = ''; entra({ id: novoId(), tipo: 'texto', texto: v, criado: edAgora() }); };
   const volta = () => { if (!w.isConnected) { removeEventListener('online', volta); return; } sincroniza(); };
   addEventListener('online', volta);
-  pintaBt(); pinta(); carrega().then(sincroniza);
+  consRecupera(); pintaBt(); pinta(); carrega().then(sincroniza);
   return w;
 }
 function blocoNaMao(b, tit, tx) {   // "Na mão": números para copiar com um toque (carteirinha, guia, senha, protocolo) e documentos para abrir e imprimir
@@ -11988,7 +12080,7 @@ function consultaCartao(x, dt) {   // consulta sem pasta própria: o compromisso
     c.classList.add('sl-tela', 'vs-tela', 'cs-tela'); painel.classList.add('tema-saude');
     const h = consultaHora(x); cabecalho({ icone: 'stetho', sub: h ? 'Às ' + h : 'Da Agenda' });
     const card = elD('section', 'sl-card cs-cartao'), t = elD('p', 'cs-t'); mdInline(t, maiusc(x.texto || '')); card.append(t); c.append(card);
-    if ((x.fotos || []).length) { const fs = elD('div', 'mq-fotos'); x.fotos.forEach(pth => { const b = elD('button'); b.type = 'button'; b.setAttribute('aria-label', 'Abrir foto'); fundoFoto(b, pth); b.onclick = () => fotoUrl(pth, true).then(u => abreZoom(u, pth, x.fotos)).catch(() => {}); fs.append(b); }); c.append(fs); }
+    if ((x.fotos || []).length) { const fs = elD('div', 'mq-fotos'); x.fotos.forEach(pth => { const b = elD('button'); b.type = 'button'; b.setAttribute('aria-label', 'Abrir foto'); fundoFoto(b, pth); b.onclick = () => fotoUrl(pth, true).then(u => abreZoom(u, pth, x.fotos)).catch(e => showNote(msgCatch('consulta: abrir foto', e, 'abrir a foto'), true)); fs.append(b); }); c.append(fs); }
     if (x.feito) c.append(elD('p', 'p-nota', 'Feito em ' + x.feito + '.'));
   });
 }
@@ -11998,7 +12090,8 @@ function abreVisual(m) {
     const p = skCarga(); c.append(p); let d;
     try { d = objetoDe(JSON.parse(await lerArquivo(m.arq))); } catch (e) { p.textContent = msgErro(e, 'abrir esta tela'); return; }
     const edArq = m.arq.replace(/[^/]+$/, 'edicoes/') + m.arq.split('/').pop();   // listas e passos marcáveis e editáveis sem Claude (Sigma #223): a edição mora à parte (saude/visual/edicoes/<tela>.json), o JSON da tela continua só o que veio da fonte
-    let VE = { itens: [] }; try { VE = JSON.parse(await lerArquivo(edArq)); VE.itens = VE.itens || []; } catch (e) { VE = { itens: [] }; }
+    const veLe = async () => { try { const j = JSON.parse(await lerArquivo(edArq)); j.itens = j.itens || []; return j; } catch (e) { if (e && e.status === 404) return { itens: [] }; registraErro('edições: abrir ' + edArq, e, e && e.status); throw e || new Error('rede'); } };   // S5: só "ainda não existe" vira lista vazia
+    let VE = { itens: [] }, veErro = null; try { VE = await veLe(); } catch (e) { veErro = e; }
     // Fonte única (#162): item { ref: "<tela>:<id>" } é lido do item de mesmo id na tela <tela>.json da mesma pasta (ex.: plano:exame-sangue-13-11); campos escritos junto da ref valem por cima. Se a outra tela não abrir ou o id não existir, o item sai e a aba mostra um aviso
     const refTelas = {}, refDir = m.arq.replace(/[^/]+$/, '');
     for (const ab of (d.abas || [])) for (const bl of (ab.blocos || [])) {
@@ -12042,7 +12135,16 @@ function abreVisual(m) {
     const ic = (k, cls) => { const s = elD('span', cls || 'vs-ic'); s.innerHTML = icone(k || 'heart'); return s; };
     const tit = (b, w) => { if (b.titulo) w.append(tx('h3', 'vs-tit', b.titulo)); };
     const slugV = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48);
-    const veGrava = (fn, msg) => { const antes = JSON.parse(JSON.stringify(VE.itens)); fn(VE.itens); return gravaJson(edArq, dd => { dd.itens = dd.itens || []; fn(dd.itens); }, msg, { itens: [] }).catch(() => false).then(ok => { if (!ok) { VE.itens.splice(0, VE.itens.length, ...antes); showNote(msgGrava('guardar') + ' Voltou como estava.', true); } return ok; }); };
+    // B5 (F11): na falha só a mudança que falhou sai da tela. Tela = o que está gravado (bom) + o que ainda está indo (pend), refeito na ordem
+    const veCopia = a => JSON.parse(JSON.stringify(a));
+    const veGrava = (fn, msg) => {
+      const E = VE; if (!E.bom) { E.bom = veCopia(E.itens); E.pend = []; }
+      fn(E.itens); E.pend.push(fn);
+      return gravaJson(edArq, dd => { dd.itens = dd.itens || []; fn(dd.itens); }, msg, { itens: [] }).catch(() => false).then(ok => {
+        E.pend.splice(E.pend.indexOf(fn), 1);
+        if (ok) fn(E.bom); else { E.itens.splice(0, E.itens.length, ...veCopia(E.bom)); E.pend.forEach(f => f(E.itens)); showNote(msgGrava('guardar') + ' Voltou como estava.', true); }
+        return ok; });
+    };
     const veMuda = (id, bk, v) => { const q = edAgora(); return l => { let r = l.find(y => y.id === id); if (!r) { r = { id, bloco: bk, criado: q }; l.push(r); } Object.assign(r, v); }; };
     const veItens = (b, base) => {   // base: [{ chave, ...campos }] da fonte; a edição (texto, feito, apagado) vai por cima e os itens novos dela entram no fim
       const bk = slugV((b.titulo || b.t) + ' ' + String(base[0] ? base[0].chave : '').slice(0, 40));
@@ -12051,18 +12153,30 @@ function abreVisual(m) {
       return { bk, its: its.filter(x => !x.apagado) };
     };
     const subAtual = () => { let t = d.sub || ''; (d.abas || []).forEach(a => (a.blocos || []).forEach(b => { if (b.t !== 'numeros') return; const { its } = veItens(b, (b.itens || []).map(x => Object.assign({ chave: x.rotulo }, x))); (b.itens || []).forEach(x => { const y = its.find(z => z.chave === x.rotulo && !z.novo); if (y && x.valor && y.valor && y.valor !== x.valor && t.includes(x.valor)) t = t.split(x.valor).join(y.valor); }); })); return t; };   // o subtítulo lê o número editado no cartão (Sigma #223: 'Custo real' não pode ter 2 valores)
+    const vePintas = [], veAvisa = () => {   // S5: sem as edições dela a tela diz, e nada se marca nem se edita por cima do que não foi lido
+      if (c.querySelector('.vs-ve-aviso')) return;
+      const a = elD('div', 'vs-ve-aviso'), bt = elD('button', 'sl-escreve', 'Abrir de novo'); bt.type = 'button'; bt.onclick = veReabre;
+      a.append(elD('p', 'p-nota', msgErro(veErro, 'abrir as suas marcas e itens desta tela') + ' O texto abaixo é o original: para marcar ou escrever, elas precisam abrir.'), bt); c.prepend(a);
+    };
+    const veReabre = async () => {
+      try { VE = await veLe(); } catch (e) { veErro = e; showNote(msgErro(e, 'abrir as suas marcas e itens desta tela'), true); return; }
+      veErro = null; c.querySelectorAll('.vs-ve-aviso').forEach(x => x.remove()); vePintas.forEach(f => f()); showNote('Suas marcas abriram. Pode marcar e escrever.');
+    };
     const blocoEd = (b, w, base, campos, desenha, rotNovo) => {   // monta e redesenha o bloco; marcar = dia e hora; tocar no texto = editar ou apagar (com desfazer); + no fim = item novo
+      if (veErro) veAvisa();
+      const naoGuardou = () => ({ avisa: msgGrava('guardar') + ' O que você escreveu continua aqui.' });
       const pinta = () => {
         const { bk, its } = veItens(b, base), ate = w.querySelector('.vs-ed-lista'); const lista = desenha(its, it => {
+          if (veErro) return veReabre();
           const on = !it.feito; veGrava(veMuda(it.id, bk, { feito: on ? edAgora() : '' }), on ? 'Saúde: marcado pelo app' : 'Saúde: desmarcado pelo app').then(pinta); pinta();
-        }, it => edFormulario({ titulo: 'Editar', campos, v: it, aoSalvar: async v => { const nv = {}; campos.forEach(k => { nv[k.nome] = String(v[k.nome] || '').trim(); }); nv.atualizado = edAgora(); veGrava(veMuda(it.id, bk, nv), 'Saúde: item editado pelo app').then(pinta); pinta(); },
+        }, it => veErro ? veReabre() : edFormulario({ titulo: 'Editar', campos, v: it, aoSalvar: async v => { const nv = {}; campos.forEach(k => { nv[k.nome] = String(v[k.nome] || '').trim(); }); nv.atualizado = edAgora(); const pr = veGrava(veMuda(it.id, bk, nv), 'Saúde: item editado pelo app'); pinta(); const ok = await pr; pinta(); if (!ok) throw naoGuardou(); },
           apagarForte: apagaNome(it[campos[0] ? campos[0].nome : 'nome']), aoApagar: async () => { const pr = veGrava(veMuda(it.id, bk, { apagado: edAgora() }), 'Saúde: item apagado pelo app (fica guardado)'); pinta(); if (await pr) edFaixaDesfazer('Item apagado', () => { veGrava(veMuda(it.id, bk, { apagado: '' }), 'Saúde: apagado desfeito pelo app').then(pinta); pinta(); }); else pinta(); } }));
         lista.classList.add('vs-ed-lista');
         const mais = elD('button', 'vs-ed-mais', '+ ' + rotNovo); mais.type = 'button';
-        mais.onclick = () => edFormulario({ titulo: rotNovo.charAt(0).toUpperCase() + rotNovo.slice(1) + ' novo', campos, aoSalvar: async v => { const id = bk + '|novo-' + Date.now().toString(36), nv = { novo: true }; campos.forEach(k => { nv[k.nome] = String(v[k.nome] || '').trim(); }); veGrava(veMuda(id, bk, nv), 'Saúde: item novo pelo app').then(pinta); pinta(); } });
+        mais.onclick = () => { if (veErro) return veReabre(); const id = bk + '|novo-' + Date.now().toString(36); edFormulario({ titulo: rotNovo.charAt(0).toUpperCase() + rotNovo.slice(1) + ' novo', campos, aoSalvar: async v => { const nv = { novo: true }; campos.forEach(k => { nv[k.nome] = String(v[k.nome] || '').trim(); }); const pr = veGrava(veMuda(id, bk, nv), 'Saúde: item novo pelo app'); pinta(); const ok = await pr; pinta(); if (!ok) throw naoGuardou(); } }); };
         if (ate) { ate.nextElementSibling?.remove(); ate.replaceWith(lista); } else w.append(lista); lista.after(mais); if (d.sub && w.isConnected && typeof pSub !== 'undefined') poeSub(subAtual());
       };
-      pinta(); return w;
+      vePintas.push(pinta); pinta(); return w;
     };
     const R = {
       destaque: b => { const s = elD('section', 'vs-dest' + (/^(contorno|papel|faixa)$/.test(tema.estilo || '') ? ' est-' + tema.estilo : '')); s.append(ic(b.icone || 'heart', 'vs-dest-ic'), tx('h2', '', b.titulo), tx('p', '', b.texto)); if (DECOR[tema.decor]) s.insertAdjacentHTML('afterbegin', '<svg class="vs-decor" viewBox="0 0 150 110" aria-hidden="true">' + DECOR[tema.decor] + '</svg>'); if (!tema.decor || tema.decor === 'pulso') s.insertAdjacentHTML('beforeend', '<svg class="vs-pulso" viewBox="0 0 200 30" preserveAspectRatio="none" aria-hidden="true"><path d="M0 15h70l6-10 8 20 8-26 8 26 6-10h94" fill="none" stroke="currentColor" stroke-width="2"/></svg>'); return s; },
@@ -13076,14 +13190,81 @@ const avisoSemRede = itens => {
   const n = (itens || []).filter(m => !m.apagado && semRedeOk(m)).map(m => m.nome);
   return n.length ? 'Sem internet, só dá pra abrir: ' + (n.length > 1 ? n.slice(0, -1).join(', ') + ' e ' : '') + n[n.length - 1] + '.' : 'Sem internet: esta tela abre quando a conexão voltar.';
 };
-async function guardaSaude() {
+// A1 (28/12): percorre o arquivo INTEIRO (antes só "arq", "edicoes", "fotos" e "itens": pasta da consulta, carteirinha, QR e laudos ficavam de fora)
+const IMG_OFF = /^(?![a-z]+:)[^?#]+\/[^?#]+\.(png|jpe?g|webp|gif)$/i;
+function coletaOffline(o, arqs, fotos, depois, chave) {
+  if (typeof o === 'string') { if (chave === 'fonte' || chave === 'fonte_md') return; if (DADOS_OK.test(o)) arqs.add(o); else if (IMG_OFF.test(o)) (chave === 'paginas' ? depois : fotos).add(o); return; }
+  if (Array.isArray(o)) return o.forEach(x => coletaOffline(x, arqs, fotos, depois, chave));
+  if (!o || typeof o !== 'object' || o.apagado) return;
+  if (o.tipo === 'planos') arqs.add(o.viagens || 'menu/viagens.json');
+  if (typeof o.pasta === 'string' && /^saude\//i.test(o.pasta) && !/\.json$/i.test(o.pasta)) arqs.add(o.pasta + '/anotacoes.json');
+  Object.keys(o).forEach(k => coletaOffline(o[k], arqs, fotos, depois, k));
+}
+function ligadosDaTela(arq, j, t, arqs) {   // o que a tela visual lê além do próprio arquivo: as edições dela e as telas de onde vêm itens e frases
+  if (!j || !Array.isArray(j.abas) || /\/edicoes\//.test(arq)) return;
+  const dir = arq.replace(/[^/]+$/, '');
+  arqs.add(dir + 'edicoes/' + arq.split('/').pop());
+  for (const r of t.matchAll(/\{\{([a-z0-9/-]+):[a-z0-9-]+\}\}/g)) arqs.add((r[1].includes('/') ? r[1] : dir + r[1]) + '.json');
+  for (const r of t.matchAll(/"ref"\s*:\s*"([a-z0-9-]+):/g)) arqs.add(dir + r[1] + '.json');
+}
+const temFoto = async path => !!(await (await caches.open(CACHE_FOTOS)).match('/_foto/' + encodeURI(path)));
+async function guardaFotoOffline(path) {   // direto pro aparelho, sem criar link em memória (são mais de cem imagens)
+  const r = await api(apiDe(path), { ...RAW, cache: 'default', tempo: 60000 }); if (!r.ok) throw erroDe(r.status, { gh: r.gh });
+  const b = await r.arrayBuffer(); if (b.byteLength > 8e6) throw Object.assign(new Error('imagem de ' + emKB(b.byteLength) + ' não entra na cópia'), { grande: true });
+  await (await caches.open(CACHE_FOTOS)).put('/_foto/' + encodeURI(path), new Response(b, { headers: { 'content-type': tipoDe(path) } }));
+}
+const copiaSaude = () => { try { return JSON.parse(store.get('saude-copia') || 'null'); } catch (e) { registraErro('cópia sem internet: ler a situação', e); return null; } };
+const marcaCopiaSaude = (faltam, motivo) => { store.set('saude-copia', faltam > 0 ? JSON.stringify({ n: faltam, motivo }) : ''); pintaAvisoSaude(); };
+let guardandoSaude = null;
+function guardaSaude() {   // uma por vez (abertura, rede voltou e relógio de 15 min podem coincidir); aproveita para subir anotação parada
+  consSobeTudo();
+  return guardandoSaude || (guardandoSaude = baixaSaude().finally(() => { guardandoSaude = null; pintaAvisoSaude(); }));
+}
+async function baixaSaude() {
   try {
-    const todos = JSON.parse(await lerArquivo('menu/menu.json')).itens || [];
-    const arqs = new Set(), fotosV = new Set(); const junta = o => { if (!o || typeof o !== 'object') return; ['arq', 'edicoes'].forEach(k => { if (typeof o[k] === 'string' && DADOS_OK.test(o[k])) arqs.add(o[k]); }); (Array.isArray(o.fotos) ? o.fotos : []).forEach(f => { if (typeof f === 'string' && /\.(png|jpe?g|webp)$/i.test(f)) fotosV.add(f); }); (o.itens || []).forEach(junta); if (o.tipo === 'planos') arqs.add(o.viagens || 'menu/viagens.json'); };
-    todos.filter(semRedeOk).forEach(junta);
-    for (const a of arqs) { try { const t = await lerArquivo(a); if (/\.json$/i.test(a)) junta(JSON.parse(t)); } catch (e) { if (!e || e.status !== 404) registraErro('cópia sem internet: ' + a, e, e && e.status); } }   // 404 = arquivo que ainda não existe: esperado, sem ruído
-    for (const f of fotosV) { try { await fotoUrl(f, true); } catch (e) { if (!e || e.status !== 404) registraErro('cópia sem internet: foto ' + f, e, e && e.status); } }   // 404 = foto já apagada   // fotos das telas (ex.: QR da passagem na Agenda) ficam no aparelho
+    const todos = JSON.parse(await lerArquivoCacheavel('menu/menu.json')).itens || [];   // B4: leitura de fundo não marca o selo da tela aberta
+    const arqs = new Set(['menu/menu.json']), fotos = new Set(), depois = new Set(), semArq = [];
+    todos.filter(semRedeOk).forEach(m => coletaOffline(m, arqs, fotos, depois));
+    for (const a of arqs) {
+      try {
+        const t = await lerArquivoCacheavel(a); await dadoGuarda(a, t);
+        if (/\.json$/i.test(a)) { const j = JSON.parse(t); coletaOffline(j, arqs, fotos, depois); ligadosDaTela(a, j, t, arqs); }
+        if (!(await dadoLe(a))) semArq.push(a);
+      } catch (e) { if (!e || e.status !== 404) { semArq.push(a); registraErro('cópia sem internet: ' + a, e, e && e.status); } }   // 404 = arquivo que ainda não existe: esperado, sem ruído
+    }
+    if (!('caches' in window)) { marcaCopiaSaude(semArq.length + fotos.size + depois.size, 'navegador'); return; }
+    const falta = [];
+    for (const f of new Set([...fotos, ...depois])) if (!(await temFoto(f))) falta.push(f);   // só o que ainda não está no aparelho; as páginas de laudo por último
+    let resta = semArq.length + falta.length, seguidas = 0, motivo = '';
+    marcaCopiaSaude(resta, 'baixando');
+    for (const f of falta) {
+      if (navigator.onLine === false) { motivo = 'rede'; break; }
+      try { await guardaFotoOffline(f); resta--; seguidas = 0; marcaCopiaSaude(resta, 'baixando'); }
+      catch (e) {
+        if (e && e.status === 404) { resta--; continue; }   // foto já apagada
+        registraErro('cópia sem internet: foto ' + f, e, e && e.status);
+        if (e && e.name === 'QuotaExceededError') { motivo = 'espaco'; break; }
+        motivo = 'rede';
+        if (e && (e.limite || e.status === 401 || e.status === 403) || ++seguidas >= 3) break;
+      }
+    }
+    marcaCopiaSaude(resta, motivo || 'rede');
   } catch (e) { registraErro('cópia sem internet: montar a lista', e, e && e.status); }
+}
+// Aviso no alto da Saúde: cópia sem internet incompleta e anotação da consulta que ainda não subiu
+let avisoSaudeEl = null;
+function pintaAvisoSaude() {
+  const el = avisoSaudeEl; if (!el) return;
+  const linhas = [], c = copiaSaude(), pend = consPendentes();
+  const botao = (rot, fn) => { const b = elD('button', 'sl-escreve', rot); b.type = 'button'; b.onclick = fn; return b; };
+  if (pend) linhas.push(elD('p', 'p-nota', qt(pend, 'anotação da consulta esperando', 'anotações da consulta esperando') + ' para subir. Fica no celular até subir.'), botao('Subir agora', () => { if (navigator.onLine === false) showNote('Sem internet agora. Ela sobe quando a conexão voltar.', true); else consSobeTudo(); }));
+  if (c && c.n > 0) {
+    const baixando = !!guardandoSaude && c.motivo === 'baixando';
+    const saida = baixando ? 'Baixando agora: deixe o app aberto.' : c.motivo === 'espaco' ? 'Falta espaço no celular: libere espaço e toque em Baixar agora.' : c.motivo === 'navegador' ? 'Este navegador não guarda arquivos: abra pelo ícone da tela de início.' : 'Com um sinal melhor, toque em Baixar agora.';
+    linhas.push(elD('p', 'p-nota', 'Para usar sem internet ainda ' + (c.n === 1 ? 'falta 1 arquivo' : 'faltam ' + c.n + ' arquivos') + ' da Saúde. ' + saida));
+    if (!baixando && c.motivo !== 'navegador') linhas.push(botao('Baixar agora', () => { if (navigator.onLine === false) showNote('Sem internet agora. A cópia completa quando a conexão voltar.', true); else { guardaSaude(); marcaCopiaSaude(c.n, 'baixando'); } }));
+  }
+  el.replaceChildren(...linhas); el.hidden = !linhas.length;
 }
 function start() {
   chaveVencida = false; aplicaLargura(); grupoTrabEm = 0;   // chave nova: tenta o grupo do Trabalho de novo na hora
