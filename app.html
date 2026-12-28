@@ -253,7 +253,24 @@ function linkar(el, txt, dentro) {
   }
   if (i < txt.length) el.append(txt.slice(i));
 }
-function showNote(t, err) { note.textContent = t; note.className = 'note' + (err ? ' err' : ''); note.hidden = !t; }
+function showNote(t, err) { note.textContent = t; note.className = 'note' + (err ? ' err' : ''); note.hidden = !t; noteCopia(t, err); }
+// A2 (28/12): o #note mora na conversa; com o Menu (#painel) ou outra tela por cima ele fica escondido atrás. Aí vai uma cópia que dá para ver:
+// só o Menu por cima = faixa logo abaixo do título da tela (empurra o conteúdo, não cobre nada); outra camada por cima (formulário, foto, Reels) = faixa fixa embaixo,
+// ou em cima se embaixo ela ficaria sobre um botão. A cópia é aria-hidden: quem fala pro leitor de tela continua sendo só o #note (role=alert). Toque na cópia fecha.
+let noteCopiaT = 0;
+function noteCobre(y0, y1) {   // tem botão ou campo à vista nessa faixa da tela?
+  return [...document.querySelectorAll('button, a, input, select, textarea')].some(b => { const r = b.getBoundingClientRect(); if (!r.width || !r.height || r.bottom <= y0 || r.top >= y1) return false; const e = document.elementFromPoint(r.left + r.width / 2, Math.min(Math.max(r.top + r.height / 2, y0), y1 - 1)); return !!e && (e === b || b.contains(e)); });
+}
+function noteCopia(t, err) {
+  clearTimeout(noteCopiaT); document.querySelectorAll('.note-flutua').forEach(x => x.remove());
+  if (!t || !document.body) return;
+  const r = note.getBoundingClientRect(); if (r.height && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === note) return;   // o aviso de sempre está à vista
+  const d = document.createElement('div'); d.className = 'note note-flutua' + (err ? ' err' : ''); d.textContent = t; d.setAttribute('aria-hidden', 'true'); d.onclick = () => d.remove();
+  const pn = document.getElementById('painel'), topo = pn && !pn.hidden ? pn.querySelector('.p-topo') : null, cima = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
+  if (topo && topo.getBoundingClientRect().height && cima && pn.contains(cima)) { d.classList.add('note-painel'); topo.after(d); }
+  else { d.style.visibility = 'hidden'; document.body.append(d); const h = d.getBoundingClientRect().height; if (h && noteCobre(innerHeight - h, innerHeight) && !noteCobre(0, h)) d.classList.add('topo'); d.style.visibility = ''; }
+  noteCopiaT = setTimeout(() => d.remove(), err ? 8000 : 5000);
+}
 const pad = n => String(n).padStart(2, '0');
 const stamp = d => pad(d.getDate()) + '/' + pad(d.getMonth() + 1) + '/' + d.getFullYear() + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
 const b64decode = s => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\n/g, '')), c => c.charCodeAt(0)));
@@ -1071,10 +1088,7 @@ let semShare = { id: '', quando: 0 };
 const FOLHA_PRESA = 'O Compartilhar anterior ainda está aberto no iPhone. Se ele não aparece, fecha o app e abre de novo.';
 // Aviso do Compartilhar: a faixa de sempre; com outra tela por cima (Reels, Estúdio), uma cópia flutuante que dá para ver.
 function avisoFolha(t) {
-  showNote(t, true);
-  document.querySelectorAll('.note-flutua').forEach(x => x.remove());
-  const r = note.getBoundingClientRect();
-  if (!r.height || document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) !== note) { const d = elD('div', 'note err note-flutua', t); d.setAttribute('role', 'alert'); document.body.append(d); setTimeout(() => d.remove(), 8000); }
+  showNote(t, true);   // A2: a cópia flutuante agora é do próprio showNote (uma só, sem repetir pro leitor de tela)
   setTimeout(() => { if (note.textContent === t) showNote(''); }, 8000);
 }
 // A trava única da folha: solta na resposta, no foco, na visibilidade ou em 10 s. A resposta atrasada ainda chega em responde(erro | null).
