@@ -7027,6 +7027,7 @@ function voltaSo(atual, antes, depois) {
     const paraSeSair = au => { au.ontimeupdate = () => { if (!rtx.isConnected) { au.pause(); if (tocando === au) tocando = null; } }; }, OUVE = { vez: 0, abrindo: null };   // P5-3: saiu da tela de Música = o áudio para (antes seguia tocando em outra tela, sem botão pra parar)
     let tocando = null, setCat = '', timAp = '', ideCat = '', musF = { st: '', ins: '', dt: '', sr: '' }, musFAberto = false, ideDt = '', setDt = '';
     let luzFila = Promise.resolve(), luzVez = 0, luzPend = 0, luzBom;   // B4 v866: a luz grava em fila; a falha volta só à última confirmada
+    const topoVit = {};   // pausa, velocidade e pedestal: o mesmo desenho, por campo (sobrevive ao redesenho da vitrine)
     let som = null, ouvido = null, ligando = false, wl = null;   // 3b: metrônomo e afinador vivos fora da tela, pra trocar de aba sem deixar som nem microfone ligado
     let telaSub = '', telaMetro = null, telaAfina = null, afinaVez = 0;   // M1 v866: a sub-aba montada, o nó do metrônomo, o afinador na tela e a conta de trocas de sub-aba (redesenho por trás não desliga som nem microfone)
     const MET = (() => { const p = { bpm: 80, comp: 4, vol: 0.8 }; try { return Object.assign(p, JSON.parse(store.get('mus-metro') || '{}')); } catch (e) { return p; } })(), guardaMet = () => { try { store.set('mus-metro', JSON.stringify(MET)); } catch (e) {} };
@@ -7567,7 +7568,7 @@ function voltaSo(atual, antes, depois) {
           const CAM = 24, ESP = .8;   // #472 b: 24 camadas a 0,8 px (degrau some na borda da cabeça); grossura só no da frente (some fininha quando ele sai), pra não pesar no celular
           const vit = vivos('setup').filter(x => x.png).map((x, i) => [x, i]).sort((a, b) => (a[0].ordem || 99) - (b[0].ordem || 99) || a[1] - b[1]).map(a => a[0]); /* #449 (May 25/11 08:31): ordem do quarto pelo campo ordem */ if (!vit.length) { miolo.append(elD('div', 'tm-vazio', 'Nenhum instrumento com foto ainda.')); return; }
           let sel = vit.findIndex(x => x.id === store.get('mus-vit')); if (sel < 0) sel = Math.max(0, vit.findIndex(x => inst.includes(x)));
-          const PEDS = [['vitrine', 'Vitrine'], ['palco', 'Palco'], ['vinil', 'Vinil'], ['case', 'Case']], ped = PEDS.some(p => p[0] === d.pedestal) ? d.pedestal : 'vitrine', VEL = [['lenta', 'Devagar', .05, 1500], ['media', 'Médio', .1, 1000], ['rapida', 'Rápido', .18, 650]], G = Object.assign({ vel: 'lenta', pausado: false }, d.giro || {});
+          const PEDS = [['vitrine', 'Vitrine'], ['palco', 'Palco'], ['vinil', 'Vinil'], ['case', 'Case']], ped = PEDS.some(p => p[0] === d.pedestal) ? d.pedestal : 'vitrine', VEL = [['lenta', 'Devagar', .05, 1500], ['media', 'Médio', .1, 1000], ['rapida', 'Rápido', .18, 650]], G = d.giro = Object.assign({ vel: 'lenta', pausado: false }, d.giro || {});
           const tem3d = window.CSS && CSS.supports && (CSS.supports('transform-style', 'preserve-3d') || CSS.supports('-webkit-transform-style', 'preserve-3d')), modo3d = tem3d && !reduz && store.get('mus-vit-2d') !== '1';
           const palco = elD('div', 'tv-palco ped-' + ped + (modo3d ? ' tv-3d' : ' tv-2d')), luz = elD('i', 'tv-luz'), base = elD('i', 'tv-ped'), cena = elD('div', 'tv-cena'), anel = elD('div', 'tv-anel'), cartao = elD('div', 'tv-cartao ped-' + ped);
           const REF = Math.max(0, ...vit.map(y => +y.comprimento_mm || 0));   // #479 (May 25/11 16:06): medida real de cada instrumento; o maior medido = altura cheia, nunca menos de 80% (Sigma 16:38: ninguém vira palito)
@@ -7579,10 +7580,14 @@ function voltaSo(atual, antes, depois) {
           const pintaCtrl = () => { mi(bP, G.pausado ? 'play' : 'pausa', G.pausado ? 'Balançar' : 'Pausar'); bP.setAttribute('aria-pressed', String(!!G.pausado)); rotulo(bV, 'Velocidade', (VEL.find(v => v[0] === G.vel) || VEL[0])[1]); rotulo(b2, 'Modo', modo3d ? '3D' : '2D'); rotulo(bPed, 'Pedestal', (PEDS.find(p => p[0] === ped) || PEDS[0])[1]); };
           b2.onclick = () => { store.set('mus-vit-2d', modo3d ? '1' : ''); mostra('vitrine'); };
           if (reduz) ctrl.append(bPed); else { if (!tem3d) b2.hidden = true; ctrl.append(bP, bV, b2, bPed); }
-          const gravaTopo = async (muda, msg, volta) => { muda(d); if (!(await gravaJson(m.arq, dd => muda(dd), msg, null))) { volta(d); showNote(msgGrava('guardar') + ' Voltou como estava.', true); return false; } return true; };
-          bP.onclick = async () => { const antes = !!G.pausado; G.pausado = !antes; pausaAte = 0; pintaCtrl(); if (!(await gravaTopo(o => { o.giro = Object.assign({}, G); }, 'Música: balanço da vitrine ' + (G.pausado ? 'pausado' : 'ligado') + ' pelo app', o => { G.pausado = antes; o.giro = Object.assign({}, G); }))) pintaCtrl(); };
-          bV.onclick = async () => { const antes = G.vel, k = (VEL.findIndex(v => v[0] === G.vel) + 1) % VEL.length; G.vel = VEL[k][0]; pintaCtrl(); if (!(await gravaTopo(o => { o.giro = Object.assign({}, G); }, 'Música: balanço da vitrine ' + VEL[k][1].toLowerCase() + ' pelo app', o => { G.vel = antes; o.giro = Object.assign({}, G); }))) pintaCtrl(); };
-          bPed.onclick = async () => { const antes = d.pedestal, k = PEDS[(PEDS.findIndex(p => p[0] === ped) + 1) % PEDS.length][0]; d.pedestal = k; mostra('vitrine'); if (!(await gravaJson(m.arq, dd => { dd.pedestal = k; }, 'Música: pedestal da vitrine virou ' + k + ' pelo app', null))) { d.pedestal = antes; mostra('vitrine'); showNote(msgGrava('guardar') + ' Voltou como estava.', true); } };
+          const poeTopo = (o, c, v) => { if (c !== 'pedestal') o.giro = Object.assign(o === d ? o.giro || {} : Object.assign({}, o.giro), { [c]: v }); else if (v === undefined) delete o.pedestal; else o.pedestal = v; };
+          topoVit.pinta = pintaCtrl;
+          const gravaTopo = (campo, v, msg, repinta) => { const T = topoVit[campo] || (topoVit[campo] = { pend: 0, vez: 0 }); if (!T.pend) T.bom = campo === 'pedestal' ? d.pedestal : d.giro[campo]; T.pend++; const vez = ++T.vez; poeTopo(d, campo, v); repinta();
+            return luzFila = luzFila.then(async () => { const ok = await gravaJson(m.arq, dd => poeTopo(dd, campo, v), msg, null); T.pend--; if (ok) { T.bom = v; return; } if (vez !== T.vez) return; poeTopo(d, campo, T.bom); repinta(); showNote(msgGrava('guardar') + ' Voltou como estava.', true); }); };
+          const repintaGiro = () => topoVit.pinta();
+          bP.onclick = () => { const v = !G.pausado; pausaAte = 0; return gravaTopo('pausado', v, 'Música: balanço da vitrine ' + (v ? 'pausado' : 'ligado') + ' pelo app', repintaGiro); };
+          bV.onclick = () => { const k = (VEL.findIndex(v => v[0] === G.vel) + 1) % VEL.length; return gravaTopo('vel', VEL[k][0], 'Música: balanço da vitrine ' + VEL[k][1].toLowerCase() + ' pelo app', repintaGiro); };
+          bPed.onclick = () => { const k = PEDS[(PEDS.findIndex(p => p[0] === ped) + 1) % PEDS.length][0]; return gravaTopo('pedestal', k, 'Música: pedestal da vitrine virou ' + k + ' pelo app', () => mostra('vitrine')); };
           const LUZ_C = [['vermelho', 'Vermelho', '240,40,58'], ['amarelo', 'Amarelo', '255,214,10'], ['branco', 'Branco quente', '255,236,200'], ['azul', 'Azul', '64,156,255'], ['verde', 'Verde', '52,209,122']], LUZ_F = [['apagada', 'Apagada', 0], ['fraca', 'Fraca', .45], ['media', 'Média', 1], ['forte', 'Forte', 1.6]];   // #449 1b (Sigma 13:37): luz do pedestal, cor c/ nome no toque e contorno na escolhida; sem "luz" no JSON fica a luz de cada pedestal
           let L = d.luz && LUZ_C.some(c => c[0] === d.luz.cor) && LUZ_F.some(f => f[0] === d.luz.forca) ? Object.assign({}, d.luz) : null;
           const bLuz = elD('button', 'tv-ct tv-luzbt'), luzP = elD('div', 'tv-luzp'), luzDiz = elD('small', 'tv-luz-diz'), linC = elD('div', 'tv-luz-lin'), linF = elD('div', 'tv-luz-lin'), bVolta = elD('button', 'tv-luz-volta', 'Voltar à luz do pedestal'); bLuz.type = bVolta.type = 'button'; luzP.hidden = true; luzP.id = 'tv-luzp'; bLuz.setAttribute('aria-controls', 'tv-luzp');
@@ -7859,7 +7864,15 @@ function abrePolaroid(fotos, n, dia) {
   x.type = 'button'; x.setAttribute('aria-label', 'Fechar'); x.innerHTML = icone('close'); x.setAttribute('aria-label', 'Fechar'); card.append(x, im, data, leg, cont); ov.append(card);
   const semMov = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const mostra = (k, dir) => {
-    n = k; const fo = fotos[n]; fotoUrl(fo.arq).then(u => { im.src = u; }).catch(() => {});
+    n = k; const fo = fotos[n];
+    // a foto antiga sai já (senão fica embaixo da legenda nova); a altura dela segura o cartão até a outra chegar
+    im.style.minHeight = (im.offsetHeight || 0) ? im.offsetHeight + 'px' : '38dvh'; im.removeAttribute('src'); leg.onclick = null;
+    const falha = msg => { if (n !== k) return; im.removeAttribute('src'); leg.textContent = msg + (fo.legenda ? ' · ' + fo.legenda : ''); leg.hidden = false; };
+    im.onload = () => { im.style.minHeight = ''; };
+    im.onerror = () => { registraErro('obra: abrir foto', 'a foto não abriu: ' + fo.arq); falha('Essa foto não abriu: o arquivo pode estar estragado.'); };
+    fotoUrl(fo.arq).then(u => { if (n === k) im.src = u; }).catch(e => { if (n !== k) return;
+      if (e && e.status === 404) { falha('Essa foto foi apagada.'); return; }
+      falha(msgCatch('obra: abrir foto', e, 'abrir a foto') + ' Toca aqui pra tentar de novo.'); leg.onclick = () => mostra(k); });
     data.textContent = dia.data + (dia.titulo ? ' · ' + dia.titulo : ''); leg.textContent = fo.legenda || ''; leg.hidden = !fo.legenda; cont.textContent = fotos.length > 1 ? (n + 1) + ' de ' + fotos.length : '';
     if (dir && !semMov && card.animate) card.animate([{ transform: 'translateX(' + (dir * 70) + '%) rotate(' + (dir * 6) + 'deg)' }, { transform: 'rotate(-1.5deg)' }], { duration: 300, easing: 'cubic-bezier(.2,.8,.2,1)' });
   };
@@ -13347,16 +13360,18 @@ function abreZoom(src, path, listaFotos) {   // listaFotos: as fotos do álbum (
   const meioTela = () => ({ x: tela.w / 2, y: tela.h / 2 });
   const desamplia = p => { if (v) pousa(zoomFim(zoomAncora(v, 1, p || meioTela(), p || meioTela()), max, p || meioTela(), base, tela, rola())); };
   const duplo = p => { interrompe(); if (v && v.s > 1.02) { desamplia(p); return; } if (!liga()) return; pousa(zoomPrende(zoomAncora(v, zoomDuplo(base, im.naturalWidth, devicePixelRatio), p, p), base, tela)); };
+  let relogio = 0, fixo = '', preparando = false;   // um relógio só: aviso novo não é apagado pelo prazo do anterior
   const aviso = (texto, some) => {   // no próprio visor: o aviso do app fica atrás da tela preta
-    let a = palco.querySelector('.zerro'); if (!texto) { if (a) a.remove(); return; }
+    clearTimeout(relogio); let a = palco.querySelector('.zerro'); if (!texto) { if (a) a.remove(); return; }
     if (!a) { a = document.createElement('p'); a.className = 'zerro'; a.setAttribute('role', 'alert'); palco.append(a); }
-    a.textContent = texto; if (some) setTimeout(() => a.remove(), 5000);
+    a.textContent = texto; if (some) relogio = setTimeout(() => { if (falhou && fixo) a.textContent = fixo; else a.remove(); }, 5000);
   };
-  im.addEventListener('load', () => { zera(); palco.scrollTop = 0; falhou = false; im.style.visibility = ''; aviso(''); });
+  im.addEventListener('load', () => { zera(); palco.scrollTop = 0; falhou = false; im.style.visibility = ''; salvar.disabled = preparando; aviso(''); });
   im.addEventListener('error', () => {
     zera(); falhou = true; im.style.visibility = 'hidden';
     registraErro('foto: visor', 'a foto não abriu: ' + (path || (lista && lista[i]) || String(src).slice(0, 60)) + ' · ' + (navigator.onLine === false ? 'sem internet' : 'com internet') + ' · origem ' + String(im.src).slice(0, 5));
-    aviso(navigator.onLine === false ? 'Sem internet: a foto não carregou. Feche e abra de novo quando voltar.' : 'Esta foto não abriu: o arquivo pode estar estragado ou em um formato que o aparelho não lê.');
+    fixo = navigator.onLine === false ? 'Sem internet: a foto não carregou. Feche e abra de novo quando voltar.' : 'Esta foto não abriu: o arquivo pode estar estragado ou em um formato que o aparelho não lê.';
+    salvar.disabled = true; aviso(fixo);
   });
   const gira = () => { zera(); palco.scrollTop = 0; classifica(); };   // girar o aparelho zera o zoom
   addEventListener('resize', gira);
@@ -13373,18 +13388,30 @@ function abreZoom(src, path, listaFotos) {   // listaFotos: as fotos do álbum (
   let ocupado = false;
   const vai = async dir => {   // dir: -1 anterior, +1 seguinte; pula foto que já saiu do repo (404); outra falha diz o que houve
     if (i < 0 || ocupado) return; ocupado = true;
-    try { for (let k = i + dir; k >= 0 && k < lista.length; k += dir) { try { const u = await fotoUrl(lista[k], true); i = k; im.src = u; mostraCont(); if (im.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) im.animate([{ transform: 'translateX(' + (dir * 60) + '%) scale(.96)' }, { transform: 'none' }], { duration: 280, easing: 'cubic-bezier(.2,.8,.2,1)' }); break; } catch (e) { if (e && e.status === 404) continue; aviso(msgCatch('foto: trocar', e, 'abrir a outra foto'), true); break; } } }   // a foto nova entra deslizando do lado (May, 07/11/2026 12:52)
-    finally { ocupado = false; }
+    let apagadas = i + dir >= 0 && i + dir < lista.length;   // havia foto pra lá; só fica true se todas derem 404
+    const carrega = setTimeout(() => { cont.style.visibility = ''; cont.textContent = 'Carregando…'; }, 300);
+    try { for (let k = i + dir; k >= 0 && k < lista.length; k += dir) { try { const u = await fotoUrl(lista[k], true); apagadas = false; i = k; im.src = u; if (im.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) im.animate([{ transform: 'translateX(' + (dir * 60) + '%) scale(.96)' }, { transform: 'none' }], { duration: 280, easing: 'cubic-bezier(.2,.8,.2,1)' }); break; } catch (e) { if (e && e.status === 404) continue; apagadas = false; aviso(msgCatch('foto: trocar', e, 'abrir a outra foto'), true); break; } }   // a foto nova entra deslizando do lado (May, 07/11/2026 12:52)
+      if (apagadas) aviso(dir > 0 ? 'As próximas fotos foram apagadas.' : 'As fotos anteriores foram apagadas.', true); }
+    finally { clearTimeout(carrega); mostraCont(); ocupado = false; }
   };
   salvar.onclick = async e => {
     e.stopPropagation();
+    if (preparando || falhou) return;
+    if (soltaFolha) { aviso(FOLHA_ABERTA, true); return; }   // a mesma trava do Compartilhar do app inteiro
     const nome = ((i >= 0 ? lista[i] : path) || 'foto.jpg').split('/').pop();
+    const naoGuardou = err => aviso(msgFalha('guardar foto', err, 'guardar a foto', 'A foto não foi guardada no aparelho. Toca de novo.'), true);
     try {
-      const blob = await (await fetch(im.src)).blob();
+      let blob; preparando = salvar.disabled = true; salvar.textContent = 'Preparando…';
+      try { const r = await fetch(im.src); if (!r.ok) throw erroDe(r.status); blob = await r.blob(); }
+      finally { preparando = false; salvar.disabled = falhou; salvar.textContent = 'Salvar'; }
       const arq = new File([blob], nome, { type: blob.type || tipoDe(nome) });
-      if (navigator.canShare && navigator.canShare({ files: [arq] })) { await navigator.share({ files: [arq] }); return; }   // iOS: folha de compartilhar → "Salvar imagem"
+      if (navigator.canShare && navigator.canShare({ files: [arq] })) {   // iOS: folha de compartilhar → "Salvar imagem"
+        if (soltaFolha) { aviso(FOLHA_ABERTA, true); return; }
+        await naFolha(navigator.share({ files: [arq] }), err => { if (!err || err.name === 'AbortError') return; if (err.name === 'InvalidStateError') aviso(FOLHA_PRESA, true); else naoGuardou(err); });
+        return;
+      }
       baixaArquivo(blob, nome);
-    } catch (err) { if (err && err.name !== 'AbortError') showNote(msgFalha('guardar foto', err, 'guardar a foto', 'A foto não foi guardada no aparelho. Toca de novo.'), true); }
+    } catch (err) { if (err && err.name !== 'AbortError') naoGuardou(err); }
   };
   x.onclick = e => { e.stopPropagation(); fecha(); };
   const fecha = () => { document.removeEventListener('keydown', esc); removeEventListener('resize', gira); clearTimeout(fechaT); if (z.classList.contains('saindo')) return; z.classList.add('saindo'); setTimeout(() => z.remove(), 260); };   // a foto desce e encolhe antes de sair (#110), nunca some do nada
