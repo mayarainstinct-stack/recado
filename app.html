@@ -1663,9 +1663,20 @@ const RELOGIO = '<svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="tr
 // Guardado no aparelho assim que nasce (o iOS pode matar o app no meio do PUT) e tirado só no sucesso: texto, citação, só os
 // CAMINHOS das fotos que já subiram (nunca base64) e o áudio gravado no IndexedDB. Não foi = balão "não foi, toca pra reenviar",
 // inclusive depois de recarregar. O render recoloca os balões no fim (antes o replaceChildren arrancava).
+// v866: declarados ANTES de as pendentes voltarem no arranque (montaQuem -> fotoUrl lê os três); depois delas, o app não abria com mensagem da Geral esperando envio
+const fotos = {};
+// Mascotes (só os desenhos de robô, nunca foto de gente; Pages é público): miniatura 96 px estática no próprio site,
+// sem API nem chave e com cache do navegador. Falhou = cai no caminho de sempre pelo repo privado (May aprovou, 05/11/2026).
+const AVATAR_PAGES = {
+  'recados-fotos/20261031-005747-avatar-lyra.png': 'avatares/lyra-96.png', 'recados-fotos/20261031-005747-avatar-orfeu.png': 'avatares/orfeu-96.png',
+  'recados-fotos/20261031-005747-avatar-nyx.png': 'avatares/nyx-96.png', 'recados-fotos/20261031-005747-avatar-vega.png': 'avatares/vega-96.png',
+  'recados-fotos/20261031-005747-avatar-hermes.png': 'avatares/hermes-96.png', 'recados-fotos/20261105-124153-1.png': 'avatares/sigma-96.png',
+  'recados-fotos/avatar-may-192.png': 'avatares/may-96.png'
+};
+const CACHE_FOTOS = 'recados-fotos-v1';   // fotos e áudios do repo privado guardados no próprio celular (Cache Storage do navegador, só dela)
 const pendentes = {};   // id -> { p, el }
 const PEND_KEY = 'pendentes';
-function lerPendentes() { try { const l = JSON.parse(store.get(PEND_KEY) || '[]'); return Array.isArray(l) ? l : []; } catch (e) { return []; } }
+function lerPendentes() { try { const l = JSON.parse(store.get(PEND_KEY) || '[]'); return Array.isArray(l) ? l.filter(Boolean) : []; } catch (e) { return []; } }
 // v828: foto/vídeo/arquivo que ainda não subiu também fica no aparelho (o arquivo no IndexedDB, chave <id>/f<k>; aqui só os dados pra montar de novo). Já subiu = só o caminho, como antes.
 const fotoParaGuardar = x => x.nome ? (x.rot !== undefined ? { nome: x.nome, rot: x.rot } : x.nome) : { gid: x.gid, ext: x.ext || 'jpg', ...(x.rot !== undefined ? { rot: x.rot } : {}), ...(x.video ? { video: true, titulo: x.titulo || '', tam: x.tam || 0, reduzido: !!x.reduzido } : {}), ...(x.tirada ? { tirada: x.tirada } : {}), ...(x.dest ? { dest: x.dest } : {}), ...(x.tentou ? { tentou: true } : {}) };
 const paraGuardar = p => ({ id: p.id, arq: p.arq, text: p.text, re: p.re, fotos: p.fotos.filter(x => x.nome || x.guardou).map(fotoParaGuardar), perdidas: (p.perdidas || 0) + p.fotos.filter(x => !x.nome && !x.guardou).length, gtem: !!p.gtem, audio: p.audio ? { nome: p.audio.nome, subiu: !!p.audio.subiu, tentou: !!p.audio.tentou } : null, linhas: p.linhas || null, ...(p.linhasAntes && p.linhasAntes.length ? { linhasAntes: p.linhasAntes } : {}), ...(p.antes ? { antes: p.antes } : {}), em: p.em, falha: p.falha || null });
@@ -2062,13 +2073,19 @@ async function enviar(p, el) {
   return !!ok;
 }
 // os que não foram em outra abertura do app voltam como balão "não foi"
+// v866: cada uma por si. Uma guardada com defeito não impede o app de abrir: fica como está no aparelho (nada é apagado) e a causa vai pro Diagnóstico, sem o conteúdo.
 lerPendentes().forEach(r => {
-  if (!r || !r.id || !r.arq || pendentes[r.id]) return;
-  const p = { id: r.id, arq: r.arq, text: r.text || '', re: r.re || null, fotos: (r.fotos || []).map(n => typeof n === 'string' ? { nome: n } : n.gid ? { gid: n.gid, guardou: true, ext: n.ext || 'jpg', ...(n.rot !== undefined ? { rot: n.rot } : {}), ...(n.video ? { video: true, titulo: n.titulo || '', tam: n.tam || 0, reduzido: !!n.reduzido } : {}), ...(n.tirada ? { tirada: n.tirada } : {}), dest: n.dest || '', tentou: !!n.tentou } : { nome: n.nome, rot: n.rot || '' }), perdidas: r.perdidas || 0, gtem: !!r.gtem, audio: r.audio && r.audio.nome ? { nome: r.audio.nome, subiu: !!r.audio.subiu, tentou: !!r.audio.tentou, guardou: true } : null, linhas: r.linhas || null, linhasAntes: Array.isArray(r.linhasAntes) ? r.linhasAntes : [], antes: r.antes || null, em: r.em || Date.now(), falha: r.falha && r.falha.motivo ? r.falha : null };   // áudio: o arquivo volta do IndexedDB no reenvio
-  const el = bolhaPendente(p); pendentes[p.id] = { p, el };
-  if (p.fotos.some(f => !f.nome && f.guardou)) { marcaPend(el, p, false); infoPend(el, navigator.onLine === false ? 'Esperando a internet' : 'Na fila'); }   // v828: tem arquivo guardado pra subir: sai sozinho (retomaGuardados)
-  else if (!p.falha && Date.now() - p.em < 864e5) { p.retoma = true; marcaPend(el, p, false); infoPend(el, navigator.onLine === false ? 'Esperando a internet' : 'Na fila'); }   // B2: o app fechou no meio (sem falha, menos de 24 h): sai sozinha pela fila, que confere se já gravou
-  else marcaPend(el, p, true);
+  try {
+    if (!r || !r.id || !r.arq || pendentes[r.id]) return;
+    const p = { id: r.id, arq: r.arq, text: r.text || '', re: r.re || null, fotos: (r.fotos || []).map(n => typeof n === 'string' ? { nome: n } : n.gid ? { gid: n.gid, guardou: true, ext: n.ext || 'jpg', ...(n.rot !== undefined ? { rot: n.rot } : {}), ...(n.video ? { video: true, titulo: n.titulo || '', tam: n.tam || 0, reduzido: !!n.reduzido } : {}), ...(n.tirada ? { tirada: n.tirada } : {}), dest: n.dest || '', tentou: !!n.tentou } : { nome: n.nome, rot: n.rot || '' }), perdidas: r.perdidas || 0, gtem: !!r.gtem, audio: r.audio && r.audio.nome ? { nome: r.audio.nome, subiu: !!r.audio.subiu, tentou: !!r.audio.tentou, guardou: true } : null, linhas: r.linhas || null, linhasAntes: Array.isArray(r.linhasAntes) ? r.linhasAntes : [], antes: r.antes || null, em: r.em || Date.now(), falha: r.falha && r.falha.motivo ? r.falha : null };   // áudio: o arquivo volta do IndexedDB no reenvio
+    const el = bolhaPendente(p); pendentes[p.id] = { p, el };
+    if (p.fotos.some(f => !f.nome && f.guardou)) { marcaPend(el, p, false); infoPend(el, navigator.onLine === false ? 'Esperando a internet' : 'Na fila'); }   // v828: tem arquivo guardado pra subir: sai sozinho (retomaGuardados)
+    else if (!p.falha && Date.now() - p.em < 864e5) { p.retoma = true; marcaPend(el, p, false); infoPend(el, navigator.onLine === false ? 'Esperando a internet' : 'Na fila'); }   // B2: o app fechou no meio (sem falha, menos de 24 h): sai sozinha pela fila, que confere se já gravou
+    else marcaPend(el, p, true);
+  } catch (e) {
+    if (r && r.id) delete pendentes[r.id];   // meio montada não entra na fila nem na tela
+    registraErro('mensagem guardada sem abrir', (e && e.name ? e.name + ': ' : '') + ((e && e.message) || e) + ' · guardada ' + (r && r.em ? 'em ' + new Date(r.em).toISOString() : 'sem data') + ' · ' + (r && r.audio ? 'com áudio · ' : '') + ((r && Array.isArray(r.fotos) && r.fotos.length) || 0) + ' anexo(s) · continua no aparelho', 'pendente');
+  }
 });
 // v828: o que ficou guardado no aparelho (foto, vídeo, arquivo) sobe sozinho ao reabrir o app e quando a internet volta, pela mesma fila do envio, na ordem em que foi escrito
 function retomaGuardados() {
@@ -2327,7 +2344,6 @@ async function carregar() {
 function marcaCaixaFresca(arq) { store.set('caixa-hora-' + arq, String(Date.now())); pintaSelo(document.getElementById('selo-geral'), 0); }
 
 // ---- Fotos: ficam no repo privado em recados-fotos/; a página baixa com a chave e mostra.
-const fotos = {};
 function tipoDe(path) {
   if (/\.mp4$/i.test(path)) return 'video/mp4';
   if (/\.mov$/i.test(path)) return 'video/quicktime';
@@ -2342,15 +2358,6 @@ function tipoDe(path) {
   if (/\.zip$/i.test(path)) return 'application/zip';
   return 'image/jpeg';
 }
-// Mascotes (só os desenhos de robô, nunca foto de gente; Pages é público): miniatura 96 px estática no próprio site,
-// sem API nem chave e com cache do navegador. Falhou = cai no caminho de sempre pelo repo privado (May aprovou, 05/11/2026).
-const AVATAR_PAGES = {
-  'recados-fotos/20261031-005747-avatar-lyra.png': 'avatares/lyra-96.png', 'recados-fotos/20261031-005747-avatar-orfeu.png': 'avatares/orfeu-96.png',
-  'recados-fotos/20261031-005747-avatar-nyx.png': 'avatares/nyx-96.png', 'recados-fotos/20261031-005747-avatar-vega.png': 'avatares/vega-96.png',
-  'recados-fotos/20261031-005747-avatar-hermes.png': 'avatares/hermes-96.png', 'recados-fotos/20261105-124153-1.png': 'avatares/sigma-96.png',
-  'recados-fotos/avatar-may-192.png': 'avatares/may-96.png'
-};
-const CACHE_FOTOS = 'recados-fotos-v1';   // fotos e áudios do repo privado guardados no próprio celular (Cache Storage do navegador, só dela)
 function fotoDoCache(path) {
   if (!('caches' in window)) return Promise.resolve(null);
   return caches.open(CACHE_FOTOS).then(c => c.match('/_foto/' + encodeURI(path))).then(r => r ? r.arrayBuffer() : null).catch(() => null);
