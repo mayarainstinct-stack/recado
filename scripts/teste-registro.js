@@ -209,6 +209,39 @@ const casos = {
     await s.roda('relataFalhas()'); ok(subiu.length === 2 && !subiu[0].includes('novo no meio') && subiu[1].includes('novo no meio'), JSON.stringify(subiu));
   },
 
+  async 'espaço volta logo depois do relato: a marca de enviado não se perde'() {
+    const ap = aparelho(), a = abreComApp(ap), sa = comRelato(a); await pausa(); a.c.registraErro('Geral', 'um', 500); await pausa(); ap.cheio = true;
+    await a.roda('relataFalhas()'); ap.cheio = false; a.c.registraErro('Agenda', 'dois', 500); await pausa(); ok(sa.length === 1, 'o 1º relato não subiu');
+    const b = abreComApp(ap), sb = comRelato(b); await pausa(); await b.roda('relataFalhas()');
+    ok(sb.length === 1 && sb[0].includes('| dois') && !sb[0].includes('| um |'), JSON.stringify(sb));
+  },
+  async 'anel cabe mas a marca de enviado não: vai pra cópia, sem travar nem subir de novo'() {
+    const ap = aparelho(), a = abreComApp(ap), sa = comRelato(a); await pausa(); a.c.registraErro('Geral', 'um', 500);
+    const grava = ap.ls.set.bind(ap.ls); ap.ls.set = (k, v) => { if (k === 'erros-anel-enviado') throw Object.assign(new Error('cheio'), { name: 'QuotaExceededError' }); return grava(k, v); };
+    await a.roda('relataFalhas()'); await pausa(); ok(sa.length === 1, 'o 1º relato não subiu'); delete ap.ls.set;
+    const b = abreComApp(ap), sb = comRelato(b); await pausa(); b.c.registraErro('Agenda', 'dois', 500); await b.roda('relataFalhas()');
+    ok(sb.length === 1 && sb[0].includes('| dois') && !sb[0].includes('| um |'), JSON.stringify(sb));
+  },
+  async 'erro no mesmo milissegundo da marca, ou com o relógio atrasado, sobe'() {
+    for (const atraso of [0, 6e4]) {
+      const s = abreComApp(aparelho()), subiu = comRelato(s); await pausa(); s.roda('const T0 = Date.now(); Date.now = () => T0'); s.c.registraErro('Geral', 'primeiro', 500);
+      s.roda('api = async () => { await new Promise(ok => setTimeout(ok, 20)); return { status: 404 }; };');
+      const envio = s.roda('relataFalhas()'); await pausa(8); s.roda('Date.now = () => T0 - ' + atraso); s.c.registraErro('Agenda', 'no meio', 500); await envio;
+      await s.roda('relataFalhas()'); ok(subiu.length === 2 && !subiu[0].includes('no meio') && subiu[1].includes('no meio'), 'atraso ' + atraso + ': ' + JSON.stringify(subiu));
+    }
+  },
+  async 'marca de enviado que subiu durante o envio não recua no fim'() {
+    const s = abreComApp(aparelho()); comRelato(s); await pausa(); s.c.registraErro('Geral', 'um', 500); const maior = Date.now() + 1000;
+    s.roda('api = async () => { window.anelEnviado = ' + maior + '; return { status: 404 }; };'); await s.roda('relataFalhas()');
+    ok(s.c.anelEnviado === maior, 'recuou para ' + s.c.anelEnviado);
+  },
+  async 'várias telas esperando a cópia: uma releitura só'() {
+    const ap = aparelho(); ap.demora = 60; const s = abre(ap, null, (f, ms) => setTimeout(f, ms === 4000 ? 20 : ms));
+    let n = 0; const abreBanco = s.c.indexedDB.open; s.c.indexedDB.open = () => { n++; return abreBanco(); };
+    await Promise.all([1, 2, 3, 4, 5].map(() => s.c.anelPronto())); ok(n === 1, n + ' releituras');
+    ap.demora = 0; await s.c.anelPronto(); ok(n === 2, 'a releitura seguinte não aconteceu: ' + n);
+  },
+
   // ---- medida do armazenamento
   async 'rajada de falhas varre o armazenamento uma vez só'() {
     const ap = aparelho(); for (let i = 0; i < 200; i++) ap.ls.set('chave' + i, 'v'.repeat(100));

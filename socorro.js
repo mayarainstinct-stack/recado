@@ -37,12 +37,16 @@ if (!window.ESCADA_GRAVACAO) { window.ESCADA_GRAVACAO = [600, 1200, 2500, 5000, 
       const g = s.get('erros'); g.onsuccess = () => { copiaLida = true; juntaCopia(g.result); poe(); };   // a leitura da abertura falhou (banco demorou): junta a cópia antiga antes de gravar por cima, na mesma transação
     }).then(() => { temCopia = true; falhaCopia = ''; }); }).catch(e => { falhaCopia = nomeDe(e); });
   };
+  // hora sempre crescente: erro no mesmo milissegundo da marca de enviado (ou com o relógio do aparelho atrasado) ficava com hora de já enviado e nunca subia
+  const horaNova = l => Math.max(Date.now(), (Number(ler('erros-anel-enviado')) || 0) + 1, (window.anelEnviado || 0) + 1, ...l.map(x => ((x && Number(x.em)) || 0) + 1));
   const gravaAnel = l => {
     try {
-      localStorage.setItem(ANEL, JSON.stringify(l)); reserva = null; falhaLocal = '';
-      if (temCopia && restaurado) { temCopia = false; const env = Math.max(Number(ler('erros-anel-enviado')) || 0, window.anelEnviado || 0); if (env) grava('erros-anel-enviado', String(env)); cadeia = cadeia.then(() => banco('readwrite', s => s.delete('erros'))).catch(e => { falhaCopia = nomeDe(e); }); }
+      localStorage.setItem(ANEL, JSON.stringify(l));
+      const env = window.anelEnviado || 0; if (env > (Number(ler('erros-anel-enviado')) || 0)) localStorage.setItem('erros-anel-enviado', String(env));   // a marca que só estava na memória vai junto; se não couber, cai na cópia reserva com o anel
+      reserva = null; falhaLocal = '';
+      if (temCopia && restaurado) { temCopia = false; cadeia = cadeia.then(() => banco('readwrite', s => s.delete('erros'))).catch(e => { falhaCopia = nomeDe(e); }); }
     } catch (e) {
-      if (!falhaLocal) { falhaLocal = nomeDe(e); l = juntaAneis(l, [{ id: idDe(), em: Date.now(), tela: 'armazenamento: ' + ANEL, msg: 'o aparelho não deixou gravar o registro de erros (' + falhaLocal + '): vai para a cópia reserva', st: 'armazenamento', on: navigator.onLine === false ? 0 : 1, v: versao() }]); }
+      if (!falhaLocal) { falhaLocal = nomeDe(e); l = juntaAneis(l, [{ id: idDe(), em: horaNova(l), tela: 'armazenamento: ' + ANEL, msg: 'o aparelho não deixou gravar o registro de erros (' + falhaLocal + '): vai para a cópia reserva', st: 'armazenamento', on: navigator.onLine === false ? 0 : 1, v: versao() }]); }
       reserva = l; guardaCopia();
     }
   };
@@ -66,7 +70,8 @@ if (!window.ESCADA_GRAVACAO) { window.ESCADA_GRAVACAO = [600, 1200, 2500, 5000, 
   }).catch(e => { restaurado = true; falhaCopia = nomeDe(e); });
   let cadeia = leCopia();
   // o relato espera por isto: a leitura da abertura falhou (banco demorou)? lê a cópia mais uma vez, senão erro já enviado sobe de novo e erro que só estava na cópia nunca sobe
-  window.anelPronto = () => { if (!copiaLida) cadeia = cadeia.then(() => copiaLida ? null : leCopia()); return cadeia; };
+  let relendo = false;   // uma releitura por vez, mesmo com várias telas esperando
+  window.anelPronto = () => { if (!copiaLida && !relendo) { relendo = true; cadeia = cadeia.then(() => copiaLida ? null : leCopia()).then(() => { relendo = false; }); } return cadeia; };
   window.anelEstado = () => !reserva ? '' : falhaCopia ? 'O aparelho não deixou guardar o registro de erros (' + falhaLocal + '; a cópia reserva também falhou: ' + falhaCopia + '). Eles estão só na memória e somem quando fechar o app.'
     : 'O armazenamento do app está cheio ou bloqueado (' + falhaLocal + '): os erros ' + (temCopia ? 'estão' : 'estão sendo guardados') + ' numa cópia reserva e voltam quando o app abrir de novo. Em aba privada o iPhone apaga tudo ao fechar.';
   window.anelMarcaCopia = () => { if (reserva) guardaCopia(); };   // o que já subiu no relato também vai pra cópia, pra não subir de novo depois de reabrir
@@ -77,7 +82,7 @@ if (!window.ESCADA_GRAVACAO) { window.ESCADA_GRAVACAO = [600, 1200, 2500, 5000, 
     try {
       const msg = limpa(err && err.message != null ? err.message : err), st = status != null ? status : (err && (err.status || (err.rede ? 'sem rede' : err.timeout ? 'tempo' : ''))) || '';
       const l = lerAnel();
-      const agora = Date.now(), tela = limpa(origem || onde()).slice(0, 80), on = navigator.onLine !== false;
+      const agora = horaNova(l), tela = limpa(origem || onde()).slice(0, 80), on = navigator.onLine !== false;
       const offline = !on && (/sem rede|tempo/.test(String(st)) || (err && (err.rede || err.timeout)) || REDE_RE.test(msg));
       if (offline) {
         const g = l.slice(-5).reverse().find(x => x.off && agora - x.em < 6e5);
