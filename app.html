@@ -5423,7 +5423,7 @@ function dpHistorico(pcs, dados) {
     if (jan.erro) { const v = elD('div', 'dp-indisp'); v.append(elD('h3', '', 'Período inválido'), elD('p', '', jan.erro)); cor.append(v); return; }
     if (jan.modo === 'hora' && !dpCsvCarga && dpCsvVelho(pcs)) {
       dpCsv = dpCsvDeCopia(pcs) || { itens: {}, carregando: true };
-      dpCsvCarga = dpCsvBusca(pcs).then(r => { dpCsv = r; }).catch(e => { registraErro('diagnóstico: montar a coleta de 5 minutos', e); dpCsv = { itens: {}, carregando: false, erro: true, quando: Date.now(), arqs: dpCsvChave(pcs) }; }).finally(() => { dpCsvCarga = null; if (dpArea === 'hist' && w.isConnected) desenha(); else if (dpArea === 'hist') dpDesenha(); });
+      dpCsvCarga = dpCsvBusca(pcs).then(r => { dpCsv = r; }).catch(e => { registraErro('diagnóstico: montar a coleta de 5 minutos', e); dpCsv = { itens: {}, carregando: false, erro: true, quando: Date.now(), arqs: dpCsvChave(pcs) }; }).finally(() => { dpCsvCarga = null; if (dpArea === 'hist' && w.isConnected) desenha(); else if (dpArea === 'hist') dpDesenha(true); });
     }
     if (jan.modo === 'hora' && dpCsv) info.textContent += dpCsv.carregando || dpCsvCarga ? ' Atualizando a coleta de 5 minutos…' : ' Coleta lida às ' + horaDe(dpCsv.quando) + '.';
     const avs = elD('details', 'dp-avisos'), aviso2 = t => avs.append(elD('p', 'dp-aviso', t));
@@ -6050,7 +6050,18 @@ function dpIndisp(a, dados) {
   const ab = (t, fn) => { const b = elD('button', 'dp-btn dp-btn-sec', t); b.type = 'button'; b.onclick = fn; w.append(b); };
   return w;
 }
-function dpDesenha() {
+const DP_VALE_MIN = 5;   // passado isso, o selo "Medição em dia" já não vale sem ler de novo
+let dpRelogio = 0;
+const dpEmUso = r => { const f = document.activeElement; return !!r.main.querySelector('details[open]:not(.dp-avisos), [aria-expanded="true"]') || !!(f && r.main.contains(f) && /^(INPUT|SELECT|TEXTAREA)$/.test(f.tagName)); };
+function dpRelogioTique() {
+  const r = dpRaiz; if (!r || !r.nav.isConnected) { clearInterval(dpRelogio); return; }
+  if (document.hidden || painel.hidden) return;
+  if (r.pendente && !dpEmUso(r)) dpDesenha(true);
+  if (!dpDados || dpCarga || Date.now() - Math.max(dpDados.lido, r.tentou || 0) <= DP_VALE_MIN * 6e4) return;
+  r.tentou = Date.now();
+  dpCarrega().then(() => { if (dpRaiz === r) { r.msg = ''; dpDesenha(true); } }).catch(e => { registraErro('diagnóstico: reler as medições', e, e && e.status); if (dpRaiz === r) { r.msg = DP_MSG_DADO; dpDesenha(true); } });
+}
+function dpDesenha(fundo) {   // fundo: ninguém tocou em nada (chegou leitura): não sobe a tela nem fecha o que está aberto
   const r = dpRaiz; if (!r || !r.nav.isConnected) return; const d = dpDados;
   r.nav.querySelectorAll('button').forEach(b => { const on = b.dataset.area === dpArea; b.classList.toggle('on', on); b.setAttribute('aria-current', on ? 'page' : 'false'); });
   if (!d) return;
@@ -6066,7 +6077,11 @@ function dpDesenha() {
   r.cont.replaceChildren(...cont.map(([t, n, k]) => { const x = elD('div', 'dp-cont'); x.dataset.tom = k; x.append(elD('b', '', String(n)), elD('span', '', t)); return x; }));
   r.cont.dataset.area = dpArea; r.sub.textContent = ult ? 'Última medição: ' + dpQ(ult) + (ultU > ult ? ' · Última coleta contínua: ' + dpQ(ultU) : '') : ultU ? 'Nenhuma medição recebida; última coleta contínua: ' + dpQ(ultU) : 'Nenhuma medição recebida ainda';
   const ed = document.activeElement; if (dpArea === 'conf' && r.main.dataset.area === 'conf' && ed && r.main.contains(ed) && /^(INPUT|SELECT)$/.test(ed.tagName)) return;   // não refaz o formulário debaixo de quem está digitando
-  r.main.replaceChildren(a[2] ? dpIndisp(a, d) : dpArea === 'alert' ? dpAreaAlertas(pcs, d) : dpArea === 'conf' ? dpAreaConf(pcs, d) : dpArea === 'diag' ? dpDiag(pcs, d) : dpArea === 'comp' ? dpComparativo(pcs, d) : dpArea === 'hist' ? dpHistorico(pcs, d) : dpArea === 'ferr' ? dpFerramentas(pcs, d) : dpArea === 'pcs' ? dpPcs(pcs, d) : dpArea === 'conx' ? dpConexao(pcs) : dpVisao(pcs, d)); r.main.scrollTop = 0; r.main.dataset.area = dpArea;
+  const mesma = fundo === true && r.main.dataset.area === dpArea;
+  r.pendente = mesma && dpEmUso(r); if (r.pendente) return;
+  const y = mesma ? r.main.scrollTop : 0;
+  r.main.replaceChildren(a[2] ? dpIndisp(a, d) : dpArea === 'alert' ? dpAreaAlertas(pcs, d) : dpArea === 'conf' ? dpAreaConf(pcs, d) : dpArea === 'diag' ? dpDiag(pcs, d) : dpArea === 'comp' ? dpComparativo(pcs, d) : dpArea === 'hist' ? dpHistorico(pcs, d) : dpArea === 'ferr' ? dpFerramentas(pcs, d) : dpArea === 'pcs' ? dpPcs(pcs, d) : dpArea === 'conx' ? dpConexao(pcs) : dpVisao(pcs, d)); r.main.scrollTop = y; r.main.dataset.area = dpArea;
+  if (y) requestAnimationFrame(() => requestAnimationFrame(() => { r.main.scrollTop = y; }));   // os gráficos terminam de medir um quadro depois
 }
 async function dpAtualiza() {
   const r = dpRaiz; if (!r) return; r.msg = ''; r.relMsg = '';
@@ -6093,7 +6108,8 @@ function abreDiagnostico(m) {
     dpRaiz = { nav: lado, cont, main, sub, btn, aviso, msg: '' };
     if (!dpDados) { const cp = dpCopiaLer(); if (cp) { dpDados = dpMonta({ quando: cp.quando, a: cp.a, ruim: {}, lista: cp.lista, causa: null, velhos: [], temCopia: true, emCopia: true, falhaArq: {} }); dpRaiz.msg = 'Atualizando... mostrando a cópia guardada de ' + dpDataHora(cp.quando) + '.'; } }   // abre na hora com a última cópia e atualiza quando a rede responder
     if (dpDados) dpDesenha(); else { main.append(skCarga(5)); lado.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.area === dpArea)); }
-    if (!dpDados || Date.now() - dpDados.lido > 6e4) dpCarrega().then(() => { dpRaiz.msg = ''; dpDesenha(); }).catch(() => { dpRaiz.msg = DP_MSG_DADO; if (dpDados) dpDesenha(); else main.replaceChildren(elD('p', 'dp-vazio', dpRaiz.msg)); });
+    if (!dpDados || Date.now() - dpDados.lido > 6e4) dpCarrega().then(() => { dpRaiz.msg = ''; dpDesenha(true); }).catch(() => { dpRaiz.msg = DP_MSG_DADO; if (dpDados) dpDesenha(true); else main.replaceChildren(elD('p', 'dp-vazio', dpRaiz.msg)); });
+    clearInterval(dpRelogio); dpRelogio = setInterval(dpRelogioTique, 6e4);
   });
 }
 function abreDetalheDiag(nome, sub, monta) {
