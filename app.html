@@ -3330,7 +3330,8 @@ const lemTira = qs => lemGrava(lemFila().filter(x => x !== qs));
 // Fonte única (May, 09/11/2026 14:46): menu/lembretes.json. O app lê ao abrir e a cada troca de conversa; mostra os itens respondido=null da conversa aberta, um por vez; ao responder grava respondido/resposta no JSON.
 let lemArq = [], lemResp = new Set();
 async function lemCarrega() {
-  try { const j = JSON.parse(await lerArquivo('menu/lembretes.json')); lemArq = (j.itens || []).filter(x => x && x.id && x.respondido == null && !lemResp.has(x.id)); } catch (e) { lemArq = []; }
+  try { const j = JSON.parse(await lerArquivo('menu/lembretes.json')); lemArq = (j.itens || []).filter(x => x && x.id && x.respondido == null && !lemResp.has(x.id)); }
+  catch (e) { if (e && e.status === 404) lemArq = []; else registraErro('lembretes: ler', e, e && e.status); }   // F14 B3: falha passageira não apaga os lembretes já lidos
 }
 const lemArqQs = x => { const u = new URLSearchParams(); Object.keys(x).forEach(k => { if (!['conv', 'ops', 'respondido', 'resposta', 'criado', 'id', 'item'].includes(k) && x[k] != null) u.set(k, x[k]); }); if (x.ops) u.set('ops', [].concat(x.ops).join('|')); u.set('conv', x.conv === 'trabalho' ? TRAB.arq : GERAL.arq); u.set('lid', x.id); if (x.t === 'checklist' || x.t === 'chk') u.set('id', x.item || x.id); return u.toString(); };
 const lemTodos = () => { const vistos = new Set(), out = []; [...lemFila(), ...lemArq.filter(x => !lemResp.has(x.id)).map(lemArqQs)].forEach(q => { const k = new URLSearchParams(q).get('lid') || q; if (!vistos.has(k)) { vistos.add(k); out.push(q); } }); return out; };
