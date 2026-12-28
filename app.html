@@ -2681,13 +2681,13 @@ micBtn.addEventListener('pointermove', e => {
   if (!segurando || !gravador) return;
   const dx = xMic - e.clientX;
   gravandoEl.style.opacity = dx > 40 ? String(Math.max(.3, 1 - (dx - 40) / 120)) : '1';
-  if (dx > 120) { segurando = false; cancelado = true; gravandoEl.style.opacity = '1'; gravador.stop(); }
+  if (dx > 120) { segurando = false; cancelado = true; gravandoEl.style.opacity = '1'; paraGravador(); }
 });
 const soltaMic = () => {
   if (!segurando) return; segurando = false; gravandoEl.style.opacity = '1';
   if (!gravador) { pararAoIniciar = true; return; }
   if (Date.now() - recInicio < 600) { cancelado = true; showNote('Segura o microfone enquanto fala'); }
-  gravador.stop();
+  paraGravador();
 };
 micBtn.addEventListener('pointerup', soltaMic);
 micBtn.addEventListener('pointercancel', soltaMic);
@@ -2730,6 +2730,12 @@ document.addEventListener('visibilitychange', () => {
     try { fetch(apiDe('_geral/recados/fila/' + p.id + '.json'), { method: 'PUT', keepalive: true, headers: { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json' }, body: corpo }).catch(() => {}); } catch (e) {}
   });
 });
+// revisão 28/12 C9: parar um gravador que o iPhone já encerrou (ligação, Siri) lançava erro e a faixa "gravando" ficava presa com a caixa de texto escondida.
+// Agora o erro do stop() é pego: espera 1 s o fim normal e, se não vier, faz a limpeza do onstop (que só roda uma vez) aproveitando o que foi gravado.
+function paraGravador() {
+  const g = gravador; if (!g) return;
+  try { g.stop(); } catch (e) { setTimeout(() => { if (gravador !== g) return; registraErro('gravador da conversa: parar', ((e && (e.name || e.message)) || e) + ' · estado ' + g.state); if (g.onstop) g.onstop(); }, 1000); }
+}
 async function comecaGravar() {
   if (gravador || ocupado) return;
   pararAoIniciar = false;
@@ -2739,14 +2745,29 @@ async function comecaGravar() {
     const tipo = tipoAudio();
     gravador = new MediaRecorder(stream, tipo ? { mimeType: tipo } : undefined);
     pedacos = []; cancelado = false; const arqGrav = FILE;   // revisão 28/12 C8: o áudio é da conversa onde a gravação começou
-    gravador.ondataavailable = e => { if (e.data.size) pedacos.push(e.data); };
-    gravador.onstop = () => { soltaMicStream(); const g = gravador; gravador = null; mostraGravando(false); if (!cancelado) enviaAudio(new Blob(pedacos, { type: g.mimeType || tipo || 'audio/mp4' }), arqGrav); };
+    const g = gravador, meus = pedacos; let acabou = false, causa = '';
+    g.ondataavailable = e => { if (e.data && e.data.size) meus.push(e.data); };
+    g.onstop = () => {
+      if (acabou) return; acabou = true;   // fim normal, erro do gravador e stop() recusado chegam todos aqui: a limpeza roda uma vez só
+      soltaMicStream(); if (gravador === g) gravador = null; mostraGravando(false); if (cancelado) return;
+      const b = new Blob(meus, { type: g.mimeType || tipo || 'audio/mp4' });
+      if (causa && b.size < 1500) { showNote('A gravação foi interrompida antes de guardar o áudio. Grava de novo.', true); return; }
+      if (causa) showNote('A gravação foi interrompida. O que já estava gravado foi enviado.');
+      enviaAudio(b, arqGrav);
+    };
+    g.onerror = ev => {   // interrupção: registra a causa, pede o que já foi gravado e garante a limpeza mesmo se o "stop" nunca vier
+      if (acabou || causa) return; const er = ev && ev.error;
+      causa = (er && (er.name || er.message)) || 'erro sem nome';
+      registraErro('gravador da conversa: interrompido', causa + ' · estado ' + g.state + ' · ' + Math.round((Date.now() - recInicio) / 1000) + ' s · ' + meus.length + ' pedaços já entregues');
+      try { if (g.state !== 'inactive') g.stop(); } catch (e) {}
+      setTimeout(g.onstop, 1000);
+    };
     gravador.start(); mostraGravando(true);
     if (CFG.vibracao !== false && navigator.vibrate) navigator.vibrate(20);
-    if (pararAoIniciar) { cancelado = true; gravador.stop(); showNote('Segura o microfone enquanto fala'); }
+    if (pararAoIniciar) { cancelado = true; paraGravador(); showNote('Segura o microfone enquanto fala'); }
   } catch (e) { gravador = null; soltaMicStream(); showNote(e && e.name === 'NotAllowedError' ? 'Sem acesso ao microfone. Libera em Ajustes → Apps → Safari → Microfone (Permitir) e, no site, toca em aA → Ajustes do Site → Microfone → Permitir.' : 'Microfone não abriu (' + ((e && e.name) || 'erro') + (e && e.message ? ': ' + e.message : '') + ').', true); }
 }
-recX.onclick = () => { if (gravador) { cancelado = true; gravador.stop(); } };
+recX.onclick = () => { if (gravador) { cancelado = true; paraGravador(); } };
 // O áudio vai no pendente (nome fixo + gravação na memória e no IndexedDB): falhou o upload = "não foi" com reenvio, até depois
 // de recarregar (antes a gravação ia pro lixo). Arquivo e linha sobem pelo mesmo enviar(), sem passar pela caixa de texto.
 async function enviaAudio(blob, arqGrav) {
@@ -3248,7 +3269,7 @@ function mostraJuntando() {
 }
 form.addEventListener('submit', async e => {
   e.preventDefault();
-  if (gravador) { gravador.stop(); return; }
+  if (gravador) { paraGravador(); return; }
   const text = box.value.trim(); if ((!text && !anexos.some(anexoPronto)) || ocupado) return;
   const prontos = anexos.filter(anexoPronto);
   const fotos = prontos.map(a => a.video ? (({ nome, ...r }) => ({ ...r, titulo: nome }))(a) : a);   // v827: o cartão do vídeo traz o NOME DE EXIBIÇÃO em "nome", e o envio entende "nome" como "já subiu" (pulava o upload e gravava a linha com o nome do arquivo); o nome de exibição vai em "titulo"
