@@ -10678,11 +10678,9 @@ function abreFicha({ titulo, foto, corpo, contexto, fotos }) {
   if (foto) { const im = document.createElement('img'); im.alt = titulo || ''; im.decoding = 'async'; cx.append(im); fotoUrl(foto).then(u => { im.src = u; im.onclick = () => abreZoom(u, foto, fotos); }).catch(() => im.remove()); }
   if (corpo) { const c = document.createElement('div'); c.className = 'f-corpo'; c.append(corpo); cx.append(c); }
   cx.append(notaBox(contexto || titulo || 'Anotação', () => fecha()));
-  f.append(cx); document.body.append(f);
-  const fecha = () => { f.remove(); document.removeEventListener('keydown', esc, true); };
-  const esc = e => { if (e.key === 'Escape' && !document.querySelector('.zoom')) { e.stopPropagation(); fecha(); } };
-  x.onclick = fecha; f.onclick = e => { if (e.target === f) fecha(); }; document.addEventListener('keydown', esc, true);
-  fechaPuxando(f, fecha, () => cx, () => cx);
+  f.append(cx);
+  const p = abrePopup({ casca: { ov: f, card: cx } }), fecha = () => p.fecha();   // X, toque fora, Esc, voltar, puxar e a saída vêm da base
+  x.onclick = () => p.fecha('x');
   return f;
 }
 // ---- Texto em cartões (Comida e água…): cada "## " vira um cartão; "### " subtítulo; "- " item. Tocar abre a ficha com anotação.
@@ -10835,7 +10833,7 @@ function abrePassagem(its, i0) {
   const cx = elD('div', 'pass-caixa'), topo = elD('div', 'pass-topo'), abas = elD('div', 'pass-abas'), corpo = elD('div', 'pass-corpo');
   const x = elD('button', 'pass-x'); x.type = 'button'; x.setAttribute('aria-label', 'Fechar'); x.innerHTML = icone('close');
   const botoes = its.map((it, k) => { const a = elD('button', 'pass-aba', it.titulo || String(k + 1)); a.type = 'button'; a.onclick = () => troca(k); abas.append(a); return a; });
-  const dataEl = elD('p', 'pass-data'); topo.append(abas, dataEl, x); cx.append(topo, corpo); pop.append(cx); document.body.append(pop);
+  const dataEl = elD('p', 'pass-data'); topo.append(abas, dataEl, x); cx.append(topo, corpo); pop.append(cx);
   function desenha() {
     const it = its[i]; corpo.replaceChildren(); botoes.forEach((a, k) => a.classList.toggle('on', k === i));
     const dm = /(\d{2}\/\d{2})(\/\d{4})?/.exec(it.data || ''), dia = (it.data || '').slice(0, 3);
@@ -10867,10 +10865,9 @@ function abrePassagem(its, i0) {
     if (k === i || k < 0 || k >= its.length) return; const d = dir || (k > i ? 1 : -1); i = k; desenha();
     if (corpo.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) corpo.animate([{ transform: 'translateX(' + (d * 40) + '%)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 240, easing: 'cubic-bezier(.2,.8,.2,1)' });
   }
-  const fecha = () => { pop.remove(); document.removeEventListener('keydown', esc); };
-  const esc = e => { if (e.key === 'Escape') fecha(); else if (e.key === 'ArrowRight') troca(i + 1, 1); else if (e.key === 'ArrowLeft') troca(i - 1, -1); };
-  document.addEventListener('keydown', esc); x.onclick = fecha;
-  pop.addEventListener('click', e => { if (e.target === pop) fecha(); });   // toca fora: fecha
+  const setas = e => { if (e.key === 'ArrowRight') troca(i + 1, 1); else if (e.key === 'ArrowLeft') troca(i - 1, -1); };
+  const p = abrePopup({ casca: { ov: pop, card: cx }, puxar: false, aoFechar: () => document.removeEventListener('keydown', setas) });   // sem puxar: o QR de embarque não pode fechar sem querer
+  document.addEventListener('keydown', setas); x.onclick = () => p.fecha('x');
   let t0 = null;
   cx.addEventListener('touchstart', e => { t0 = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null; }, { passive: true });
   cx.addEventListener('touchend', e => { if (!t0) return; const t = e.changedTouches[0], dx = t.clientX - t0.x, dy = t.clientY - t0.y; t0 = null; if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) troca(i + (dx < 0 ? 1 : -1), dx < 0 ? 1 : -1); }, { passive: true });
@@ -10880,9 +10877,9 @@ function abrePassagem(its, i0) {
 function popupRosa(titulo) {
   const pop = elD('div', 'pass-pop'); pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-modal', 'true');
   const cx = elD('div', 'pass-caixa pr-caixa'), topo = elD('div', 'pass-topo'), tt = elD('p', 'pass-data pr-tit', titulo || ''), x = elD('button', 'pass-x'), corpo = elD('div', 'pass-corpo pr-corpo');
-  x.type = 'button'; x.setAttribute('aria-label', 'Fechar'); x.innerHTML = icone('close'); topo.append(tt, x); cx.append(topo, corpo); pop.append(cx); document.body.append(pop);
-  let aoFechar = null; const fecha = () => { if (aoFechar) aoFechar(); pop.remove(); document.removeEventListener('keydown', esc); }; const esc = e => { if (e.key === 'Escape') fecha(); };
-  document.addEventListener('keydown', esc); x.onclick = fecha; pop.addEventListener('click', e => { if (e.target === pop) fecha(); });
+  x.type = 'button'; x.setAttribute('aria-label', 'Fechar'); x.innerHTML = icone('close'); topo.append(tt, x); cx.append(topo, corpo); pop.append(cx);
+  let aoFechar = null; const p = abrePopup({ casca: { ov: pop, card: cx }, puxar: false, aoFechar: () => { if (aoFechar) aoFechar(); } }), fecha = () => p.fecha();   // sem puxar: arrastar no mapa não pode fechar
+  x.onclick = () => p.fecha('x');
   return { corpo, fecha, aoFechar: f => { aoFechar = f; } };
 }
 const CARTEIRINHAS = {};
