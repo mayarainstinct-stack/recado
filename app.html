@@ -5735,16 +5735,17 @@ async function gravaJson(arq, muda, msg, inicial) {   // lê o JSON mais novo co
   gravandoN++; try {
   ultimaFalhaGrava = null;
   let mandado = null;   // S5/MU3 (28/12): o conteúdo do último PUT desta chamada que ficou sem resposta boa
+  const copia = d => { if (DADOS_OK.test(arq)) dadoGuarda(arq, JSON.stringify(d, null, 1) + '\n'); return d; };   // C2 (28/12): o que acabou de ser gravado vira a cópia deste aparelho na hora (antes só na leitura seguinte: sem internet logo depois, a tela abria sem a última anotação). Falha ao guardar a cópia não desfaz a gravação: o dadoGuarda registra no Diagnóstico
   for (let t = 0; t < TENTATIVAS; t++) {
     try {
       const r = await api(apiDe(arq)); let j = {}, d; if (r.ok) { j = await r.json(); d = JSON.parse(b64decode(j.content)); } else if (r.status === 404 && inicial) d = JSON.parse(JSON.stringify(inicial)); else throw erroDe(r.status, { gh: r.gh }); const antes = j.sha ? JSON.stringify(d) : null;   // arquivo ainda não existe e veio um molde: cria
-      if (mandado !== null && antes === mandado) return d;   // S5/MU3: o arquivo relido é exatamente o que esta chamada mandou = o PUT chegou e só a resposta se perdeu. Não aplica a muda de novo (muda que soma com push entrava em dobro)
+      if (mandado !== null && antes === mandado) return copia(d);   // S5/MU3: o arquivo relido é exatamente o que esta chamada mandou = o PUT chegou e só a resposta se perdeu. Não aplica a muda de novo (muda que soma com push entrava em dobro)
       muda(d);
       if (antes !== null && JSON.stringify(d) === antes) return d;   // v831: depois da muda o conteúdo relido não mudou = a gravação anterior chegou e só a resposta se perdeu: já está gravado, não faz um PUT igual
       const corpoW = { message: msg, content: b64encode(JSON.stringify(d, null, 1) + '\n') }; if (j.sha) corpoW.sha = j.sha;
       mandado = JSON.stringify(d);
       const w = await api(apiDe(arq), { method: 'PUT', body: JSON.stringify(corpoW) });
-      if (w.ok) return d;
+      if (w.ok) return copia(d);
       throw erroDe(w.status === 422 && !j.sha ? 409 : w.status, { gh: w.gh });
     } catch (e) {
       ultimaFalhaGrava = e; if (e && e.sumiu ? t > 0 : (!repete(e) || t === TENTATIVAS - 1)) { registraErro('gravaJson ' + arq, e && e.sumiu ? 'o item a mudar não está mais no arquivo (' + msg + ')' : e, e && e.sumiu ? 'sumiu' : e.status); return null; }
