@@ -4239,7 +4239,8 @@ function arrastaAbas(el, atual, vai, n) {
   el.dataset.gesto = '1';
   const rolaLado = n => { for (; n && n !== el; n = n.parentElement) { const o = getComputedStyle(n).overflowX; if (((o === 'auto' || o === 'scroll') && n.scrollWidth > n.clientWidth + 4) || (n.classList && (n.classList.contains('ob-tira') || n.classList.contains('vs-slides')))) return true; } return false; };   // 18/11/2026 (May: o slide de fotos tava trocando a aba): faixa que rola de lado (fotos da Obra) fica com o dedo, não troca a aba
   el.addEventListener('touchstart', e => { const t = e.touches[0]; x0 = rolaLado(e.target) ? null : t.clientX; y0 = t.clientY; }, { passive: true });
-  el.addEventListener('touchend', e => { if (x0 === null) return; const t = e.changedTouches[0], dx = t.clientX - x0, dy = t.clientY - y0; x0 = null; if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return; const i = atual() + (dx < 0 ? 1 : -1); if (i >= 0 && i < n) { vai(i); entraDoLado(el, dx < 0 ? 1 : -1); } }, { passive: true });
+  el.addEventListener('touchend', e => { if (e.target && e.target.closest && e.target.closest('[data-pegou]')) x0 = null;   // o dedo estava levando um post-it: é arrasto do cartão, não troca de aba
+    if (x0 === null) return; const t = e.changedTouches[0], dx = t.clientX - x0, dy = t.clientY - y0; x0 = null; if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return; const i = atual() + (dx < 0 ? 1 : -1); if (i >= 0 && i < n) { vai(i); entraDoLado(el, dx < 0 ? 1 : -1); } }, { passive: true });
 }
 function abreInfoConversa() {
   if (!FILE) return;
@@ -6283,8 +6284,13 @@ const cidNovo = () => Date.now().toString(36) + Math.random().toString(36).slice
 const achou = x => { if (!x) throw { sumiu: true }; return x; };   // M4 (28/12): dentro da muda do gravaJson: o item que ia mudar tem de estar no arquivo relido
 // M4 (28/12): a muda que não acha o item que ia mudar lança { sumiu: true }. Antes ela saía calada, o arquivo ficava igual e isso contava como "já gravado" (v831): a tela mostrava feito e nada tinha sido gravado.
 // Relê uma vez antes de desistir (leitura atrasada do GitHub logo depois de outra gravação); continuou sem o item = falha com mensagem própria (msgErro), sem gravar.
+// M3 (28/12): uma fila por arquivo (gravaJson.filas). Duas gravações seguidas no mesmo arquivo chegam na ordem dos toques (antes a 2ª lia o arquivo sem a 1ª e a tela ficava diferente dele).
+// A falha de uma não segura nem derruba a seguinte; uma presa só segura a seguinte por 15 s (gravaJson.espera), e depois ela segue sem esperar (o 409 refaz, como antes).
 async function gravaJson(arq, muda, msg, inicial) {   // lê o JSON mais novo com o sha, aplica a mudança e grava; 409 = alguém gravou junto, refaz em cima do novo
-  gravandoN++; try {
+  const filas = gravaJson.filas || (gravaJson.filas = new Map()), anterior = filas.get(arq); let solta; const minha = new Promise(r => { solta = r; }); filas.set(arq, minha);
+  gravandoN++; try {   // na fila já conta como gravando: a atualização automática e a saída pra outra página esperam
+  // setTimeout 0: quem pediu a anterior lê o motivo da falha dela (msgGrava) antes de esta começar e limpar
+  if (anterior) await new Promise(r => { const t = setTimeout(r, gravaJson.espera || 15000); anterior.then(() => { clearTimeout(t); setTimeout(r, 0); }); });
   ultimaFalhaGrava = null;
   let mandado = null;   // S5/MU3 (28/12): o conteúdo do último PUT desta chamada que ficou sem resposta boa
   const copia = d => { if (DADOS_OK.test(arq)) dadoGuarda(arq, JSON.stringify(d, null, 1) + '\n'); return d; };   // C2 (28/12): o que acabou de ser gravado vira a cópia deste aparelho na hora (antes só na leitura seguinte: sem internet logo depois, a tela abria sem a última anotação). Falha ao guardar a cópia não desfaz a gravação: o dadoGuarda registra no Diagnóstico
@@ -6305,7 +6311,7 @@ async function gravaJson(arq, muda, msg, inicial) {   // lê o JSON mais novo co
     await espera(t);
   }
   return null;
-  } finally { gravandoN--; }
+  } finally { gravandoN--; solta(); if (filas.get(arq) === minha) filas.delete(arq); }
 }
 // v833: dois caminhos de gravação que faltavam na escada (mesma escada, mesmo "repete": só 409, 5xx, rede e demora repetem; 401/403/404 e pedido recusado param na hora).
 // criaArquivo: arquivo NOVO (foto, anexo, conversa). Repetir é seguro: se a 1ª tentativa chegou e só a resposta se perdeu, o 422 "já existe" da repetição vale como feito. Lança o último erro.
@@ -7671,6 +7677,18 @@ function abrePolaroid(fotos, n, dia) {
   if (!semMov && card.animate) card.animate([{ transform: 'translateY(60px) rotate(-8deg) scale(.9)' }, { transform: 'rotate(-1.5deg)' }], { duration: 320, easing: 'cubic-bezier(.2,.9,.3,1.15)' });
 }
 // Obra = mural na parede (May, 07/11/2026 12:42): bilhete com tachinha, etiqueta de preço, polaroid e a prancheta do Maicon; abas que deslizam
+// Obra: foto que não carregou fica no lugar com o aviso e o toque tenta de novo (antes sumia calada). 404 = apagada do repositório: só avisa, sem repetir.
+function obFoto(im, arq, pronta) {
+  let aviso = null;
+  const tenta = () => fotoUrl(arq).then(u => { if (aviso) aviso.remove(); aviso = null; im.style.display = ''; im.src = u; pronta(u); }, e => {
+    registraErro('obra: foto ' + arq, e, e && e.status);
+    const sumiu = !!(e && e.status === 404), a = elD('span', 'ob-semfoto' + (sumiu ? ' apagada' : ''), sumiu ? 'Essa foto foi apagada' : 'A foto não carregou: toca pra tentar de novo');
+    a.onclick = ev => { ev.stopPropagation(); if (sumiu) return; a.textContent = 'Carregando…'; a.onclick = x => x.stopPropagation(); tenta(); };
+    if (aviso) aviso.replaceWith(a); else im.after(a);
+    aviso = a; im.style.display = 'none';
+  });
+  tenta();
+}
 function abreObra(m) {
   const PAPEL = { amarelo: '#FEF08A', rosa: '#FBCFE8', azul: '#BFDBFE', verde: '#BBF7D0', branco: '#FFFDF5' }, GIRO = [-1.4, 1, -.6, 1.3, -1, .7];
   tela(m.nome, async c => {
@@ -7711,7 +7729,7 @@ function abreObra(m) {
         el.append(fonte(x.fonte));
       }
       else if (x.tipo === 'peca') {
-        if (x.foto) { const im = elD('img'); im.alt = x.titulo || ''; im.loading = 'lazy'; el.append(im); fotoUrl(x.foto).then(u => { im.src = u; im.onclick = () => abreZoom(u, x.foto); }).catch(() => im.remove()); }
+        if (x.foto) { const im = elD('img'); im.alt = x.titulo || ''; im.loading = 'lazy'; el.append(im); obFoto(im, x.foto, u => { im.onclick = () => abreZoom(u, x.foto); }); }
         el.append(elD('small', 'ob-tit', x.titulo || ''), elD('b', 'ob-modelo' + (String(x.modelo || '').length > 90 ? ' longo' : ''), x.modelo || ''));
         if (x.preco) el.append(elD('p', 'ob-sub', x.preco));
         if (x.estado) el.append(elD('span', 'ob-chip' + (/escolhid|comprad/.test(x.estado) ? ' ok' : '') + (String(x.estado).length > 30 ? ' longo' : ''), x.comprado ? 'comprado ' + x.comprado.slice(0, 5) + ' às ' + x.comprado.slice(11, 16) + (x.valor_comprado ? ' · ' + x.valor_comprado : '') : x.estado));
@@ -7722,7 +7740,7 @@ function abreObra(m) {
           el.append(cb); }
         el.append(fonte(x.fonte));
       }
-      else if (x.tipo === 'foto') { const im = elD('img'); im.alt = x.legenda || ''; im.loading = 'lazy'; el.append(im, elD('small', 'ob-leg', x.legenda || '')); fotoUrl(x.arq).then(u => { im.src = u; el.onclick = () => abreZoom(u, x.arq, fotos); }).catch(() => el.remove()); }
+      else if (x.tipo === 'foto') { const im = elD('img'); im.alt = x.legenda || ''; im.loading = 'lazy'; el.append(im, elD('small', 'ob-leg', x.legenda || '')); obFoto(im, x.arq, u => { el.onclick = () => abreZoom(u, x.arq, fotos); }); }
       else if (x.tipo === 'maicon') {
         el.append(elD('span', 'ob-clipe'), elD('b', 'ob-tit', x.titulo || 'Maicon'));
         const ds = vivo.dias || [], veio = ds.filter(z => z.veio).length;
@@ -7776,12 +7794,13 @@ function abreObra(m) {
           const ta = elD('textarea'), b = elD('button', 'pp-op rec', 'Anotar'); let p;
           b.type = 'button'; ta.rows = 3; ta.placeholder = dia ? 'Escreve aqui…' : 'O que teve nesse dia (quem veio, o que fez, o que comprou)…';
           const dtIn = elD('input', 'ob-data-in'), sem = elD('small', 'ob-data-sem'); dtIn.type = 'date'; dtIn.max = diaLocal(); dtIn.value = dtIn.max;   /* P5-28 (28/12): o dia é o do relógio dela; toISOString é a hora de Londres e, das 21h em diante, já vinha o dia de amanhã (e o máximo deixava escolher amanhã) */ const mostraSem = () => { const v = dtIn.value; sem.textContent = v ? ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'][new Date(v + 'T12:00').getDay()] : ''; }; dtIn.oninput = mostraSem; mostraSem();
-          const fecha = () => p.fecha(); let avisou = false; const tem = () => !!ta.value.trim();   // P5-12 (28/12): com texto escrito, o toque fora e o puxar pra baixo não fecham mais (esbarrão perdia o texto); o X fecha, pedindo o 2º toque (igual ao formulário, M5)
+          const fecha = () => p.fecha(), cid = cidNovo(); let avisou = false; const tem = () => !!ta.value.trim();   // P5-12 (28/12): com texto escrito, o toque fora e o puxar pra baixo não fecham mais (esbarrão perdia o texto); o X fecha, pedindo o 2º toque (igual ao formulário, M5)
           b.onclick = async () => {
             const t = ta.value.trim().replace(/\s+/g, ' '); if (!t) { ta.focus(); return; }
             const dt = new Date(), quando = String(dt.getDate()).padStart(2, '0') + '/' + String(dt.getMonth() + 1).padStart(2, '0') + '/' + dt.getFullYear() + ' ' + String(dt.getHours()).padStart(2, '0') + ':' + String(dt.getMinutes()).padStart(2, '0');
             if (!dia && !dtIn.value) { dtIn.focus(); return; } const data = dia ? dia.data : dtIn.value.split('-').reverse().join('/');
-            const cid = cidNovo(), poe = x2 => { x2.dias = x2.dias || []; if (x2.dias.some(z => (z.notas || []).some(n => n.cid === cid))) return; let di = x2.dias.find(z => z.data === data); if (!di) { di = { data, titulo: '', lancadoPelaMay: quando }; x2.dias.push(di); x2.dias.sort((p1, p2) => p2.data.split('/').reverse().join('').localeCompare(p1.data.split('/').reverse().join(''))); } (di.notas = di.notas || []).push({ sobre, texto: t, quando, cid }); };
+            const poe = x2 => { x2.dias = x2.dias || []; const onde = x2.dias.find(z => (z.notas || []).some(n => n.cid === cid));   // já chegou num toque anterior (só a resposta se perdeu): vale o texto e o dia de agora
+              if (onde) { const n = onde.notas.find(y => y.cid === cid); n.texto = t; if (onde.data === data) return; onde.notas.splice(onde.notas.indexOf(n), 1); } let di = x2.dias.find(z => z.data === data); if (!di) { di = { data, titulo: '', lancadoPelaMay: quando }; x2.dias.push(di); x2.dias.sort((p1, p2) => p2.data.split('/').reverse().join('').localeCompare(p1.data.split('/').reverse().join(''))); } (di.notas = di.notas || []).push({ sobre, texto: t, quando, cid }); };
             b.disabled = true; b.textContent = 'Anotando…';
             const ok = await gravaJson(a.fonte, poe, 'Diário da obra: anotação da May em ' + data);
             if (!ok) { b.disabled = false; b.textContent = 'Anotar'; showNote(msgGrava('anotar'), true); return; }
@@ -7806,13 +7825,14 @@ function abreObra(m) {
             const editaNota = n => edFormulario({ titulo: 'Editar anotação · ' + dia.data.slice(0, 5), campos: [{ nome: 'texto', rotulo: 'Anotação', tipo: 'texto_longo', obrigatorio: true }], v: { texto: n.texto },
               aoSalvar: async f => { const t = String(f.texto || '').trim().replace(/\s+/g, ' '); if (t) await mudaNota(n, nn => { nn.texto = t; nn.editado = edAgora(); }, 'Diário da obra: anotação editada pela May em ' + dia.data, t); },
               apagarForte: 'Apagar anotação', aoApagar: async () => { const q = edAgora(); if (await mudaNota(n, nn => { nn.apagado = q; }, 'Diário da obra: anotação apagada pela May (fica guardada)')) edFaixaDesfazer('Anotação apagada', () => mudaNota(Object.assign({}, n), nn => { delete nn.apagado; }, 'Apagado desfeito pela May')); } });
-            const notasDe = sobre => (dia.notas || []).filter(n => n.sobre === sobre && !n.apagado).map(n => { const e = elD('p', 'ob-anot', n.texto); e.title = n.quando || ''; e.append(elD('small', 'ob-anot-esp', 'O Orfeu passa a limpo'), edMini('note', 'Editar anotação', () => editaNota(n))); return e; });   // a anotação dela fica até um robô passar pro texto do dia (May 18:35)
+            const presas = ['feito', 'depois', 'decidido'].flatMap(c => dia[c] || []);   // anotação cujo item mudou de texto não some: cai no "Anotar no dia"
+            const notasDe = sobre => (dia.notas || []).filter(n => (sobre ? n.sobre === sobre : !presas.includes(n.sobre)) && !n.apagado).map(n => { const e = elD('p', 'ob-anot', n.texto); e.title = n.quando || ''; e.append(elD('small', 'ob-anot-esp', 'O Orfeu passa a limpo'), edMini('note', 'Editar anotação', () => editaNota(n))); return e; });   // a anotação dela fica até um robô passar pro texto do dia (May 18:35)
             const lapis = (sobre, rot) => { const b = elD('button', 'ob-lapis'); b.type = 'button'; b.innerHTML = icone('pen'); b.setAttribute('aria-label', 'Anotar sobre ' + rot); b.onclick = ev => { ev.stopPropagation(); anota(dd, dia, sobre, rot); }; return b; };   // um botão em cada coisa pra ela anotar (May 17:56)
             // v807: item que começa com a hora ("11:39: ..." ou "11:47 a 11:49: ...") mostra a hora numa pílula e o resto ao lado (mesmo texto, nada perdido); o lápis e as anotações seguem presos ao texto inteiro
             const horaDe = t => { const m = String(t).match(/^(\d{1,2}:\d{2})(?:\s*(?:a|às|e|-)\s*(\d{1,2}:\d{2}))?\s*:\s+([\s\S]+)$/); return m ? { h: m[1] + (m[2] ? '–' + m[2] : ''), t: m[3] } : null; };
             const lista = (rot, itens, cls) => { if (!(itens || []).length) return; f.append(elD('small', 'ob-folha-rot', rot + (itens.length > 1 ? ' · ' + itens.length : ''))); const ul = elD('ul', cls + ((itens || []).some(t => horaDe(t)) ? ' ob-linha' : '')); itens.forEach(t => { const li = elD('li', ''), h = horaDe(t); if (h) { li.className = 'ob-hr'; li.append(elD('b', 'ob-hora', h.h), elD('span', '', h.t)); } else li.append(elD('span', '', t)); li.append(lapis(t, t), ...notasDe(t)); ul.append(li); }); f.append(ul); };
             lista('Feito', dia.feito, 'ob-feito'); lista('Depois', dia.depois, 'ob-depois'); lista('Decidido', dia.decidido, 'ob-decidido');
-            if ((dia.fotos || []).length) { const tira = elD('div', 'ob-tira'), fs = dia.fotos.map(x => typeof x === 'string' ? { arq: x } : x); fs.forEach((fo, n) => { const pol = elD('div', 'ob-pol'), im = elD('img'); im.alt = fo.legenda || 'Obra ' + dia.data; im.loading = 'lazy'; pol.append(im); tira.append(pol); fotoUrl(fo.arq).then(u => { im.src = u; pol.onclick = () => abrePolaroid(fs, n, dia); }).catch(() => pol.remove()); }); f.append(tira); }
+            if ((dia.fotos || []).length) { const tira = elD('div', 'ob-tira'), fs = dia.fotos.map(x => typeof x === 'string' ? { arq: x } : x); fs.forEach((fo, n) => { const pol = elD('div', 'ob-pol'), im = elD('img'); im.alt = fo.legenda || 'Obra ' + dia.data; im.loading = 'lazy'; pol.append(im); tira.append(pol); obFoto(im, fo.arq, () => { pol.onclick = () => abrePolaroid(fs, n, dia); }); }); f.append(tira); }
             const dn = notasDe(''), fim = elD('div', 'ob-dia-fim'), bd = elD('button', 'ob-anotar'); bd.type = 'button'; bd.innerHTML = icone('pen'); bd.append(' Anotar no dia'); bd.onclick = () => anota(dd, dia, '', 'o dia ' + dia.data.slice(0, 5)); fim.append(...dn, bd); f.append(fim);
             // v807: dia vira cartão recolhível; o mais novo (e o que tem anotação dela esperando) abre sozinho, os outros mostram só data, título, chip e um resumo do que tem dentro
             const corpo = elD('div', 'ob-corpo'); [...f.children].slice(1).forEach(n => corpo.append(n)); f.append(corpo);
@@ -7941,9 +7961,9 @@ function abreIdeias(m) {
     const NOMEP2 = { 1: 'altíssima', 2: 'alta', 3: 'normal', 4: 'baixa', 5: 'sem pressa' };
     // B6/M1 (28/12): a ação que não gravou desfaz SÓ os cartões que ela mexeu (antes voltava a lista inteira e apagava da tela outra ação feita logo depois)
     const fotoT = ids => ids.map(id => d.postits.find(y => y.id === id)).filter(Boolean).map(x => JSON.parse(JSON.stringify(x)));
-    const voltaT = fotos => { fotos.forEach(f => { const i = d.postits.findIndex(y => y.id === f.id); if (i >= 0) d.postits[i] = f; else d.postits.push(f); }); pinta(); showNote(msgGrava('guardar') + ' Voltou como estava.', true); };
-    const grvT = async (op, msg) => { const fotos = fotoT([op.id]); edAplica(d.postits, op, false); pinta(); if (await gravaJson(arq, dd => { if (edAplica(dd.postits, op, false) === false) throw { sumiu: true }; }, msg)) return true; voltaT(fotos); return false; };   // falhou: o quadro volta como estava (Sigma #151)
-    const editaTarefa = p => edFormulario({ titulo: 'Editar tarefa #' + p.id, campos: CAMPOS_T, v: p, aoSalvar: async v => { v.prioridade = +v.prioridade || 3; v.prioridadeNome = NOMEP2[v.prioridade]; await grvT({ tipo: 'edita', id: p.id, v, quando: agoraBr() }, 'Quadro: #' + p.id + ' editado pelo app'); }, apagarForte: 'Apagar tarefa', aoApagar: () => apagaTarefa(p) });
+    const voltaT = (fotos, calado) => { fotos.forEach(f => { const i = d.postits.findIndex(y => y.id === f.id); if (i >= 0) d.postits[i] = f; else d.postits.push(f); }); pinta(); if (!calado) showNote(msgGrava('guardar') + ' Voltou como estava.', true); };
+    const grvT = async (op, msg, calado) => { const fotos = fotoT([op.id]); edAplica(d.postits, op, false); pinta(); if (await gravaJson(arq, dd => { if (edAplica(dd.postits, op, false) === false) throw { sumiu: true }; }, msg)) return true; voltaT(fotos, calado); return false; };   // falhou: o quadro volta como estava (Sigma #151)
+    const editaTarefa = p => edFormulario({ titulo: 'Editar tarefa #' + p.id, campos: CAMPOS_T, v: p, aoSalvar: async v => { v.prioridade = +v.prioridade || 3; v.prioridadeNome = NOMEP2[v.prioridade]; if (!(await grvT({ tipo: 'edita', id: p.id, v, quando: agoraBr() }, 'Quadro: #' + p.id + ' editado pelo app', true))) throw { avisa: msgGrava('guardar') + ' O que você escreveu continua aqui.' }; }, apagarForte: 'Apagar tarefa', aoApagar: () => apagaTarefa(p) });
     const apagaTarefa = async p => { if (!(await grvT({ tipo: 'apaga', id: p.id, on: true, quando: agoraBr() }, 'Quadro: #' + p.id + ' apagado pelo app (fica guardado)'))) return; edFaixaDesfazer('Tarefa apagada', () => grvT({ tipo: 'apaga', id: p.id, on: false }, 'Quadro: #' + p.id + ' voltou')); };
     const novaTarefa = () => edFormulario({ titulo: 'Nova tarefa', campos: CAMPOS_T, aoSalvar: async v => {
       const t = String(v.texto).replace(/\s+/g, ' '), cid = cidNovo(), novo = dd => { const ja = dd.postits.find(x => x.cid === cid); if (ja) return ja; const n = Math.max(0, ...dd.postits.map(x => parseInt(x.id, 10) || 0)) + 1, ord = Math.max(0, ...dd.postits.map(x => x.ordem)) + 1, pr = +v.prioridade || 3; const q = { id: String(n), texto: t, quando: agoraBr(), estado: 'esperando', dono: v.dono || '', ordem: ord, nota: v.nota || '', categoria: '', assunto: v.assunto || '', prioridade: pr, prioridadeNome: NOMEP2[pr], cid }; dd.postits.push(q); return q; };
@@ -7964,9 +7984,8 @@ function abreIdeias(m) {
       const antesM = { estado: p.estado, prioridade: p.prioridade }, fotos = fotoT([p.id]);
       const aplica = dd => { const x = dd.postits.find(y => y.id === p.id); if (!x) return false; x.estado = para; Object.assign(x, extra || {}); x.ordem = Math.min(0, ...dd.postits.map(y => y.ordem)) - 1; };
       aplica(d); const dest = Object.keys(TELAS).find(t => TELAS[t].some(([e]) => e === para)) || 'feitos'; if (dest !== aba) { const dir = abas.findIndex(a => a[0] === dest) > abas.findIndex(a => a[0] === aba) ? 1 : -1; aba = dest; pinta(); entraDoLado(tr, dir); } else pinta();
-      showNote({ fazendo: 'Foi pra Fazendo', aguardando: 'Entregue: aguardando o Sigma', revisando: 'Sigma revisando', concluido: 'Aprovado: concluído', esperando: extra && extra.nota ? 'Reprovado: voltou pro dono' : 'Voltou pra Esperando' }[para] || 'Mudou');
       if (!(await gravaJson(arq, dd => { if (aplica(dd) === false) throw { sumiu: true }; }, 'Quadro: #' + p.id + ' foi pra ' + para + ' pelo app'))) voltaT(fotos);   // M1/M4: não gravou (ou o pedido sumiu do arquivo) = o cartão volta pra onde estava, com o motivo
-      else avisa(d.postits.find(y => y.id === p.id), antesM);
+      else { showNote({ fazendo: 'Foi pra Fazendo', aguardando: 'Entregue: aguardando o Sigma', revisando: 'Sigma revisando', concluido: 'Aprovado: concluído', esperando: extra && extra.nota ? 'Reprovado: voltou pro dono' : 'Voltou pra Esperando' }[para] || 'Mudou'); avisa(d.postits.find(y => y.id === p.id), antesM); }   // B2 (28/12): o aviso do movimento só depois de gravar
     };
     const salvaOrdem = async (cols, movido) => {
       const xa = movido && d.postits.find(y => y.id === movido), antesO = xa ? { estado: xa.estado, prioridade: xa.prioridade } : null, fotos = fotoT([].concat(...Object.values(cols).map(l => l || [])));   // cols = { esperando: [ids], fazendo: [ids] }: a ordem de cima pra baixo é a urgência; mudar de coluna muda o estado (May 15:26)
@@ -7982,6 +8001,7 @@ function abreIdeias(m) {
     };
     // Aba Semana (post-it #206, Sigma 12/11/2026: a May tirou o relatório da Agenda na .267): cartão por robô com a barra de entregou x errou, o último erro e o que muda, lido do casa/reavaliacao.json
     let soltasD = { lista: [], vazio: 'sem ideias ainda' }; lerArquivo('menu/ideias-soltas.json').then(t => JSON.parse(t)).then(x => { soltasD = x; if (aba === 'quadro' && !busca.value.trim()) pinta(); }, e => { soltasD = { lista: [], naoAbriu: true, vazio: msgCatch('tarefas: ideias soltas', e, 'abrir as ideias soltas') }; if (aba === 'quadro' && !busca.value.trim()) pinta(); }).catch(e => registraErro('tarefas: desenhar as ideias soltas', e));   // P5-16: leitura que falha diz a causa no lugar de "sem ideias ainda"
+    let pintaDepois = false;
     const soltas = () => {
       const s = elD('section', 'ie-soltas'), l = (soltasD.lista || []).filter(x => x && x.texto && !x.apagado);
       s.append(elD('h4', '', 'Ideias soltas'));
@@ -7991,6 +8011,8 @@ function abreIdeias(m) {
       return s;
     };
     const pinta = () => {
+      if (tr.querySelector('.ie-post.pegando')) { pintaDepois = true; return; }   // com um cartão na mão o quadro não é redesenhado; redesenha ao soltar
+      pintaDepois = false;
       cabecalho({ icone: 'lampada', sub: qt(abertos().length, 'planejada', 'planejadas') + ' · ' + daTela('revisao').length + ' na revisão', });
       nav.replaceChildren(); tr.replaceChildren();
       abas.forEach(([id, rot]) => { const n = TELAS[id] ? daTela(id).length : feitos().length, b = elD('button', aba === id ? 'on' : '', rot + ' · ' + n); b.type = 'button'; b.onclick = () => { if (aba === id) return; const dir = abas.findIndex(a => a[0] === id) > abas.findIndex(a => a[0] === aba) ? 1 : -1; aba = id; pinta(); entraDoLado(tr, dir); }; nav.append(b); });
@@ -8021,7 +8043,7 @@ function abreIdeias(m) {
       else { const lista = feitos().filter(dele); if (!lista.length) q.append(elD('p', 'p-nota', 'Nada concluído ainda: tudo passa pela revisão do Sigma antes.')); lista.forEach((p, k) => q.append(postit(p, k))); }
       tr.append(q); if (aba === 'quadro') tr.append(soltas());
       q.addEventListener('click', e => { const el = e.target.closest('.ie-post'); if (!el || q.dataset.arrastou) return; const p = d.postits.find(x => x.id === el.dataset.id); if (p) detalhe(p); });
-      if (TELAS[aba] && filtroIe === 'todos') arrastaPostits(q, (cols, movido) => { salvaOrdem(cols, movido); });   // v843: com filtro ligado não arrasta (a ordem gravada seria só a dos que aparecem)
+      if (TELAS[aba] && filtroIe === 'todos') arrastaPostits(q, (cols, movido) => { salvaOrdem(cols, movido); }, () => { if (pintaDepois) pinta(); });   // v843: com filtro ligado não arrasta (a ordem gravada seria só a dos que aparecem)
     };
     pinta();
     arrastaAbas(tr, () => abas.findIndex(a => a[0] === aba), i => { aba = abas[i][0]; pinta(); }, abas.length);
@@ -8033,14 +8055,14 @@ function abreIdeias(m) {
       ta.value = ''; ta.style.height = ''; novo(d); if (aba !== 'quadro') { aba = 'quadro'; pinta(); entraDoLado(tr, -1); } else pinta();
       const ult = tr.querySelector('.ie-col[data-estado="esperando"] .ie-lista')?.lastElementChild; if (ult) { ult.scrollIntoView({ block: 'nearest' }); if (ult.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) ult.animate([{ transform: 'translateY(40px) rotate(-6deg) scale(.9)', opacity: 0 }, { transform: 'rotate(' + ult.dataset.r + 'deg)', opacity: 1 }], { duration: 320, easing: 'cubic-bezier(.2,.9,.3,1.2)' }); }
       const ok = await gravaJson(arq, dd => { novo(dd); }, 'Pedido novo da May pelo app');
-      if (!ok) { showNote(msgGrava('pregar o post-it'), true); ta.value = t; } else { d = ok; showNote(dono ? 'Post-it pro ' + GRUPO[dono].nome.replace(/\s*\(.*\)$/, '') : 'Post-it pregado: o Sigma dá o dono'); }
+      if (!ok) { d.postits = d.postits.filter(x => x.cid !== cid); pinta(); showNote(msgGrava('pregar o post-it'), true); ta.value = ta.value.trim() ? t + '\n' + ta.value : t; ta.style.height = 'auto'; ta.style.height = Math.min(110, ta.scrollHeight) + 'px'; } else { d = ok; showNote(dono ? 'Post-it pro ' + GRUPO[dono].nome.replace(/\s*\(.*\)$/, '') : 'Post-it pregado: o Sigma dá o dono'); }
     };
     env.onclick = manda; ta.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); manda(); } });
     ta.addEventListener('input', () => { ta.style.height = 'auto'; ta.style.height = Math.min(110, ta.scrollHeight) + 'px'; });
   });
 }
 // segurar o post-it (0,4 s) e arrastar: sobe, desce ou passa pra outra coluna (May 15:26); os outros abrem espaço deslizando; soltou = nova ordem e estado
-function arrastaPostits(q, salva) {
+function arrastaPostits(q, salva, soltou) {
   let el = null, timer = 0, x0 = 0, y0 = 0, gx = 0, gy = 0, inicio = null, mudou = false;
   const semMov = matchMedia('(prefers-reduced-motion: reduce)').matches, posts = () => [...q.querySelectorAll('.ie-post')];
   const segue = (px, py) => { el.style.transform = 'none'; const b = el.getBoundingClientRect(); el.style.transform = 'translate(' + (px - gx - b.left) + 'px,' + (py - gy - b.top) + 'px) rotate(0deg) scale(1.04)'; };
@@ -8050,11 +8072,14 @@ function arrastaPostits(q, salva) {
     if (!semMov) r0.forEach((a, x) => { const b = x.getBoundingClientRect(), dx = a.left - b.left, dy = a.top - b.top; if ((dx || dy) && x.animate) x.animate([{ transform: 'translate(' + dx + 'px,' + dy + 'px) rotate(' + x.dataset.r + 'deg)' }, { transform: 'rotate(' + x.dataset.r + 'deg)' }], { duration: 200, easing: 'cubic-bezier(.2,.8,.2,1)' }); });
   };
   q.addEventListener('pointerdown', e => {
+    if (e.isPrimary === false) return;   // o segundo dedo não começa nem solta nada
+    clearTimeout(timer); delete q.dataset.pegou;
     const alvo = e.target.closest('.ie-post'); if (!alvo || e.button > 0) return;
     x0 = e.clientX; y0 = e.clientY; inicio = alvo; mudou = false;
-    timer = setTimeout(() => { el = inicio; const b = el.getBoundingClientRect(); gx = x0 - b.left; gy = y0 - b.top; el.classList.add('pegando'); el.style.transition = 'box-shadow .2s'; segue(x0, y0); try { el.setPointerCapture(e.pointerId); } catch (er) {} if (navigator.vibrate) navigator.vibrate(15); }, 400);
+    timer = setTimeout(() => { if (!inicio) return; el = inicio; q.dataset.pegou = '1'; addEventListener('pointerup', solta, { once: true }); addEventListener('pointercancel', solta, { once: true }); const b = el.getBoundingClientRect(); gx = x0 - b.left; gy = y0 - b.top; el.classList.add('pegando'); el.style.transition = 'box-shadow .2s'; segue(x0, y0); try { el.setPointerCapture(e.pointerId); } catch (er) {} if (navigator.vibrate) navigator.vibrate(15); }, 400);
   });
   q.addEventListener('pointermove', e => {
+    if (e.isPrimary === false) return;
     if (!el) { if (inicio && (Math.abs(e.clientY - y0) > 8 || Math.abs(e.clientX - x0) > 8)) { clearTimeout(timer); inicio = null; } return; }
     const col = [...q.querySelectorAll('.ie-col')].find(c => { const b = c.getBoundingClientRect(); return e.clientX >= b.left && e.clientX <= b.right; });
     q.querySelectorAll('.ie-col').forEach(c => c.classList.toggle('alvo', c === col));
@@ -8064,13 +8089,15 @@ function arrastaPostits(q, salva) {
     }
     segue(e.clientX, e.clientY);
   });
-  const solta = () => {
+  const solta = e => {
+    if (e && e.isPrimary === false) return;
     clearTimeout(timer); inicio = null; if (!el) return;
     const e1 = el; el = null; q.querySelectorAll('.ie-col').forEach(c => c.classList.remove('alvo'));
     e1.classList.remove('pegando'); e1.style.transition = 'transform .25s cubic-bezier(.2,.8,.2,1), box-shadow .2s'; e1.style.transform = ''; setTimeout(() => { e1.style.transition = ''; }, 260);
     q.dataset.arrastou = '1'; setTimeout(() => { delete q.dataset.arrastou; }, 80);
     q.querySelectorAll('.ie-col').forEach(c => { const ps = c.querySelectorAll('.ie-post'); c.querySelector('.ie-conta').textContent = ps.length; ps.forEach((x, k) => { const gi = [-1.2, .8, -.5, 1.1, -.9, .6][k % 6]; x.dataset.r = gi; x.style.setProperty('--r', gi + 'deg'); }); });
     if (mudou) { const cols = {}; q.querySelectorAll('.ie-col').forEach(c => { cols[c.dataset.estado] = [...c.querySelectorAll('.ie-post')].map(x => x.dataset.id); }); salva(cols, e1.dataset.id); }
+    if (soltou) soltou();
   };
   q.addEventListener('pointerup', solta); q.addEventListener('pointercancel', solta);
   q.addEventListener('touchmove', e => { if (el) e.preventDefault(); }, { passive: false });
@@ -8083,6 +8110,7 @@ function arrastaPostits(q, salva) {
 let plantaSel = '';   // cômodo aberto antes de uma edição: a planta refaz e volta nele
 function abrePlanta(m) {   // planta com cara de AutoCAD (May 15:50); metade de cima sempre a casa, metade de baixo as abas de informação (May 16:50); cômodos já na 1ª etapa, cada coisa desenhada no lugar e tocar nela na lista voa até ela (May 16:51)
   tela(m.nome, async c => {
+    const telaDaPlanta = pilha[pilha.length - 1];
     const cor = (COR_ASSUNTO.find(([re]) => re.test('Casa')) || [])[1] || 'var(--accent)'; painel.style.setProperty('--c', cor); c.classList.add('pl-tela');
     cabecalho({ icone: 'home', sub: 'Toca num cômodo' });
     const nota = elD('p', 'p-nota', 'Carregando a planta…'); c.append(nota);
@@ -8091,16 +8119,16 @@ function abrePlanta(m) {   // planta com cara de AutoCAD (May 15:50); metade de 
     // Edição pelo app (May, 09/11/2026): coisa de cômodo editada/apagada/nova mora em casa/edicoes/planta.json (chave = cômodo|nome original), somada por cima da planta
     let OP = null, opErro = null; try { OP = await ovAbre('casa/edicoes/planta.json'); } catch (e) { opErro = e; registraErro('planta: abrir edições', e, e && e.status); }
     if (OP) { const por = {}; OP.itens.forEach(x => { por[x.id] = x; });
-      OP.itens.filter(x => x.tipo === 'comodo' && x.novo && !x.apagado && !d.comodos.some(z => z.nome === x.nome)).forEach(x => { d.comodos.push({ nome: x.nome, x: +x.x, y: +x.y, w: +x.w, h: +x.h, itens: [], obs: x.obs || '', _novo: true }); d.altura = Math.max(d.altura, +x.y + +x.h + 0.15); });   // v811: cômodo novo pelo app
+      OP.itens.filter(x => x.tipo === 'comodo' && x.novo && !x.apagado && !d.comodos.some(z => z.nome === x.nome)).forEach(x => { d.comodos.push({ nome: x.nome, x: +x.x, y: +x.y, w: +x.w, h: +x.h, itens: [], obs: x.obs || '', _novo: true, _id: x.id }); d.altura = Math.max(d.altura, +x.y + +x.h + 0.15); });   // v811: cômodo novo pelo app
       d.comodos.forEach(k => { const ch = it => k.nome + '|' + (typeof it === 'string' ? it : it.nome);
         k.itens = (k.itens || []).map(it => { const ob = typeof it === 'string' ? { nome: it } : { ...it }; ob._chave = ch(it); const o = por[ob._chave]; if (o && o.apagado) return null; if (o) ['nome', 'medida', 'onde'].forEach(f => { if (o[f] != null) ob[f] = o[f]; }); return ob; }).filter(Boolean);
         OP.itens.filter(x => x.novo && !x.apagado && x.comodo === k.nome).forEach(x => k.itens.push({ nome: x.nome, medida: x.medida || '', onde: x.onde || '', ...(x.nivel ? { nivel: +x.nivel } : {}), _chave: x.id })); }); }
     const CAMPOS_CO = [{ nome: 'nome', rotulo: 'Nome', tipo: 'texto', obrigatorio: true }, { nome: 'medida', rotulo: 'Medida', tipo: 'texto' }, { nome: 'onde', rotulo: 'Onde fica', tipo: 'texto' }];
-    const recarrega = k => { plantaSel = k.nome; desenhaTela(); };
+    const recarrega = k => { plantaSel = k.nome; if (pilha[pilha.length - 1] === telaDaPlanta) desenhaTela(); };   // gravação que responde depois que ela saiu da Planta não remonta a tela onde ela está
     const SO_ACABAMENTO = /^piso|^m[áa]rmore|^parede de cimento/i, nomeSome = n => { if (SO_ACABAMENTO.test(String(n || '').trim())) throw { avisa: 'Nome que começa com "piso", "mármore" ou "parede de cimento" é acabamento do cômodo e não aparece na lista nem no desenho. Começa o nome por outra palavra.' }; };   // P5-19b (28/12): a lista esconde esses nomes; antes o móvel gravava, nunca aparecia e não dava pra editar nem lançar de novo
-    const casaGrava = async (op, msg) => {   // v811: grava e espera; se nao guardou, volta como estava e diz o motivo
-      const antes = JSON.parse(JSON.stringify(OP.itens)); edAplica(OP.itens, op, true);
-      const ok = await gravaJson('casa/edicoes/planta.json', dd => { dd.itens = dd.itens || []; edAplica(dd.itens, op, true); }, msg, { itens: [] });
+    const casaGrava = async (op, msg) => {   // op = uma edição ou várias, gravadas juntas   // v811: grava e espera; se nao guardou, volta como estava e diz o motivo
+      const antes = JSON.parse(JSON.stringify(OP.itens)); const ops = [].concat(op); ops.forEach(o => edAplica(OP.itens, o, true));
+      const ok = await gravaJson('casa/edicoes/planta.json', dd => { dd.itens = dd.itens || []; ops.forEach(o => edAplica(dd.itens, o, true)); }, msg, { itens: [] });
       if (ok) return; OP.itens.splice(0, OP.itens.length, ...antes);
       throw { avisa: msgGrava('guardar na planta') + ' O que você escreveu continua aqui.' };   // P5-19c (28/12): o motivo REAL da gravação que falhou (antes relia o arquivo e, se a leitura respondesse, dizia sempre "o arquivo mudou ao mesmo tempo", mesmo quando foi a rede que caiu e voltou)
     };
@@ -8109,15 +8137,23 @@ function abrePlanta(m) {   // planta com cara de AutoCAD (May 15:50); metade de 
       const k = d.comodos.find(z => z.nome === v.comodo), nome = String(v.nome || '').trim(); if (!k) throw { avisa: 'Esse cômodo não existe mais na planta. Escolhe outro.' };
       if (!nome) throw { avisa: 'Falta preencher o nome.' }; nomeSome(nome); if ((k.itens || []).some(it => String(typeof it === 'string' ? it : it.nome).toLowerCase() === nome.toLowerCase())) throw { avisa: 'Já tem "' + nome + '" em ' + k.nome + '. Muda o nome ou edita o que já existe.' };
       await casaGrava({ tipo: 'lanca', item: { id: k.nome + '|' + nome + '|' + Date.now().toString(36), novo: true, comodo: k.nome, nome, medida: String(v.medida || '').trim(), onde: String(v.onde || '').trim(), nivel, criado: edAgora() } }, (nivel === 3 ? 'Item' : 'Móvel') + ' novo na planta pelo app'); recarrega(k); } }); };
-    const novoComodo = () => { if (!OP) { showNote(msgErro(opErro || {}, 'guardar agora') + ' Abre a tela de novo.', true); return; }
-      const fim = Math.max(...d.comodos.map(z => z.y + z.h)), num2 = v => parseFloat(String(v).replace(',', '.')), fmt = v => String(Math.round(v * 100) / 100).replace('.', ',');
-      edFormulario({ titulo: 'Cômodo novo', campos: [{ nome: 'nome', rotulo: 'Nome do cômodo', tipo: 'texto', precisa: true }, { nome: 'w', rotulo: 'Largura (m)', tipo: 'numero', precisa: true, valida: 'numero', erro: 'A largura é um número em metros, por exemplo 2,5.', meia: true }, { nome: 'h', rotulo: 'Comprimento (m)', tipo: 'numero', precisa: true, valida: 'numero', erro: 'O comprimento é um número em metros, por exemplo 3.', meia: true }, { nome: 'x', rotulo: 'Posição X (m)', tipo: 'numero', padrao: '0,15', valida: 'numero', erro: 'A posição X é um número em metros.', meia: true }, { nome: 'y', rotulo: 'Posição Y (m)', tipo: 'numero', padrao: fmt(fim + 0.3), valida: 'numero', erro: 'A posição Y é um número em metros.', meia: true }], aoSalvar: async v => {
+    // cômodo criado pelo app (v866): dá pra corrigir e apagar; o que foi lançado dentro dele acompanha (muda de nome junto; apagado, sai junto e volta no Desfazer)
+    const coisasDe = k0 => OP.itens.filter(z => z.novo && z.tipo !== 'comodo' && !z.apagado && z.comodo === k0.nome);
+    const apagaComodo = async k0 => { const ids = [k0._id, ...coisasDe(k0).map(z => z.id)], marca = on => ids.map(id => ({ tipo: 'apaga', id, on, quando: edAgora() }));
+      try { await casaGrava(marca(true), 'Cômodo apagado da planta pelo app (fica guardado)'); } catch (e) { showNote(msgGrava('apagar o cômodo') + ' Ele continua na planta.', true); return; }
+      recarrega({ nome: '' }); edFaixaDesfazer(k0.nome + ' apagado' + (ids.length > 1 ? ' com o que tinha dentro' : ''), async () => { try { await casaGrava(marca(false), 'Apagado desfeito pelo app'); } catch (e) { showNote(msgGrava('trazer o cômodo de volta') + ' Ele continua apagado.', true); return; } recarrega(k0); }); };
+    const formComodo = k0 => { if (!OP) { showNote(msgErro(opErro || {}, 'guardar agora') + ' Abre a tela de novo.', true); return; }
+      const outros = d.comodos.filter(z => z !== k0), fim = Math.max(0, ...outros.map(z => z.y + z.h)), num2 = v => parseFloat(String(v).replace(',', '.')), fmt = v => String(Math.round(v * 100) / 100).replace('.', ',');
+      edFormulario({ titulo: k0 ? 'Editar ' + k0.nome : 'Cômodo novo', v: k0 ? { nome: k0.nome, w: fmt(k0.w), h: fmt(k0.h), x: fmt(k0.x), y: fmt(k0.y) } : {}, ...(k0 ? { apagarForte: 'Apagar cômodo', aoApagar: () => apagaComodo(k0) } : {}), campos: [{ nome: 'nome', rotulo: 'Nome do cômodo', tipo: 'texto', precisa: true }, { nome: 'w', rotulo: 'Largura (m)', tipo: 'numero', precisa: true, valida: 'numero', erro: 'A largura é um número em metros, por exemplo 2,5.', meia: true }, { nome: 'h', rotulo: 'Comprimento (m)', tipo: 'numero', precisa: true, valida: 'numero', erro: 'O comprimento é um número em metros, por exemplo 3.', meia: true }, { nome: 'x', rotulo: 'Posição X (m)', tipo: 'numero', padrao: '0,15', valida: 'numero', erro: 'A posição X é um número em metros.', meia: true }, { nome: 'y', rotulo: 'Posição Y (m)', tipo: 'numero', padrao: fmt(fim + 0.3), valida: 'numero', erro: 'A posição Y é um número em metros.', meia: true }], aoSalvar: async v => {
         const nome = String(v.nome || '').trim(), w = num2(v.w), h = num2(v.h), x = v.x === '' ? 0.15 : num2(v.x), y = v.y === '' ? fim + 0.3 : num2(v.y);
-        if (!nome) throw { avisa: 'Falta preencher o nome do cômodo.' }; if (d.comodos.some(z => z.nome.toLowerCase() === nome.toLowerCase())) throw { avisa: 'Já existe um cômodo chamado "' + nome + '". Escolhe outro nome.' };
+        if (!nome) throw { avisa: 'Falta preencher o nome do cômodo.' }; if (outros.some(z => z.nome.toLowerCase() === nome.toLowerCase())) throw { avisa: 'Já existe um cômodo chamado "' + nome + '". Escolhe outro nome.' };
         if (!(w > 0 && h > 0) || w > 60 || h > 60) throw { avisa: 'Largura e comprimento precisam ser maiores que zero e em metros (até 60).' }; if (!(x >= 0 && y >= 0)) throw { avisa: 'A posição não pode ser negativa.' };
         if (x + w > d.largura + 0.01) throw { avisa: 'Não cabe: o terreno tem ' + num0(d.largura) + ' m de largura e esse cômodo termina em ' + num0(x + w) + ' m. Diminui a largura ou a posição X.' };
-        const bate = d.comodos.find(z => x < z.x + z.w - 0.01 && x + w > z.x + 0.01 && y < z.y + z.h - 0.01 && y + h > z.y + 0.01); if (bate) throw { avisa: 'Esse espaço já é de "' + bate.nome + '". Muda a posição Y (abaixo de tudo: ' + fmt(fim + 0.3) + ').' };
-        await casaGrava({ tipo: 'lanca', item: { id: 'comodo|' + nome + '|' + Date.now().toString(36), tipo: 'comodo', novo: true, nome, x, y, w, h, criado: edAgora() } }, 'Cômodo novo na planta pelo app'); plantaSel = nome; desenhaTela(); } }); };
+        const bate = outros.find(z => x < z.x + z.w - 0.01 && x + w > z.x + 0.01 && y < z.y + z.h - 0.01 && y + h > z.y + 0.01); if (bate) throw { avisa: 'Esse espaço já é de "' + bate.nome + '". Muda a posição Y (abaixo de tudo: ' + fmt(fim + 0.3) + ').' };
+        if (k0) await casaGrava([{ tipo: 'edita', id: k0._id, v: { nome, x, y, w, h }, quando: edAgora() }, ...(nome === k0.nome ? [] : coisasDe(k0).map(z => ({ tipo: 'edita', id: z.id, v: { comodo: nome }, quando: edAgora() })))], 'Cômodo editado na planta pelo app');
+        else await casaGrava({ tipo: 'lanca', item: { id: 'comodo|' + nome + '|' + Date.now().toString(36), tipo: 'comodo', novo: true, nome, x, y, w, h, criado: edAgora() } }, 'Cômodo novo na planta pelo app');
+        recarrega({ nome }); } }); };
+    const novoComodo = () => formComodo(null);
     const novosBt = elD('div', 'pl-novos'); [['Cômodo', () => novoComodo()], ['Móvel', () => novaCoisa(2, sel)], ['Item', () => novaCoisa(3, sel)]].forEach(([t, fn]) => novosBt.append(botaoNovo(t, fn)));   // v811 (#565): botoes com palavra, fora da area que rola
     const editaCoisa = (k, ci) => edFormulario({ titulo: 'Editar ' + ci.nome, campos: CAMPOS_CO, v: ci, aoSalvar: async v => { nomeSome(v.nome); let P; try { P = await ovPronto('casa/edicoes/planta.json', 'guardar na planta'); } catch (e) { throw { avisa: e.avisa + ' O que você escreveu continua aqui.' }; } if (!(await P.envia({ tipo: 'edita', id: ci.chave, v, quando: edAgora() }, 'Coisa da planta editada pelo app'))) throw { avisa: msgGrava('guardar na planta') + ' O que você escreveu continua aqui.' }; recarrega(k); }, apagarForte: 'Apagar ' + (ci.nome.length > 26 ? ci.nome.slice(0, 25).trim() + '…' : ci.nome), aoApagar: async () => { let P; try { P = await ovPronto('casa/edicoes/planta.json', 'apagar na planta'); } catch (e) { showNote(e.avisa, true); return; } const envio = P.envia({ tipo: 'apaga', id: ci.chave, on: true, quando: edAgora() }, 'Coisa da planta apagada pelo app (fica guardada)'); recarrega(k); if (!(await envio)) { recarrega(k); return; } edFaixaDesfazer((ci.nome.length > 26 ? ci.nome.slice(0, 25).trim() + '…' : ci.nome) + ' apagado', async () => { const de = P.envia({ tipo: 'apaga', id: ci.chave, on: false, quando: edAgora() }, 'Apagado desfeito pelo app'); recarrega(k); if (!(await de)) recarrega(k); }); } });   // P5-18 (28/12): a planta é desenhada das edições em memória, que o m.op desfaz na falha: redesenha de novo quando não gravou (antes o aviso dizia "Voltou como estava" e a tela ficava com o novo)
     const num0 = v => String(Math.round(v * 100) / 100).replace('.', ',');
@@ -8350,7 +8386,7 @@ function abrePlanta(m) {   // planta com cara de AutoCAD (May 15:50); metade de 
       if (sel) { sel.g.classList.remove('on'); sel.gq.classList.remove('on'); sel.rot.forEach(t => t.classList.remove('apagado')); } if (selC) { if (selC.g) selC.g.classList.remove('on'); selC = null; } sel = k;
       if (!k) {
         enquadra(0, 0, d.largura, d.altura, 0.8); nomeEl.textContent = 'Casa inteira'; sub.textContent = 'Terreno ' + num(d.largura) + ' × ' + num(d.altura) + ' m · ' + qt(d.comodos.length, 'cômodo', 'cômodos'); m2El.textContent = tz.area != null ? num(tz.area) + ' m²' : ''; m2El.hidden = tz.area == null; coord.textContent = 'TOCA PRA ABRIR'; inteira.hidden = true; cabecalho({ icone: 'home', sub: 'Toca num cômodo' });
-        pintaAbas([['Cômodos', cp => { const ul = elD('ul', 'pl-cards'); d.comodos.forEach((kk, ik) => { const li = elD('li', 'pl-card pl-toca'), nc = kk.coisas.length; li.dataset.k = ik; li.dataset.num = kk.numerado ? String(ik + 1) : ''; li.append(elD('b', '', kk.nome), elD('span', '', num(kk.w) + ' × ' + num(kk.h) + ' m'), elD('em', '', num(areaDe(kk)) + ' m² · ' + (nc ? nc + (nc === 1 ? ' coisa' : ' coisas') : 'sem coisas'))); li.onclick = () => toca(kk); ul.append(li); }); cp.append(ul); }],
+        pintaAbas([['Cômodos', cp => { const ul = elD('ul', 'pl-cards'); d.comodos.forEach((kk, ik) => { const li = elD('li', 'pl-card pl-toca'), nc = kk.coisas.length; li.dataset.k = ik; li.dataset.num = kk.numerado ? String(ik + 1) : ''; li.append(elD('b', '', kk.nome), elD('span', '', num(kk.w) + ' × ' + num(kk.h) + ' m'), elD('em', '', num(areaDe(kk)) + ' m² · ' + (nc ? nc + (nc === 1 ? ' coisa' : ' coisas') : 'sem coisas'))); if (kk._novo) li.append(edMini('pen', 'Editar ' + kk.nome, () => formComodo(kk))); li.onclick = () => toca(kk); ul.append(li); }); cp.append(ul); }],
           ['Medidas', cp => { const ul = elD('ul', 'pl-med'); d.comodos.forEach(kk => { const li = elD('li'); li.append(elD('span', '', kk.nome), elD('b', '', num(kk.w) + ' × ' + num(kk.h) + ' m · ' + num(areaDe(kk)) + ' m²')); li.onclick = () => toca(kk); ul.append(li); }); cp.append(ul); }],
           ['Legenda', legenda]]);
         surge([nomeEl, sub]); return;
@@ -8366,7 +8402,7 @@ function abrePlanta(m) {   // planta com cara de AutoCAD (May 15:50); metade de 
           const cc = elD('div', 'pl-coisa-c'); cc.append(campo('Medida', ci.medida, 'Sem medida anotada'), campo('Onde', ci.onde, 'Não anotado')); li.append(cab, cc);
           if (!ci.desenhar) li.classList.add('fora'); if (ci.projeto) li.classList.add('projeto'); li.onclick = () => tocaCoisa(ci); ul.append(li); });
         cp.append(ul, elD('p', 'p-nota', 'O lugar no desenho é aproximado quando só se sabe a parede. Apagada = fica na parede ou em cima de outra coisa.')); marcaLista();
-      }], ['Medidas', cp => { const ul = elD('ul', 'pl-med'); [['Largura', num(k.w) + ' m'], ['Comprimento', num(k.h) + ' m'], ['Área', num(areaDe(k)) + ' m²'], ['Perímetro', num(2 * (k.w + k.h)) + ' m'], ['Posição', 'X ' + num(k.x) + ' · Y ' + num(k.y)]].forEach(([a, b]) => { const li = elD('li'); li.append(elD('span', '', a), elD('b', '', b)); ul.append(li); }); cp.append(ul); }]];
+      }], ['Medidas', cp => { const ul = elD('ul', 'pl-med'); [['Largura', num(k.w) + ' m'], ['Comprimento', num(k.h) + ' m'], ['Área', num(areaDe(k)) + ' m²'], ['Perímetro', num(2 * (k.w + k.h)) + ' m'], ['Posição', 'X ' + num(k.x) + ' · Y ' + num(k.y)]].forEach(([a, b]) => { const li = elD('li'); li.append(elD('span', '', a), elD('b', '', b)); ul.append(li); }); cp.append(ul); if (k._novo) { const ed = elD('button', 'ed-link', 'Editar ou apagar este cômodo'); ed.type = 'button'; ed.onclick = () => formComodo(k); cp.append(ed); } }]];
       abas.push(['Legenda', legenda]);
       if ((k.tomadas || []).length) abas.splice(1, 0, ['Tomadas · ' + k.tomadas.length, cp => { const ul = elD('ul', 'pl-med'); k.tomadas.forEach(t => { const li = elD('li'); li.append(elD('span', '', t)); ul.append(li); }); cp.append(ul, elD('p', 'p-nota', 'Da May em 21/10 (casa/TOMADAS-DA-CASA-21-10-2026.md).')); }]);   // tomadas de cada cômodo, do levantamento dela
       if (k.obs || k.doc || k.alexa || k.eletrica || k.portas || k.janelas || k.pe_direito) abas.push(['Sobre', cp => { if (k.obs) cp.append(elD('p', 'pl-obs', k.obs)); [['Pé-direito', k.pe_direito ? [k.pe_direito] : null], ['Portas', k.portas], ['Janelas', k.janelas], ['Alexa', k.alexa], ['Elétrica', k.eletrica]].forEach(([t, xs]) => { if (!(xs || []).length) return; cp.append(elD('small', 'ob-folha-rot', t)); const ul = elD('ul', 'pl-med'); xs.forEach(x => { const li = elD('li'); li.append(elD('span', '', x)); ul.append(li); }); cp.append(ul); }); if (k.doc) { const ab = elD('button', 'pl-bt on', 'Inventário completo'); ab.type = 'button'; ab.onclick = () => abreCartoes({ nome: k.nome, arq: k.doc }); cp.append(ab); } }]);
@@ -9349,13 +9385,15 @@ function abreCheck(m) {
     const campos = [{ nome: 'texto', rotulo: 'O que fazer', tipo: 'texto', obrigatorio: true }, { nome: 'data', rotulo: 'Até quando', tipo: 'data' }, { nome: 'de', rotulo: 'De onde vem', tipo: 'texto', padrao: 'Eu' }];
     const hoje = diaLocal(), soma = n => { const x = new Date(hoje + 'T12:00'); x.setDate(x.getDate() + n); return x.toLocaleDateString('sv'); };
     const w = elD('div', 'ck-bloco'); c.append(w);
+    let marcouEm = 0;   // logo depois de marcar os itens trocam de lugar: o 2º toque no mesmo ponto não pode cair no vizinho
+    w.addEventListener('click', e => { if (Date.now() - marcouEm < 400) { e.stopPropagation(); e.preventDefault(); } }, true);
     const lanca = () => edFormulario({ titulo: 'Novo item', campos, aoSalvar: async v => { await E.lanca(v); pinta(); } });
-    const apaga = async x => { await E.apaga(x.id, true); pinta(); edFaixaDesfazer('Item apagado', async () => { await E.apaga(x.id, false); pinta(); }); };
-    const edita = x => edFormulario({ titulo: 'Editar', campos, v: { ...x, data: x.data || x.quando || '' }, aoSalvar: async v => { await E.edita(x.id, v); pinta(); }, apagarForte: apagaNome(x.texto), aoApagar: () => apaga(x) });
+    const apaga = async x => { await E.apaga(x.id, true); const envio = E.envio; pinta(); if (await envio) edFaixaDesfazer('Item apagado', async () => { await E.apaga(x.id, false); pinta(); }); };
+    const edita = x => edFormulario({ titulo: 'Editar', campos, v: { ...x, data: x.data ?? x.quando ?? '' }, aoSalvar: async v => { await E.edita(x.id, v); pinta(); }, apagarForte: apagaNome(x.texto), aoApagar: () => apaga(x) });
     const pinta = () => {
       cabecalho({ acao: { icone: 'plus', rotulo: 'Novo item', fn: lanca } });
       w.replaceChildren(); const trabCk = document.body.classList.contains('modo-trab'); w.classList.toggle('ck-nx', trabCk); if (trabCk) { if (!c.querySelector(':scope > .nx-cab')) w.before(cabNx('Tarefas', 'Checklist', 'O que você precisa fazer no trabalho. Toca no quadrado pra marcar.')); } else w.append(elD('div', 'ck-espiral'));
-      const todos = E.itens.filter(x => !x.apagado).map(x => ({ ...x, data: x.data || x.quando || '', saude: !!x.saude || x.de === 'Saúde' })), itens = todos.filter(x => !x.feito), feitos = todos.filter(x => x.feito);
+      const todos = E.itens.filter(x => !x.apagado).map(x => ({ ...x, data: x.data ?? x.quando ?? '', saude: !!x.saude || x.de === 'Saúde' })), itens = todos.filter(x => !x.feito), feitos = todos.filter(x => x.feito);
       const cab = elD('div', 'ck-cab'); cab.append(elD('b', '', 'Para fazer'), elD('span', '', dataExtenso(new Date(hoje + 'T12:00'), { weekday: 'short', day: 'numeric', month: 'short' }).replace(/\./g, '').replace(' de ', ' '))); w.append(cab);   // v837: data curta numa linha só, o título "Para fazer" não quebra mais em duas
       const amanha = soma(1), semana = soma(7), dm = s => s.slice(8, 10) + '/' + s.slice(5, 7);
       const grupos = [['Atrasado', x => x.data && x.data < hoje], ['Hoje', x => x.data === hoje], ['Amanhã', x => x.data === amanha], ['Esta semana', x => x.data > amanha && x.data <= semana], ['Mais pra frente', x => x.data > semana], ['Sem data', x => !x.data]];
@@ -9379,7 +9417,7 @@ function abreCheck(m) {
         b.querySelector('small').textContent = x.feito ? edRotuloFeito(x) : [x.data && nome !== 'Hoje' && nome !== 'Amanhã' ? dm(x.data) + (nome === 'Atrasado' && !trabCk ? ' (há ' + diasAtraso(x.data) + (diasAtraso(x.data) === 1 ? ' dia)' : ' dias)') : '') : '', x.de].filter(Boolean).join(' · ');
         if (!trabCk) b.append(edMini('note', 'Editar', () => edita(x)));
         const mede = () => { const q = b.querySelector('.ck-t').getClientRects()[0]; if (q) b.style.setProperty('--rw', Math.round(q.width + 8) + 'px'); };
-        b.onclick = async e => { if (trabCk && !e.target.closest('.ck-caixa')) { edita(x); return; } mede(); await E.feito(x.id, !x.feito); pinta(); };   // Trabalho: sem lápis em cada linha; tocar no quadrado marca, tocar no texto edita
+        b.onclick = async e => { if (trabCk && !e.target.closest('.ck-caixa')) { edita(x); return; } mede(); marcouEm = Date.now(); await E.feito(x.id, !x.feito); pinta(); };   // Trabalho: sem lápis em cada linha; tocar no quadrado marca, tocar no texto edita
         (ckAlvo || w).append(b); requestAnimationFrame(mede);
       };
       let ckAlvo = null; const ckCols = elD('div', 'ck-colunas'); w.append(ckCols);   // cada seção num grupo dentro das colunas: no celular os dois somem (display: contents); no PC as seções correm em colunas de jornal, equilibradas (Sigma #240)
@@ -9722,7 +9760,7 @@ function abreAlbumViagem(v, comTx) {   // álbum da viagem que já foi (May 13/1
       const f = elD('figure', 'pl2-polaroide'), im = elD('img'); im.alt = l.legenda || ''; f.style.setProperty('--gira', [-2, 1.6, -.8, 2.2][i % 4] + 'deg');
       f.append(im); if (l.legenda) f.append(elD('figcaption', '', l.legenda));
       f.carrega = () => fotoUrl(l.foto).then(u => { im.src = u; }).catch(() => f.classList.add('sem'));
-      f.onclick = () => fotoUrl(l.foto, true).then(u => abreZoom(u, l.foto, fotos.map(x => x.foto))).catch(() => {});
+      f.onclick = () => fotoUrl(l.foto, true).then(u => abreZoom(u, l.foto, fotos.map(x => x.foto))).catch(e => showNote(msgCatch('álbum: abrir foto', e, 'abrir a foto'), true));
       grade.append(f); if (io) io.observe(f); else f.carrega();
     });
   });
@@ -10424,12 +10462,13 @@ function agDia(rot, data, criado) {
 }
 const TIPOS_AG = [['saude', 'Saúde', '#F43F5E', /consulta|m[ée]dic|psiquiatra|postinho|exame|guia|laudo|unimed|cirurgia|pesar|barriga|rem[ée]dio|dentista/i], ['viagem', 'Viagem', '#3B82F6', /[ôo]nibus|rodovi[áa]ria|passage|embarque|viagem|uber|voo/i], ['trabalho', 'Trabalho', '#8B5CF6', /adriano|empresa|hora extra|f[ée]rias|servi[çc]o|trabalh/i], ['dinheiro', 'Dinheiro', '#F59E0B', /pagamento|reembolso|pix|\bc6\b|vence|boleto|parcela/i], ['familia', 'Família e casa', '#10B981', /anivers[áa]rio|ch[áa] de|churrasco|festa|visita|m[ãa]e|pai\b/i]];
 const tipoAg = t => TIPOS_AG.find(x => x[3].test(t)) || ['outro', 'Outros', '#94A3B8'];   // a cor de cada compromisso (May 21:37)
-function montaCalendario(cal, c, opc) {   // opc (Agenda do Trabalho): { marcas: {AAAA-MM-DD: [cores]}, validos: [dias da semana], sel, aoEscolher(chave) } reaproveita o mesmo calendário sem filtrar cartões
+function montaCalendario(cal, c, opc, guarda) {   // guarda (Agenda): { sel, ano, mes } de quem redesenha a tela; o dia escolhido e o mês na tela continuam depois de marcar, editar ou apagar (M2 28/12)   // opc (Agenda do Trabalho): { marcas: {AAAA-MM-DD: [cores]}, validos: [dias da semana], sel, aoEscolher(chave) } reaproveita o mesmo calendário sem filtrar cartões
     // mês em grade; dia com compromisso tem ponto; tocar no dia mostra só os dele; setas trocam o mês
   const els = opc ? [] : [...c.querySelectorAll('.ag[data-dia]')], dias = new Set(opc ? Object.keys(opc.marcas) : els.map(e => e.dataset.dia)), hoje = new Date(), corDia = opc ? opc.marcas : {};
   els.forEach(e => { (corDia[e.dataset.dia] = corDia[e.dataset.dia] || []).includes(e.dataset.cor) || corDia[e.dataset.dia].push(e.dataset.cor); });
   let ano = hoje.getFullYear(), mes = hoje.getMonth(), sel = opc ? opc.sel || '' : '';
-  if (sel) { ano = +sel.slice(0, 4); mes = +sel.slice(5, 7) - 1; }
+  if (guarda && guarda.ano !== undefined) { sel = guarda.sel; ano = guarda.ano; mes = guarda.mes; }
+  else if (sel) { ano = +sel.slice(0, 4); mes = +sel.slice(5, 7) - 1; }
   let mesInteiro = !(opc && opc.compacto), ref = sel ? new Date(+sel.slice(0, 4), +sel.slice(5, 7) - 1, +sel.slice(8, 10)) : new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());   // Trabalho: só a semana na tela; o mês inteiro abre num botão (18/11/2026)
   const NOMES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
   const filtra = () => { cal.dataset.sel = sel; if (opc) return;   // sem dia escolhido: só os próximos (o que já passou some); com dia: só os dele (May 12:54)
@@ -10440,6 +10479,7 @@ function montaCalendario(cal, c, opc) {   // opc (Agenda do Trabalho): { marcas:
     const rl = c.querySelector('.ag-rola'); if (rl) rl.scrollTop = 0; };
   const proxT = opc ? null : elD('div', 'p-sec', 'Próximos'); if (proxT) { const bl = cal.nextElementSibling; (bl && bl.matches('.sw-busca-lin') ? bl : cal).after(proxT); }
   const desenhar = () => {
+    if (guarda) Object.assign(guarda, { sel, ano, mes });
     cal.replaceChildren();
     const topo = elD('div', 'ag-cal-topo'), ant = elD('button', 'ag-seta'), prox = elD('button', 'ag-seta');
     ant.type = prox.type = 'button'; ant.innerHTML = icone('back'); prox.innerHTML = icone('back'); prox.classList.add('dir'); ant.setAttribute('aria-label', 'Mês anterior'); prox.setAttribute('aria-label', 'Próximo mês');
@@ -10641,7 +10681,7 @@ function swExportar(m) {   // monta a página inteira do PDF num nó que só apa
   document.getElementById('sw-print')?.remove(); document.getElementById('diag-print')?.remove();
   const box = elD('div'); box.id = 'sw-print'; box.append(swRender(m, { pdf: true })); document.body.append(box);
   const t = document.title; document.title = 'Agenda ' + m.semana.replace(/\//g, '-');
-  setTimeout(() => { try { window.print(); } catch (e) { } document.title = t; }, 80);
+  setTimeout(() => { try { window.print(); } catch (e) { registraErro('agenda: exportar em PDF', e); showNote('Não abriu a tela de salvar em PDF. Abre o app no Safari e toca em Exportar de novo.', true); } document.title = t; }, 80);
 }
 function swRolaAteAgora(raiz) {   // posiciona na hora (sem animação) dentro da lista: hoje no "agora"; dia passado no fim do dia; senão no começo
   const sc = raiz.querySelector('.sw-rola') || pCorpo, alvo = raiz.querySelector('.sw-agora'); if (!alvo) return;
@@ -10750,12 +10790,23 @@ function abreAgenda(m) {
     // Agenda lê a FONTE (menu/agenda.json, May 09/11/2026): sem depender do .md gerado. Lançar, editar, feito e apagar gravam no próprio JSON (editor único).
     const itensAg = () => (FONTE.secoes || []).flatMap(s => s.itens || []);
     const idDe = new Map(), linhasAg = [];
+    const agDiaTela = {};   // M2: dia escolhido e mês do calendário enquanto a Agenda está aberta
+    // M3 (28/12): agBase = o último conteúdo que se sabe estar no arquivo; agPend = o que ainda está sendo gravado. A tela é um mais o outro, então uma falha não desfaz o que veio depois dela.
+    let agBase = ''; const agPend = [];
+    const agAplica = (secoes, op) => {
+      const arr = secoes.flatMap(s => s.itens || []);
+      if (op.tipo !== 'lanca') { edAplica(arr, op, false); return; }
+      if (!secoes.length) secoes.push({ titulo: 'Compromissos', itens: [] });   // B4 (28/12): arquivo sem nenhuma parte
+      const sec = secoes.find(s => s.titulo === op.secao) || secoes[0]; sec.itens = sec.itens || []; if (!arr.some(y => y.id === op.item.id)) sec.itens.push({ ...op.item });
+    };
     const agOp = async (op, msg, calado) => {
-      const antes = JSON.stringify(FONTE.secoes || []);   // AG1: se não gravar, a tela volta ao que está no arquivo
-      if (op.tipo === 'lanca') { const sec = (FONTE.secoes || []).find(s => s.titulo === op.secao) || FONTE.secoes[0]; sec.itens = sec.itens || []; sec.itens.push({ ...op.item }); } else edAplica(itensAg(), op, false);
-      monta();
-      const ok = await gravaJson(m.arq, d => { const arr = (d.secoes || []).flatMap(s => s.itens || []); if (op.tipo === 'lanca') { const sec = (d.secoes || []).find(s => s.titulo === op.secao) || d.secoes[0]; sec.itens = sec.itens || []; if (!arr.some(y => y.id === op.item.id)) sec.itens.push({ ...op.item }); } else edAplica(arr, op, false); }, msg, null);
-      if (!ok) { FONTE.secoes = JSON.parse(antes); monta(); if (!calado) showNote(msgGrava('guardar'), true); }
+      if (!agPend.length) agBase = JSON.stringify(FONTE.secoes || []);
+      agPend.push(op); FONTE.secoes = FONTE.secoes || []; agAplica(FONTE.secoes, op); monta();
+      const ok = await gravaJson(m.arq, d => { d.secoes = d.secoes || []; agAplica(d.secoes, op); }, msg, null);
+      agPend.splice(agPend.indexOf(op), 1); if (ok) agBase = JSON.stringify(ok.secoes || []);   // AG1: se não gravar, a tela volta ao que está no arquivo
+      const secoes = JSON.parse(agBase); agPend.forEach(o => agAplica(secoes, o));
+      if (JSON.stringify(secoes) !== JSON.stringify(FONTE.secoes)) { FONTE.secoes = secoes; monta(); }
+      if (!ok && !calado) showNote(msgGrava('guardar'), true);
       return !!ok;
     };
     const agGuarda = async (op, msg) => { if (!(await agOp(op, msg, true))) throw { avisa: msgGrava('guardar') + ' O que você escreveu continua aqui.' }; };   // AG1: o formulário fica aberto com o texto
@@ -10764,7 +10815,8 @@ function abreAgenda(m) {
       aoSalvar: async v => { const { secao, ...resto } = v; await agGuarda({ tipo: 'lanca', secao, item: { id: edNovoId(resto.texto).replace(/^/, 'ag-'), ...resto, rotulo: agRotulo(resto.data, resto.hora), tipo: 'outro', fotos: [], criado: edAgora() } }, 'Compromisso novo pelo app'); } });
     const agApaga = async it => { if (!(await agOp({ tipo: 'apaga', id: it.id, on: true, quando: edAgora() }, 'Compromisso apagado pelo app (fica guardado)'))) return; edFaixaDesfazer('Compromisso apagado', () => agOp({ tipo: 'apaga', id: it.id, on: false, quando: edAgora() }, 'Apagado desfeito pelo app')); };
     const agEdita = it => edFormulario({ titulo: 'Editar compromisso', campos: agRotuloAuto(it) ? AG_CAMPOS : [{ nome: 'quando', rotulo: 'Quando, como aparece', tipo: 'texto' }, ...AG_CAMPOS], v: { ...it, quando: it.rotulo, data: /^\d{4}-\d\d-\d\d$/.test(it.data || '') ? it.data : '', hora: agHoraDe(it) }, aoSalvar: async v => { await agGuarda({ tipo: 'edita', id: it.id, v: agSalva(it, v), quando: edAgora() }, 'Compromisso editado pelo app'); }, apagarForte: 'Apagar compromisso', aoApagar: () => agApaga(it) });
-    const agMarca = async it => { await agOp({ tipo: 'feito', id: it.id, on: !it.feito, quando: edAgora() }, it.feito ? 'Desmarcado pelo app' : 'Marcado como feito pelo app'); };
+    const agMarca = async it => { const on = !it.feito; if (!(await agOp({ tipo: 'feito', id: it.id, on, quando: edAgora() }, on ? 'Marcado como feito pelo app' : 'Desmarcado pelo app')) || !on) return; edFaixaDesfazer('Marcado como feito', () => agOp({ tipo: 'feito', id: it.id, on: false, quando: edAgora() }, 'Marca de feito desfeita pelo app')); };
+    const agLigaFicha = (f, it) => { const fecha = f.querySelector('.f-topo button'); f.querySelectorAll('.ag-ed button').forEach((b, i) => { b.onclick = e => { e.stopPropagation(); fecha.click(); (i ? agEdita : agMarca)(it); }; }); };   // B1 (28/12): a cópia do cartão na ficha não leva o toque; religa o ✓ e o lápis
     const monta = () => {
     const rolou = pCorpo.scrollTop, rolouT = c.scrollTop; c.replaceChildren(); idDe.clear(); linhasAg.length = 0;
     if (FONTE) {
@@ -10783,7 +10835,7 @@ function abreAgenda(m) {
       pdf.onclick = () => { const s = (cal.dataset.sel || '').split('-'), ref = s.length === 3 ? new Date(+s[0], +s[1] - 1, +s[2]) : new Date(); swExportar(swModeloPessoal(FONTE, ref, AGASS)); };
       lin.append(bx, pdf); c.append(lin);
     }
-    setTimeout(() => montaCalendario(cal, c), 0);   // calendário do mês em cima (May, 07/11/2026 12:43 e 12:44: agenda de verdade, azul)
+    setTimeout(() => montaCalendario(cal, c, null, agDiaTela), 0);   // calendário do mês em cima (May, 07/11/2026 12:43 e 12:44: agenda de verdade, azul)
     const neg = (el, txt) => txt.split(/(\*\*[^*]+\*\*)/).forEach(parte => {
       if (/^\*\*[^*]+\*\*$/.test(parte)) { const b = document.createElement('b'); b.textContent = parte.slice(2, -2); el.append(b); }
       else if (parte) el.append(document.createTextNode(parte));
@@ -10842,7 +10894,7 @@ function abreAgenda(m) {
         if (rp.firstChild) cx.append(rp);
       }
       el.append(...(novo ? [cx] : [dt, cx])); if (el.classList.contains('passou')) passados.push(el); else c.append(el); ult = el;
-      el.onclick = () => abreFicha({ titulo: rot || 'Agenda', foto, corpo: el.cloneNode(true), contexto: 'Agenda (' + (rot || corpo.slice(0, 40)) + ')' });
+      el.onclick = () => { const f = abreFicha({ titulo: rot || 'Agenda', foto, corpo: el.cloneNode(true), contexto: 'Agenda (' + (rot || corpo.slice(0, 40)) + ')' }); if (itFonte) agLigaFicha(f, itFonte); };
     });
     c.querySelectorAll('.p-sec').forEach(sec => { const prox = sec.nextElementSibling; if (!prox || prox.classList.contains('p-sec')) sec.remove(); });
     if (passados.length) { const t = document.createElement('div'); t.className = 'p-sec'; t.textContent = 'Anteriores'; c.append(t); passados.reverse().forEach(e => c.append(e)); }
@@ -11417,7 +11469,7 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
       const sim = bt('pp-op rec', 'Mandar', () => { const n = ta.value.trim().replace(/\s+/g, ' '); if (!n) { ta.focus(); return; } if (pp.fecha()) rlGrava(p, t, { status: 'ajuste', quando: edAgora(), nota: n }, repinta); });
       ops.style.marginTop = '16px'; ops.append(bt('pp-op volta-nao', 'Agora não', () => pp.fecha()), sim); pp = abrePopup({ titulo: 'O que ajustar?', corpo: [ta, ops], tema: 'rl-pop', x: false, teclado: false, sujo: () => !!ta.value.trim(), trava: m => m === 'fora' && !!ta.value.trim() }); pp.ov.style.setProperty('--c', '#D6245F'); rlTema(pp.ov); ta.focus();
     };
-    const rlCopia = s => { const velho = () => { try { const ta = elD('textarea'); ta.value = s; ta.style.cssText = 'position:fixed;top:-9999px;left:-9999px'; document.body.append(ta); ta.focus(); ta.select(); document.execCommand('copy'); ta.remove(); } catch (e) { showNote('Não copiou. Segura o dedo no texto pra selecionar.', true); } }; try { navigator.clipboard.writeText(s).catch(velho); } catch (e) { velho(); } showNote('Copiada'); };   // Safari do iPhone: writeText direto no toque, sem await antes
+    const rlCopia = s => { const velho = () => { let ok = false; const ta = elD('textarea'); try { ta.value = s; ta.style.cssText = 'position:fixed;top:-9999px;left:-9999px'; document.body.append(ta); ta.focus(); ta.select(); ok = document.execCommand('copy') === true; } catch (e) { registraErro('copiar legenda', e); } ta.remove(); showNote(ok ? 'Copiada' : 'Não copiou. Segura o dedo no texto pra selecionar.', !ok); }; try { navigator.clipboard.writeText(s).then(() => showNote('Copiada'), velho); } catch (e) { velho(); } };   // Safari do iPhone: writeText direto no toque, sem await antes
     const rlEdita = (p, repinta) => {
       const ops = elD('div', 'pp-ops'), ta = elD('textarea', 'rl-ta rl-ta-leg'); let pp; ta.value = rlLegTx(p); ta.setAttribute('aria-label', 'Legenda'); const veio = ta.value;
       const sim = bt('pp-op rec', 'Guardar', async () => {
@@ -12351,6 +12403,8 @@ function abreProjetosMay(m) {
   const salva = async (muda, msg) => { const d = await gravaJson(m.arq, muda, msg, { projetos: [] }); if (d) { D = d; return true; } showNote(msgGrava('guardar'), true); return false; };
   const X = {}, arqX = id => 'menu/projetos/' + id + '.json';   // Projetinhos fase 2 (25/11/2026): Próxima ação, Diário e os apagados deles moram no arquivo do projeto de painel; sem o arquivo = vazio, a 1ª gravação cria
   const salvaX = async (id, muda, msg) => { const d = await gravaJson(arqX(id), muda, msg, { proxima: null, diario: [], apagados: [] }); if (d) { X[id] = d; return true; } showNote(msgGrava('guardar'), true); return false; };
+  let telaLista = null;   // a lista dos projetos na pilha: o Desfazer redesenha só se ela ainda for o topo
+  const apagaProjeto = async (p, id) => { const pos = D.projetos.findIndex(x => x.id === id), copia = JSON.parse(JSON.stringify(p)); if (!(await salva(d => { d.projetos = d.projetos.filter(x => x.id !== id); }, 'Projeto apagado pelo app: ' + p.nome))) return; history.back(); edFaixaDesfazer('Projeto ' + p.nome + ' apagado', async () => { if (!(await salva(d => { if (!d.projetos.some(x => x.id === id)) d.projetos.splice(Math.max(0, pos), 0, copia); }, 'Apagar desfeito pelo app: ' + p.nome))) return; showNote('Projeto de volta.'); if (pilha[pilha.length - 1] === telaLista) desenhaTela(); }); };
   const doForm = p => { const b = p.botoes || [], site = b.find(x => /acessar/i.test(x.rotulo || '')), doc = b.find(x => /documenta/i.test(x.rotulo || '')); return { nome: p.nome, pra: p.pra, oque: p.oque, status: p.status, link: site ? site.link : '', doc: doc ? doc.link : '', fundo: (p.cores || {}).fundo || '', destaque: (p.cores || {}).destaque || '' }; };
   const praProjeto = (p, v) => {
     Object.assign(p, { nome: v.nome.trim(), pra: v.pra || '', oque: v.oque || '', status: v.status || '' });
@@ -12372,7 +12426,7 @@ function abreProjetosMay(m) {
       const ic = elD('span', 'pjm-ic'); ic.innerHTML = icone(p.icone || 'doc'); ic.style.color = k.destaque;
       const ttl = elD('div'); ttl.append(elD('b', '', p.nome), elD('small', '', p.pra || ''));
       { const pic = pTopo.querySelector('.p-ic'); if (pic) { pic.style.setProperty('--c', k.fundo); pic.style.background = k.fundo; pic.style.color = k.destaque; pic.style.boxShadow = 'none'; pic.style.border = '1px solid ' + k.destaque; pic.innerHTML = icone(p.icone || 'doc'); if ((p.tema || {}).icone) { const im = pjmLogo({ logo: p.tema.icone }, 'p-ic-img'); im.addEventListener('load', () => { pic.replaceChildren(im); }); } } }   // ícone da barra no tema do projeto, não a maleta do Projetinhos (Sigma #378)
-      topo.append(ic, ttl, edMini('pen', 'Editar ' + p.nome, () => edFormulario({ titulo: 'Editar projeto', campos: PJM_CAMPOS, v: doForm(p), aoSalvar: async v => { if (noForm(await salva(d => { const q = achou(d.projetos.find(x => x.id === id)); if (q) praProjeto(q, v); }, 'Projeto editado pelo app: ' + v.nome))) pinta(); }, apagarForte: 'Apagar projeto', aoApagar: async () => { const pos = D.projetos.findIndex(x => x.id === id), copia = JSON.parse(JSON.stringify(p)); if (await salva(d => { d.projetos = d.projetos.filter(x => x.id !== id); }, 'Projeto apagado pelo app: ' + p.nome)) { history.back(); edFaixaDesfazer('Projeto ' + p.nome + ' apagado', () => salva(d => { if (!d.projetos.some(x => x.id === id)) d.projetos.splice(Math.max(0, pos), 0, copia); }, 'Apagar desfeito pelo app: ' + p.nome)); } } })));
+      topo.append(ic, ttl, edMini('pen', 'Editar ' + p.nome, () => edFormulario({ titulo: 'Editar projeto', campos: PJM_CAMPOS, v: doForm(p), aoSalvar: async v => { if (noForm(await salva(d => { const q = achou(d.projetos.find(x => x.id === id)); if (q) praProjeto(q, v); }, 'Projeto editado pelo app: ' + v.nome))) pinta(); }, apagarForte: 'Apagar projeto', aoApagar: () => apagaProjeto(p, id) })));
       const lp = topo.querySelector('.ed-mini'); lp.remove(); if (!((p.tema || {}).estilo || (p.tema || {}).logo)) c.append(topo);   // um lápis só na tela: o Editar vai pra fila de botões embaixo (Sigma 18/11 07:35)
       // Abas em vez de rolar (May 12:32): Resumo · Pedidos · abas próprias do projeto; reabre na última aba de cada projeto
       const ABAS = [['resumo', 'Resumo'], ['pedidos', p.pedidosTitulo || 'A fazer']];
@@ -12437,7 +12491,7 @@ function abreProjetosMay(m) {
       const anota = () => {   // Anotação rápida: vira Nota no Diário; com o teclado aberto o resto do Resumo recolhe deslizando pra cima
         const f = elD('form', 'pjm-novo pjm-novo-linha pjm-anota'), inp = elD('input'), ok = elD('button', 'pjm-copia', 'Guardar'); inp.type = 'text'; inp.placeholder = 'Anotação rápida'; inp.setAttribute('aria-label', 'Anotação rápida'); inp.enterKeyHint = 'done'; ok.type = 'submit'; ok.style.background = k.destaque; ok.style.color = k.sobreDestaque;
         inp.onfocus = () => c.classList.add('pjm-anotando'); inp.onblur = () => setTimeout(() => { if (document.activeElement !== inp) c.classList.remove('pjm-anotando'); }, 150);
-        f.onsubmit = async e => { e.preventDefault(); const t = inp.value.trim(); if (!t) return; ok.disabled = true; if (await salvaX(id, d => { (d.diario = d.diario || []).unshift({ id: id + '-d' + Date.now().toString(36), quando: edAgora(), tipo: 'Nota', texto: t }); }, 'Anotação rápida em ' + p.nome)) { c.classList.remove('pjm-anotando'); showNote('Anotado no Diário.'); pinta(); } else ok.disabled = false; };
+        f.onsubmit = async e => { e.preventDefault(); const t = inp.value.trim(); if (!t) return; ok.disabled = true; const nid = id + '-d' + cidNovo(); if (await salvaX(id, d => { if (!(d.diario || []).some(z => z.id === nid)) (d.diario = d.diario || []).unshift({ id: nid, quando: edAgora(), tipo: 'Nota', texto: t }); }, 'Anotação rápida em ' + p.nome)) { c.classList.remove('pjm-anotando'); showNote('Anotado no Diário.'); pinta(); } else ok.disabled = false; };
         f.append(inp, ok); return f;
       };
       if (aba === 'resumo') {
@@ -12525,6 +12579,7 @@ function abreProjetosMay(m) {
     pinta();
   });
   tela(m.nome, async c => {
+    telaLista = pilha[pilha.length - 1];
     c.classList.add('pjm-tela'); pjmCarregaFontes(); const sk = skCarga(3); c.append(sk);
     try { D = objetoDe(JSON.parse(await lerArquivo(m.arq))); } catch (e) { sk.textContent = msgErro(e, 'abrir esta tela'); return; }
     sk.remove(); cabecalho({ sub: qt((D.projetos || []).length, 'projeto', 'projetos') });
