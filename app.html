@@ -253,7 +253,11 @@ function linkar(el, txt, dentro) {
   }
   if (i < txt.length) el.append(txt.slice(i));
 }
-function showNote(t, err) { note.textContent = t; note.className = 'note' + (err ? ' err' : ''); note.hidden = !t; noteCopia(t, err); }
+function showNote(t, err) { note.textContent = t; note.className = 'note' + (err ? ' err' : ''); note.hidden = !t; note.em = Date.now(); noteCopia(t, err); }
+// F15 B1: quem busca sozinho (lista, conversa) só apaga o aviso que ele mesmo pôs; aviso alheio fica 30 s e sai na busca seguinte
+const avisoBusca = {};
+function avisaBusca(de, t) { avisoBusca[de] = t; showNote(t, true); }
+function limpaNote(de) { if (!note.hidden && (note.textContent === avisoBusca[de] || !(Date.now() - note.em < 30000))) showNote(''); }
 // A2 (28/12): o #note mora na conversa; com o Menu (#painel) ou outra tela por cima ele fica escondido atrás. Aí vai uma cópia que dá para ver:
 // só o Menu por cima = faixa logo abaixo do título da tela (empurra o conteúdo, não cobre nada); outra camada por cima (formulário, foto, Reels) = faixa fixa embaixo,
 // ou em cima se embaixo ela ficaria sobre um botão. A cópia é aria-hidden: quem fala pro leitor de tela continua sendo só o #note (role=alert). Toque na cópia fecha.
@@ -2297,11 +2301,11 @@ async function carregar() {
     const f = await gh('GET').finally(() => syncEl.classList.remove('on'));
     if (FILE !== arq || gen !== leituraGen) return f;   // trocou de conversa, ou saiu antes de um PUT nosso (traria a caixa sem a mensagem)
     // mesmo sha da última leitura já aplicada na tela: nada mudou, pula decode + parse + comparação (o 304 só poupa a rede, o corpo vem igual)
-    if (!forcar && f.sha && shaLido === arq + '|' + f.sha) { ultimaLeituraOk = Date.now(); marcaCaixaFresca(arq); showNote(''); return f; }
+    if (!forcar && f.sha && shaLido === arq + '|' + f.sha) { ultimaLeituraOk = Date.now(); marcaCaixaFresca(arq); limpaNote('caixa'); return f; }
     let md = ''; try { md = b64decode(f.content); } catch (e2) {}
     const grande = f.encoding === 'none' || (!f.content && f.size > 1000000);   // acima de 1 MB a API devolve o conteúdo vazio
     const avisoGrande = 'Esta conversa passou de 1 MB e o GitHub não entrega o texto dela ao app. Nada foi apagado; as mensagens antigas precisam ser arquivadas.';
-    if (!md && lastItems.length) { try { registraErro('ler a caixa', 'leitura vazia de ' + arq + ' (a tela tinha ' + lastItems.length + ' itens; sha ' + (f.sha || '?') + '): mantida a lista guardada', f.status); } catch (e3) {} if (+store.get('caixa-hora-' + arq)) pintaSelo(document.getElementById('selo-geral'), +store.get('caixa-hora-' + arq)); if (grande) showNote(avisoGrande, true); return f; }   // v832: leitura vazia de arquivo que tinha conteudo nao apaga a lista nem marca dado fresco
+    if (!md && lastItems.length) { try { registraErro('ler a caixa', 'leitura vazia de ' + arq + ' (a tela tinha ' + lastItems.length + ' itens; sha ' + (f.sha || '?') + '): mantida a lista guardada', f.status); } catch (e3) {} if (+store.get('caixa-hora-' + arq)) pintaSelo(document.getElementById('selo-geral'), +store.get('caixa-hora-' + arq)); if (grande) avisaBusca('caixa', avisoGrande); return f; }   // v832: leitura vazia de arquivo que tinha conteudo nao apaga a lista nem marca dado fresco
     if (gravado && gravado.arq === arq && Date.now() < gravado.ate && md && !jaGravado(md, gravado.linhas)) return f;   // API ainda com a versão de antes do PUT
     if (md) ultimaLeitura = { arq, f };
     if (md && arq === GERAL.arq) respostasGeral(md);   // online dos robôs pela última resposta na Geral (May 27/11)
@@ -2309,13 +2313,13 @@ async function carregar() {
     // _raw cobre nome, carimbo, foto, áudio, citação e opções da linha; _linha = posição (Excluir); day = dia herdado/virada
     const same = items.length === lastItems.length && items.every((it, i) => { const o = lastItems[i]; return it._raw === o._raw && it._linha === o._linha && it.text === o.text && it.day === o.day && it.lida === o.lida && it.transcricao === o.transcricao; });
     ultimaLeituraOk = Date.now(); marcaCaixaFresca(arq);
-    if (!forcar && tocando()) { showNote(''); return f; }   // áudio tocando: redesenhar recriava o <audio> e cortava; ao pausar ele busca de novo
+    if (!forcar && tocando()) { limpaNote('caixa'); return f; }   // áudio tocando: redesenhar recriava o <audio> e cortava; ao pausar ele busca de novo
     if (!same || forcar) { forcar = false; if (items.length < shown) shown = items.length; lastItems = items; render(items); if (md) store.set('caixa-' + arq, md); if (!same) ultimaMudanca = Date.now(); }   // guarda a cópia no aparelho
     shaLido = md ? arq + '|' + f.sha : null;   // só depois de aplicar: com áudio tocando (return acima) a próxima leitura ainda redesenha
-    if (grande) { registraErro('ler a caixa', 'conversa grande demais: ' + arq + ' com ' + f.size + ' B veio sem conteúdo'); showNote(avisoGrande, true); } else showNote('');
+    if (grande) { registraErro('ler a caixa', 'conversa grande demais: ' + arq + ' com ' + f.size + ' B veio sem conteúdo'); avisaBusca('caixa', avisoGrande); } else limpaNote('caixa');
     return f;
   }
-  catch (e) { if (FILE === arq) { showNote(msgErro(e, 'ler a caixa'), true); if (lastItems.length) pintaSelo(document.getElementById('selo-geral'), +store.get('caixa-hora-' + arq) || 1); } throw e; }   // v823: a conversa na tela é a cópia guardada: diz de que hora
+  catch (e) { if (FILE === arq) { avisaBusca('caixa', msgErro(e, 'ler a caixa')); if (lastItems.length) pintaSelo(document.getElementById('selo-geral'), +store.get('caixa-hora-' + arq) || 1); } throw e; }   // v823: a conversa na tela é a cópia guardada: diz de que hora
 }
 function marcaCaixaFresca(arq) { store.set('caixa-hora-' + arq, String(Date.now())); pintaSelo(document.getElementById('selo-geral'), 0); }
 
@@ -3331,7 +3335,8 @@ const lemTira = qs => lemGrava(lemFila().filter(x => x !== qs));
 // Fonte única (May, 09/11/2026 14:46): menu/lembretes.json. O app lê ao abrir e a cada troca de conversa; mostra os itens respondido=null da conversa aberta, um por vez; ao responder grava respondido/resposta no JSON.
 let lemArq = [], lemResp = new Set();
 async function lemCarrega() {
-  try { const j = JSON.parse(await lerArquivo('menu/lembretes.json')); lemArq = (j.itens || []).filter(x => x && x.id && x.respondido == null && !lemResp.has(x.id)); } catch (e) { lemArq = []; }
+  try { const j = JSON.parse(await lerArquivo('menu/lembretes.json')); lemArq = (j.itens || []).filter(x => x && x.id && x.respondido == null && !lemResp.has(x.id)); }
+  catch (e) { if (e && e.status === 404) lemArq = []; else registraErro('lembretes: ler', e, e && e.status); }   // F14 B3: falha passageira não apaga os lembretes já lidos
 }
 const lemArqQs = x => { const u = new URLSearchParams(); Object.keys(x).forEach(k => { if (!['conv', 'ops', 'respondido', 'resposta', 'criado', 'id', 'item'].includes(k) && x[k] != null) u.set(k, x[k]); }); if (x.ops) u.set('ops', [].concat(x.ops).join('|')); u.set('conv', x.conv === 'trabalho' ? TRAB.arq : GERAL.arq); u.set('lid', x.id); if (x.t === 'checklist' || x.t === 'chk') u.set('id', x.item || x.id); return u.toString(); };
 const lemTodos = () => { const vistos = new Set(), out = []; [...lemFila(), ...lemArq.filter(x => !lemResp.has(x.id)).map(lemArqQs)].forEach(q => { const k = new URLSearchParams(q).get('lid') || q; if (!vistos.has(k)) { vistos.add(k); out.push(q); } }); return out; };
@@ -3340,8 +3345,8 @@ function trataHashLembrete() {
   let qs = ''; try { qs = decodeURIComponent(location.hash.slice(10)); } catch (e) { qs = location.hash.slice(10); }
   history.replaceState(null, '', location.pathname + location.search);
   const fila = lemFila(); if (qs && !fila.includes(qs)) { fila.push(qs); lemGrava(fila); }
-  const conv = new URLSearchParams(qs).get('conv') || GERAL.arq; /* v821: sem conversa Trabalho; a notificação abre sempre na Geral */
-  document.querySelectorAll('.lem-fundo').forEach(o => o.remove()); mostraProximoLembrete();
+  // F15 M1: popup já aberto (resposta digitada, lote) não é derrubado pela notificação; o tocado fica na vez, quando ela responder ou fechar
+  if (qs) lemChamado = qs; mostraProximoLembrete();
   return true;
 }
 // Lote de fotos (Sigma 13/11 13:50: "47 popups seguidos é castigo"): 3 ou mais perguntas com foto do mesmo lote (id sem o número do fim) viram UM popup que abre uma grade; cada toque grava a resposta no lembretes.json e no fim vai 1 linha de resumo pra Lyra
@@ -3393,6 +3398,7 @@ function lemTelaLote(k, its, trab) {
 const lemMotivo = () => { const e = ultimaFalhaGrava || {}; return chaveVencida || e.status === 401 ? 'a chave venceu: menu, Trocar chave' : navigator.onLine === false ? 'sem internet' : e.status === 409 ? 'outra gravação aconteceu ao mesmo tempo; tentei ' + TENTATIVAS + ' vezes' : e.status === 403 ? 'a chave não tem permissão' : e.status === 404 ? 'o arquivo não foi encontrado' : e.status === 422 ? 'o GitHub não aceitou o pedido' : e.status >= 500 ? 'o GitHub está instável agora' : e.rede ? 'sem conexão com o GitHub' : 'o GitHub não respondeu agora'; };   // v819: motivo em português do que não gravou
 // M1 (F11): o que o popup do lembrete já gravou (pagamento, resposta) e ainda não saiu da fila, por lembrete, guardado no aparelho: tocar de novo não lança em dobro, nem depois de fechar o app
 const lemFeitoMem = {};
+var lemChamado = '';   // F15 M1: lembrete da notificação tocada que ainda não apareceu
 const lemFeitos = () => { let o = {}; try { o = JSON.parse(store.get('lem-feito') || '{}') || {}; } catch (e) { registraErro('lembrete: o que já foi gravado', e, 'formato'); } return Object.assign(o, lemFeitoMem); };
 const lemFeito = k => { const x = lemFeitos()[k]; return x && (x.mes === finChave(new Date()) || Date.now() - x.em < 1728e5) ? x : null; };
 function lemFeitoPoe(k, v) {
@@ -3406,23 +3412,32 @@ function mostraProximoLembrete() {
   const daConv = qs => true;   // v821: todos os lembretes aparecem na Geral
   if (aberto) { if (aberto.dataset.qs && daConv(aberto.dataset.qs)) return; aberto.remove(); }
   const lotes = lemLotes(trab), noLote = new Set(Object.values(lotes).flat().map(x => x.id));
-  const qs = lemTodos().find(q => daConv(q) && !noLote.has(new URLSearchParams(q).get('lid'))), lk = Object.keys(lotes).find(k => !lemLoteAdiado.has(k));
+  const soltos = lemTodos().filter(q => daConv(q) && !noLote.has(new URLSearchParams(q).get('lid'))), idDe = q => new URLSearchParams(q).get('lid') || q;
+  const chamado = lemChamado ? soltos.find(q => idDe(q) === idDe(lemChamado)) : undefined, qs = chamado || soltos[0], lk = chamado ? undefined : Object.keys(lotes).find(k => !lemLoteAdiado.has(k));
   if (!qs && !lk) return;
-  const digitando = (document.activeElement && /TEXTAREA|INPUT/.test(document.activeElement.tagName)) || Date.now() - tecladoFechouEm < 1500;   // teclado aberto: espera ela terminar (Sigma #99/#113, 12/11/2026)
+  const digitando = document.activeElement && /TEXTAREA|INPUT/.test(document.activeElement.tagName);   // teclado aberto: espera ela terminar (Sigma #99/#113, 12/11/2026)
+  if (!digitando && Date.now() - tecladoFechouEm < 1500) { clearTimeout(mostraProximoLembrete.t); mostraProximoLembrete.t = setTimeout(mostraProximoLembrete, 1600); return; }   // F15 B5: teclado acabou de fechar e não há campo em foco: não vem focusout, tenta de novo sozinho
   if (digitando) { if (!mostraProximoLembrete.esperando) { mostraProximoLembrete.esperando = true; document.addEventListener('focusout', () => setTimeout(() => { mostraProximoLembrete.esperando = false; mostraProximoLembrete(); }, 1600), { once: true }); } return; }
   if (lk) { lemPopupLote(lk, lotes[lk], trab); return; }
   const h = new URLSearchParams(qs), conv = h.get('conv') || GERAL.arq;
   const perg = h.get('t') === 'pergunta', tela = perg ? 'Pergunta' : h.get('t') === 'fin' ? 'Finanças' : 'Checklist', cor = perg ? '#7C3AED' : h.get('t') === 'fin' ? '#16A34A' : '#1D4ED8';
+  if (chamado) lemChamado = '';
   let p, ta, gravando = false;
   const esconde = () => p.fecha();   // só esconde, continua na fila
   const bts = elD('div', 'lem-bts'), bt = (txt, cls, fn) => { const b = elD('button', 'pp-op ' + cls, txt); b.type = 'button'; b.dataset.t = txt; b.onclick = () => fn(b); bts.append(b); return b; };
   // pergunta não fecha no toque de fora (era o toque pra baixar o teclado, Sigma #99/#113); com resposta digitada, voltar, Esc e puxar avisam antes; gravando, só o toque fora esconde (como antes)
-  p = abrePopup({ corpo: [elD('small', 'lem-de', 'Lembrete · ' + tela), elD('div', 'pp-perg', h.get('q') || 'Lembrete'), bts], tema: 'lem-fundo', cor, fora: !perg, xDireto: true, rotuloX: 'Fechar o lembrete sem responder', sujo: () => !!ta && !!ta.value.trim(), trava: m => gravando && m !== 'fora' });
+  p = abrePopup({ corpo: [elD('small', 'lem-de', 'Lembrete · ' + tela), elD('div', 'pp-perg', h.get('q') || 'Lembrete'), bts], tema: 'lem-fundo', cor, fora: !perg, xDireto: true, rotuloX: 'Fechar o lembrete sem responder', sujo: () => !!ta && !!ta.value.trim(), trava: m => gravando && m !== 'fora', aoFechar: () => { if (lemChamado && idDe(lemChamado) === idDe(qs)) lemChamado = ''; else if (lemChamado) setTimeout(mostraProximoLembrete, 300); } });
   const ov = p.ov, card = p.card; card.classList.add('lem-card'); ov.dataset.qs = qs; ov.setAttribute('aria-label', 'Lembrete · ' + tela);
   card.append(card.querySelector('button.pp-x'));   // #571: sair sem responder (não marca nada; continua na fila e volta depois); o X fica no fim do cartão
   if (h.get('foto')) {   // pergunta com foto (Lyra 13/11, fotos de Capitólio uma por uma): a foto vem em cima da pergunta, do tamanho da tela; toque amplia
     const fb = elD('button', 'lem-foto esq'); fb.type = 'button'; fb.setAttribute('aria-label', 'Ver a foto maior'); const im = elD('img'); im.alt = 'Foto da pergunta'; fb.append(im); card.querySelector('.pp-perg').before(fb);
-    fotoUrl(h.get('foto'), true).then(u => { im.src = u; im.onload = () => fb.classList.remove('esq'); fb.onclick = () => abreZoom(u, h.get('foto')); }).catch(() => { fb.replaceWith(elD('small', 'lem-de', 'A foto não carregou.')); });
+    const foto = h.get('foto'), carrega = () => { fb.onclick = null; fotoUrl(foto, true).then(u => { im.src = u; im.onload = () => fb.classList.remove('esq'); fb.onclick = () => abreZoom(u, foto); }).catch(e => {   // F15 B3: diz o que houve; o toque tenta de novo
+      const sumiu = !!e && e.status === 404, t = elD('span', 'lote-falha', sumiu ? 'Foto apagada' : 'Não carregou, toca'); t.style.cssText = 'position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:8px;background:#111;color:#fff;font-size:13px';
+      fb.style.position = 'relative'; fb.classList.remove('esq'); fb.classList.add('falhou'); fb.append(t);
+      if (sumiu) return;
+      if (navigator.onLine !== false) registraErro('lembrete: carregar ' + foto, e, e && e.status);
+      fb.onclick = () => { t.remove(); fb.classList.remove('falhou'); fb.classList.add('esq'); carrega(); }; }); };
+    carrega();
   }
   // v819: o lembrete só some DEPOIS que a resposta foi gravada no lembretes.json; falhou = continua na tela, com o motivo, e dá pra tocar de novo (um toque por vez: gravando)
   const libera = () => { gravando = false; card.querySelectorAll('button').forEach(x => { x.disabled = false; if (x.dataset.t) x.textContent = x.dataset.t; }); };
@@ -3860,6 +3875,7 @@ const semMarkdown = t => t.replace(/\[([^\]\n]+)\]\((?:https?:[^)\s]+)\)/g, '$1'
 const caixaCache = {};   // arq -> { sha, md, items } da última leitura
 const parseSeguro = (md, arq) => { try { return parse(md, arq); } catch (e) { return []; } };   // uma caixa com formato ruim não pode derrubar a lista das outras
 function carregaLista(estrito) {
+  if (estrito && carregandoLista) return carregandoLista.catch(() => {}).then(() => carregaLista(true));   // F14 B4: quem confere a chave não herda a busca já em curso, que engole a falha
   return carregandoLista || (carregandoLista = listar(estrito).finally(() => { carregandoLista = null; }));
 }
 async function listar(estrito) {
@@ -3891,10 +3907,10 @@ async function listar(estrito) {
     conversas = [...conversas.filter(c => c.arq === GERAL.arq), ...outras];
     ultimaLista = ultimaLeituraOk = Date.now();
     checaStatus();
-    if (falhou && (!FILE || largo())) showNote(msgErro(falhou, 'atualizar todas as conversas'), true); else showNote('');
+    if (falhou && (!FILE || largo())) avisaBusca('lista', msgErro(falhou, 'atualizar todas as conversas')); else limpaNote('lista');
     if (!FILE || largo()) desenhaLista();
   } catch (e) {
-    if (!FILE) showNote(msgErro(e, 'ler as conversas'), true);
+    if (!FILE) avisaBusca('lista', msgErro(e, 'ler as conversas'));
     if (estrito || e.status === 401) throw e;
   } finally { syncEl.classList.remove('on'); }
 }
