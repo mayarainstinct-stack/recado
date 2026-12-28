@@ -3216,6 +3216,7 @@ function lemTelaLote(k, its, trab) {
     let okR = true; if (n) { const soma = {}; Object.values(resp).forEach(r => { const t = String(r).replace(/\s*\(.*$/, ''); soma[t] = (soma[t] || 0) + 1; }); okR = await gravaLinha(GERAL.arq, '- [' + stamp(new Date()) + '] @Lyra ' + lemLoteTitulo(its) + ' respondi ' + n + ' de ' + its.length + ' fotos no app (' + Object.entries(soma).map(([a, b]) => a + ': ' + b).join(', ') + '); as respostas estão no menu/lembretes.json'); }
     fecha.disabled = false; fecha.textContent = 'Pronto'; if (!okR) { registraErro('lote ' + k, 'não guardei o resumo pra Lyra: ' + lemMotivo()); showNote('Guardei as respostas, mas o resumo não foi (' + lemMotivo() + '). Toca em Pronto de novo.', true); return; }
     tl.remove(); if (n < its.length) lemLoteAdiado.add(k); setTimeout(mostraProximoLembrete, 400); };
+  tl.voltar = async () => { if (fecha.disabled || !await salva()) return; tl.remove(); lemLoteAdiado.add(k); setTimeout(mostraProximoLembrete, 400); };   // voltar = depois: guarda o que ela tocou, sem mandar o resumo
   topo.append(elD('b', '', lemLoteTitulo(its)), cont, fecha); tl.append(topo, grade); conta(); document.body.append(tl);
 }
 const lemMotivo = () => { const e = ultimaFalhaGrava || {}; return chaveVencida || e.status === 401 ? 'a chave venceu: menu, Trocar chave' : navigator.onLine === false ? 'sem internet' : e.status === 409 ? 'outra gravação aconteceu ao mesmo tempo; tentei ' + TENTATIVAS + ' vezes' : e.status === 403 ? 'a chave não tem permissão' : e.status === 404 ? 'o arquivo não foi encontrado' : e.status === 422 ? 'o GitHub não aceitou o pedido' : e.status >= 500 ? 'o GitHub está instável agora' : e.rede ? 'sem conexão com o GitHub' : 'o GitHub não respondeu agora'; };   // v819: motivo em português do que não gravou
@@ -3433,7 +3434,7 @@ mais.onclick = e => { e.stopPropagation(); if (FILE === GERAL.arq || FILE === TR
   if (typeof ocultosConversa !== 'undefined' && ocultosConversa) { [irGeral.hidden, abreMenu.hidden] = ocultosConversa; ocultosConversa = null; } menu.classList.remove('no-painel'); menu.hidden = !menu.hidden; mais.setAttribute('aria-expanded', String(!menu.hidden)); };
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
-  if (!painel.hidden && !document.querySelector('.zoom, .pop')) { document.getElementById('p-voltar').click(); return; }   // painel do Menu: Esc = voltar uma tela
+  if (!painel.hidden && !document.querySelector('.zoom, .pop, .pass-pop, .m3d')) { document.getElementById('p-voltar').click(); return; }   // painel do Menu: Esc = voltar uma tela
   menu.hidden = true; mais.setAttribute('aria-expanded', 'false'); responder(null);
 });
 document.addEventListener('click', e => { if (!menu.contains(e.target)) menu.hidden = true; });
@@ -3956,17 +3957,50 @@ function abrePopup({ titulo, corpo, forma = 'centro', tema = '', cor, x = true, 
   if (foco) foco.focus();
   return { ov, card, fecha };
 }
+// Popups que ainda não usam o abrePopup: o voltar usa o caminho de fechar que cada um já tem, nunca o botão que confirma, apaga ou envia.
+// Botão que recusa sem X = classe volta-nao. Sem caminho conhecido (chave vencida, pergunta nova) = o voltar não aperta nada.
+const VOLTAR_CAMADAS = '.chave-cara, .fixa-pop, .pop, .ficha, .pass-pop, .pol-ov, .zoom, .corte, .m3d, .lote-tela, .rv-tela, .rl-ver, .cart-ov, .sc-comp, .socorro-pop, .gr-folha, .emerg';
+const VOLTAR_XIS = '.pp-x, .f-topo button, .pass-x, .gr-form h4 button';   // X de formulário: com texto escrito, o 2º pedido descarta
+const VOLTAR_SAIDA = ['.volta-nao', '.lem-bts .depois', '.pol-x', '.zx', '.corte-x', '.m3d-x', '.rv-x', '.cart-x', '#np-x', '.sc-x', '.sc-card button'];
+function camadaDeCima() {   // o que está por cima: maior z-index; empate, o último no documento
+  let topo = null, alto = 0;
+  for (const el of document.querySelectorAll(VOLTAR_CAMADAS)) {
+    let some = false; for (let n = el; n; n = n.parentElement) if (n.hidden || n.inert) some = true;   // tela escondida ou a cópia do painel que está descendo
+    const z = +getComputedStyle(el).zIndex || 0;
+    if (!some && (!topo || z >= alto)) { topo = el; alto = z; }
+  }
+  return topo;
+}
+const textoEscrito = el => [...el.querySelectorAll('textarea, input')].filter(i => i.dataset.escreveu && !/^(search|checkbox|radio|range|file|date|time|month|color)$/.test(i.type || '') && i.value.trim()).map(i => i.value).join('\n');
+function voltarNaCamada(el) {
+  const meu = pilhaPopups.find(p => p.ov === el); if (meu) return meu.voltar();
+  if (el.voltar) return el.voltar();   // tela com regra própria (lote de fotos, narração)
+  const tem = c => el.classList.contains(c);
+  if (tem('chave-cara') || tem('emerg') || tem('saindo') || tem('sai')) return;
+  if (tem('cracha-pop')) return (el.querySelector('.ct-exp') || el).click();   // primeiro a explicação, depois o crachá
+  if (tem('ck-busca-pop')) return el.click();
+  const np = el.querySelector('#np-ok'); if (np && np.disabled) return;   // já criando a conversa
+  const xis = el.querySelector(VOLTAR_XIS), bt = xis || VOLTAR_SAIDA.map(s => el.querySelector(s)).find(Boolean);
+  const texto = el.querySelector('.ed-form, .ob-pop') ? '' : textoEscrito(el);   // o formulário e o Anotar já se protegem no próprio X
+  if (texto && el.certo !== texto) {
+    el.certo = xis ? texto : null;
+    const aviso = 'O que você escreveu não foi guardado.' + (xis ? ' Toca no X de novo pra descartar.' : ''), msg = el.querySelector('.sc-msg');   // a folha de recado cobre o aviso do app
+    if (msg) msg.textContent = aviso; else showNote(aviso, true);
+    return;
+  }
+  if (bt && !bt.disabled) bt.click();
+}
 // POPUP-BASE fim
 addEventListener('popstate', () => {   // voltar do navegador (deslizar da borda) = o mesmo voltar do app
   ultimoPop = Date.now();
   if (fechandoPainel) { fechandoPainel = false; return; }
-  if (history.state && history.state.painel && history.state.painel > pilha.length) { try { history.back(); } catch (e) {} return; }   // deslize pra FRENTE (direita pra esquerda no iPhone) refazia uma tela antiga e podia cair no Trabalho (May, 10/11/2026): pra frente não vale, desfaz na hora
-  { const pp = popupDeCima(); if (pp) { if (!painel.hidden && pilha.length) try { history.pushState({ painel: pilha.length }, ''); } catch (e) { registraErro('popup: refazer o passo do voltar', e); } pp.voltar(); return; } }   // v866: popup do abrePopup fecha e a tela de baixo não muda
+  if (history.state && history.state.painel && history.state.painel > pilha.length) { fechandoPainel = true; try { history.back(); } catch (e) { fechandoPainel = false; registraErro('voltar: desfazer o deslize pra frente', e); } return; }   // deslize pra FRENTE (direita pra esquerda no iPhone) refazia uma tela antiga e podia cair no Trabalho (May, 10/11/2026): pra frente não vale, desfaz na hora
   if (painel.hidden || !pilha.length) return;
-  { const pops = document.querySelectorAll('.fixa-pop'), pop = pops[pops.length - 1];   // C4 (28/12): com formulário ou pergunta por cima (são filhos do body, ficam por cima do painel), o voltar trocava a tela por baixo e deixava o formulário aberto em cima de outra tela
-    if (pop) { try { history.pushState({ painel: pilha.length }, ''); } catch (e) {} const x = pop.querySelector('.ed-form') ? pop.querySelector('.pp-x') : null; if (x) x.click(); return; } }   // a tela fica onde está (o passo do histórico é refeito); no formulário o voltar vale como o toque no X (sem nada escrito fecha; com algo escrito pede o 2º toque, M5). Outras perguntas ficam abertas esperando a resposta
+  { const topo = camadaDeCima();   // v866: com popup ou tela cheia por cima, o voltar fecha só o de cima; a tela de baixo fica (o passo do histórico é refeito)
+    if (topo) { try { history.pushState({ painel: pilha.length }, ''); } catch (e) { registraErro('popup: refazer o passo do voltar', e); } voltarNaCamada(topo); return; } }
   pilha.pop(); if (pilha.length) desenhaTela(); else { painelDesce(); painel.hidden = true; painel.classList.remove('tema-diag'); fechouPainel(); }
 });
+document.addEventListener('input', e => { if (e.target && e.target.dataset) e.target.dataset.escreveu = '1'; }, true);   // o voltar não descarta calado o que ela digitou
 document.getElementById('p-anotar').onclick = () => { const caminho = pilha.map(p => p[0]).filter((x, i) => !(i === 0 && x === 'Menu')).join(' > ') || pTit.textContent; const dest = destinoNota(); recadoPop(caminho, nomeRobo(dest), (GRUPO[dest] || {}).cor); };   // o lápis vale em toda tela filha, com o caminho (ex.: Saúde > Perguntas pro médico); no Trabalho vai pra caixas/trabalho.md
 { let bx = null, by = 0;   // arrastar da borda esquerda pra direita = voltar, igual o iPhone
   painel.addEventListener('touchstart', e => { const t = e.touches[0]; bx = t.clientX < 28 ? t.clientX : null; by = t.clientY; }, { passive: true });
@@ -4196,7 +4230,7 @@ function esperaReligar(pc, id, robo, msg, reenvia, fim) {   // v726 04/12/2026: 
     if (!v) return acaba('Não deu: ' + res.replace(/^recusado\s*\|?\s*/, '') + '.', true);
     const porque = v[1].replace(/ultima acao/g, 'última ação').replace(/\(ha /g, '(há ');
     acaba(nome + ' está vivo: ' + porque + '.');
-    const ov = elD('div', 'fixa-pop'), card = elD('div', 'pp-card'), ops = elD('div', 'pp-ops'), sim = elD('button', 'pp-op', 'Reiniciar mesmo assim'), nao = elD('button', 'pp-op rec', 'Deixa');   /* Sigma 12:17: o destaque é o Deixa, o popup existe pra evitar o reinício */ sim.type = nao.type = 'button'; ops.style.marginTop = '16px';
+    const ov = elD('div', 'fixa-pop'), card = elD('div', 'pp-card'), ops = elD('div', 'pp-ops'), sim = elD('button', 'pp-op', 'Reiniciar mesmo assim'), nao = elD('button', 'pp-op rec volta-nao', 'Deixa');   /* Sigma 12:17: o destaque é o Deixa, o popup existe pra evitar o reinício */ sim.type = nao.type = 'button'; ops.style.marginTop = '16px';
     const fecha = () => ov.remove(); nao.onclick = fecha; ov.onclick = e => { if (e.target === ov) fecha(); }; sim.onclick = () => { fecha(); reenvia(); };
     ops.append(sim, nao); card.append(elD('div', 'pp-perg', nome + ' está vivo: ' + porque + '. Reiniciar mesmo assim?'), ops); ov.append(card); document.body.append(ov);
   };
@@ -4227,7 +4261,7 @@ function botaoReligar(p, d) {
   };
   mostra();
   b.onclick = () => {   // pergunta no popup do app, não no confirm() nativo (Sigma #375)
-    const ov = elD('div', 'fixa-pop'), card = elD('div', 'pp-card'), ops = elD('div', 'pp-ops'), sim = elD('button', 'pp-op rec', 'Reiniciar'), nao = elD('button', 'pp-op', 'Agora não'); sim.type = nao.type = 'button'; ops.style.marginTop = '16px';
+    const ov = elD('div', 'fixa-pop'), card = elD('div', 'pp-card'), ops = elD('div', 'pp-ops'), sim = elD('button', 'pp-op rec', 'Reiniciar'), nao = elD('button', 'pp-op volta-nao', 'Agora não'); sim.type = nao.type = 'button'; ops.style.marginTop = '16px';
     const fecha = () => ov.remove(); nao.onclick = fecha; ov.onclick = e => { if (e.target === ov) fecha(); }; sim.onclick = () => { fecha(); religa(); };
     ops.append(nao, sim); card.append(elD('div', 'pp-perg', 'Reiniciar o ' + robo + ' agora?'), elD('p', 'p-nota', 'A sessão dele será fechada e aberta de novo.'), ops); ov.append(card); document.body.append(ov);
   };
@@ -6519,8 +6553,8 @@ function abreMusica(m) {
     const ET = d.etapas || ['Ideia', 'Rascunho', 'Gravar', 'Mixar', 'Finalizar'], vivos = sec => d.itens.filter(i => i.secao === sec && !i.apagado && !(sec === 'ideia' && i.virou));   // 5d (#449): ideia que virou música sai da lista, dos chips, do Vai pra e da contagem
     let aba = store.get('mus-aba') || 'pratica', cuSub = store.get('mus-cuidar') || 'vitrine';
     const NE = ET.length, ABA_ORD = ['pratica', 'setup', 'manut', 'musica', 'ideia', 'painel'], ROT_ABA = { painel: 'Resumo', musica: 'Músicas', pratica: 'Tocar', manut: 'Cuidar', setup: 'Setup', ideia: 'Ideias' }, ICO_ABA = { painel: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 15a8 8 0 0 1 16 0"/><path d="M12 15l4-5"/><path d="M4 19h16"/></svg>', musica: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>', pratica: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l4 18H5z"/><path d="M12 16l5-9"/><path d="M8 16h8"/></svg>', manut: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.8-3.8a6 6 0 0 1-7.9 7.9l-6.9 6.9a2.1 2.1 0 0 1-3-3l6.9-6.9a6 6 0 0 1 7.9-7.9z"/></svg>', setup: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="12" r="3"/><path d="M15 9h3M15 12h3M15 15h3"/></svg>', ideia: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg>' }, rolagem = {};   // 2a do JWA (25/11): ícone por aba, deslizar troca de seção e cada aba guarda a rolagem
-    const confirma = (perg, nota, rotSim, fn, rotNao, fnNao) => { const ov = elD('div', 'fixa-pop'), card = elD('div', 'pp-card'), ops = elD('div', 'pp-ops'), sim = elD('button', 'pp-op rec', rotSim), nao = elD('button', 'pp-op', rotNao || 'Agora não'); sim.type = nao.type = 'button'; ops.style.marginTop = '16px'; const fecha = () => ov.remove(); nao.onclick = () => { fecha(); if (fnNao) fnNao(); }; ov.onclick = e => { if (e.target === ov) { fecha(); if (fnNao) fnNao(); } }; sim.onclick = () => { fecha(); fn(); }; ops.append(nao, sim); card.append(elD('div', 'pp-perg', perg), elD('p', 'p-nota', nota), ops); ov.append(card); document.body.append(ov); };   // 5d: confirma antes (Virar música, Volta a ideia)
-    const confirmaApagar = (nome, fn) => { const ov = elD('div', 'fixa-pop'), card = elD('div', 'pp-card'), ops = elD('div', 'pp-ops'), sim = elD('button', 'pp-op rec', 'Apagar'), nao = elD('button', 'pp-op', 'Agora não'); sim.type = nao.type = 'button'; ops.style.marginTop = '16px'; const fecha = () => ov.remove(); nao.onclick = fecha; ov.onclick = e => { if (e.target === ov) fecha(); }; sim.onclick = () => { fecha(); fn(); }; ops.append(nao, sim); card.append(elD('div', 'pp-perg', 'Apagar ' + nome + '?'), elD('p', 'p-nota', 'Some da tela e fica guardado; dá pra desfazer logo depois.'), ops); ov.append(card); document.body.append(ov); };   // excluir pede confirmação ANTES (texto da May, item 13)
+    const confirma = (perg, nota, rotSim, fn, rotNao, fnNao) => { const ov = elD('div', 'fixa-pop'), card = elD('div', 'pp-card'), ops = elD('div', 'pp-ops'), sim = elD('button', 'pp-op rec', rotSim), nao = elD('button', 'pp-op volta-nao', rotNao || 'Agora não'); sim.type = nao.type = 'button'; ops.style.marginTop = '16px'; const fecha = () => ov.remove(); nao.onclick = () => { fecha(); if (fnNao) fnNao(); }; ov.onclick = e => { if (e.target === ov) { fecha(); if (fnNao) fnNao(); } }; sim.onclick = () => { fecha(); fn(); }; ops.append(nao, sim); card.append(elD('div', 'pp-perg', perg), elD('p', 'p-nota', nota), ops); ov.append(card); document.body.append(ov); };   // 5d: confirma antes (Virar música, Volta a ideia)
+    const confirmaApagar = (nome, fn) => { const ov = elD('div', 'fixa-pop'), card = elD('div', 'pp-card'), ops = elD('div', 'pp-ops'), sim = elD('button', 'pp-op rec', 'Apagar'), nao = elD('button', 'pp-op volta-nao', 'Agora não'); sim.type = nao.type = 'button'; ops.style.marginTop = '16px'; const fecha = () => ov.remove(); nao.onclick = fecha; ov.onclick = e => { if (e.target === ov) fecha(); }; sim.onclick = () => { fecha(); fn(); }; ops.append(nao, sim); card.append(elD('div', 'pp-perg', 'Apagar ' + nome + '?'), elD('p', 'p-nota', 'Some da tela e fica guardado; dá pra desfazer logo depois.'), ops); ov.append(card); document.body.append(ov); };   // excluir pede confirmação ANTES (texto da May, item 13)
     const PRATICOU = [['musica', 'Música'], ['exercicio', 'Exercício'], ['tecnica', 'Técnica'], ['improviso', 'Improviso']], COMO = [['ruim', 'Ruim'], ['ok', 'Ok'], ['boa', 'Boa'], ['otima', 'Ótima']];
     const formPratica = (x, inst, equip, dur, aoGuardar) => {   // fase 3a: as 5 perguntas do fim da sessão (instrumento, o que praticou, quanto durou, como foi, obs); dur vem do cronômetro
       const ov = elD('div', 'fixa-pop tm-pr-pop'), card = elD('div', 'pp-card tm-pr-card'), xb = elD('button', 'pp-x'); xb.type = 'button'; xb.innerHTML = icone('close'); xb.setAttribute('aria-label', 'Fechar');
@@ -6668,7 +6702,7 @@ function abreMusica(m) {
       str(0, 'RIFF'); dv.setUint32(4, 36 + mono.length * 2, true); str(8, 'WAVEfmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true); dv.setUint32(24, R, true); dv.setUint32(28, R * 2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true); str(36, 'data'); dv.setUint32(40, mono.length * 2, true);
       mono.forEach((v, i) => dv.setInt16(44 + i * 2, Math.max(-1, Math.min(1, v)) * 32767, true)); return new Blob([dv], { type: 'audio/wav' });
     };
-    const pergunta = (perg, sim, fn) => { const ov = elD('div', 'fixa-pop tm-gp-conf'), card = elD('div', 'pp-card'), ops = elD('div', 'pp-ops'), si = elD('button', 'pp-op rec', sim), nao = elD('button', 'pp-op', 'Voltar'); si.type = nao.type = 'button'; ops.style.marginTop = '16px'; const fecha = () => ov.remove(); nao.onclick = fecha; ov.onclick = e => { if (e.target === ov) fecha(); }; si.onclick = () => { fecha(); fn(); }; ops.append(nao, si); card.append(elD('div', 'pp-perg', perg), ops); ov.append(card); document.body.append(ov); };   // popup em cima do painel, com mais margem
+    const pergunta = (perg, sim, fn) => { const ov = elD('div', 'fixa-pop tm-gp-conf'), card = elD('div', 'pp-card'), ops = elD('div', 'pp-ops'), si = elD('button', 'pp-op rec', sim), nao = elD('button', 'pp-op volta-nao', 'Voltar'); si.type = nao.type = 'button'; ops.style.marginTop = '16px'; const fecha = () => ov.remove(); nao.onclick = fecha; ov.onclick = e => { if (e.target === ov) fecha(); }; si.onclick = () => { fecha(); fn(); }; ops.append(nao, si); card.append(elD('div', 'pp-perg', perg), ops); ov.append(card); document.body.append(ov); };   // popup em cima do painel, com mais margem
     const semGuarda = new Set(), guardaMus = async (id, blob) => { const ok = await Promise.race([guardaAudio(id, blob), new Promise(r => setTimeout(() => r(false), 8000))]); if (!ok) semGuarda.add(id); return ok; };   // MU4: áudio que o aparelho não guardou (ou não respondeu em 8 s) fica marcado e avisa
     const sobeGrav = async id => {   // sobe o áudio, grava em gravacoes[] e só então solta do aparelho; falhou = fica guardado com "Tentar de novo"
       let p = pendMus().find(x => x.id === id); if (!p || subindo.has(id)) return; subindo.add(id); pinta();
@@ -10898,7 +10932,7 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
       const env = elD('section', 'dbx-envio'); raiz.append(env);
       const cam = elD('div', 'dbx-cam'); raiz.append(cam);
       const lista = elD('div', 'dbx-lista'); lista.append(skCarga()); raiz.append(lista);
-      const sai = bt('dbx-sair', 'Sair do Dropbox', () => { const ov = elD('div', 'fixa-pop'), card = elD('div', 'pp-card'), ops = elD('div', 'pp-ops'), nao = bt('pp-op', 'Agora não', () => ov.remove()), sim = bt('pp-op rec', 'Sair', async () => { ov.remove(); try { await dbxApi('auth/token/revoke'); } catch (e) {} store.set('dbx-tok', ''); store.set('dbx-pasta', ''); dbxEnvio = null; pinta(); }); ops.style.marginTop = '16px'; ops.append(nao, sim); card.append(elD('div', 'pp-perg', 'Sair do Dropbox?'), elD('p', 'p-nota', 'A chave sai deste aparelho. Os arquivos continuam no Dropbox.'), ops); ov.append(card); ov.onclick = e => { if (e.target === ov) ov.remove(); }; document.body.append(ov); });
+      const sai = bt('dbx-sair', 'Sair do Dropbox', () => { const ov = elD('div', 'fixa-pop'), card = elD('div', 'pp-card'), ops = elD('div', 'pp-ops'), nao = bt('pp-op volta-nao', 'Agora não', () => ov.remove()), sim = bt('pp-op rec', 'Sair', async () => { ov.remove(); try { await dbxApi('auth/token/revoke'); } catch (e) {} store.set('dbx-tok', ''); store.set('dbx-pasta', ''); dbxEnvio = null; pinta(); }); ops.style.marginTop = '16px'; ops.append(nao, sim); card.append(elD('div', 'pp-perg', 'Sair do Dropbox?'), elD('p', 'p-nota', 'A chave sai deste aparelho. Os arquivos continuam no Dropbox.'), ops); ov.append(card); ov.onclick = e => { if (e.target === ov) ov.remove(); }; document.body.append(ov); });
       const pe = elD('div', 'dbx-pe'); raiz.append(sai, pe);   // botão principal embaixo à direita, na mão direita (regra dela, Sigma 16:31)
       const pintaEspaco = () => { if (!esp) return; const usa = esp.used, tot = (esp.allocation && esp.allocation.allocated) || 0, pc = tot ? Math.min(100, usa / tot * 100) : 0; topo.querySelector('b').textContent = dbxTam(usa) + ' de ' + (tot ? dbxTam(tot) : '?') + (tot ? ' · sobram ' + dbxTam(Math.max(0, tot - usa)) : ''); cheio.style.width = pc.toFixed(1) + '%'; topo.classList.toggle('quase', pc >= 90); };
       const pintaEnvio = () => {
@@ -11028,7 +11062,7 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
         const pn = rlProjetos().find(x => x.id === id); if (pn) rlAbre(pn);
       });
       inp.onkeydown = e => { if (e.key === 'Enter') sim.click(); }; inp.oninput = () => { msg.textContent = ''; };
-      ops.style.marginTop = '16px'; ops.append(bt('pp-op', 'Agora não', () => ov.remove()), sim); card.append(elD('div', 'pp-perg', 'Projeto novo'), inp, msg, ops); ov.append(card); ov.onclick = e => { if (e.target === ov) ov.remove(); }; document.body.append(ov); inp.focus();
+      ops.style.marginTop = '16px'; ops.append(bt('pp-op volta-nao', 'Agora não', () => ov.remove()), sim); card.append(elD('div', 'pp-perg', 'Projeto novo'), inp, msg, ops); ov.append(card); ov.onclick = e => { if (e.target === ov) ov.remove(); }; document.body.append(ov); inp.focus();
     };
     const RL_TIPO = { editando: 'reel', postado: 'reel', recursos: 'recurso' }, RL_TX = { editando: ['Editando', 'Reel e story em andamento. Toca pra ver e aprovar.', 'Nada em edição. Toca em Novo projeto pra começar a narração e a legenda antes do vídeo.'], postado: ['Postado', 'O que já foi pro Instagram, mais novo em cima.', 'Nada postado ainda. Abre um projeto e toca em Postei.'], recursos: ['Recursos', 'Vinheta, logo e loop pra usar dentro dos vídeos.', 'Nenhum recurso ainda.'] };   // #552 (May 30/11 22:49): Reels e Stories viraram Editando e Postado; o "tipo" segue no reels.json (sem tipo = reel) e vira etiqueta no card (Sigma 23:15)
     const rlPost = p => { const v = ((RM && RM.postados) || {})[p.id]; return v === undefined ? p.postado || null : v || null; };   // #552: "Postei" dela vai no reels-may.json (postados[id]); o reels.json pode trazer postado: "sem data" dos já postados antes do botão
@@ -11059,7 +11093,7 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
       const b = bt('rl-bt rec rl-limpa', '', () => {
         const ov = elD('div', 'fixa-pop rl-pop'), card = elD('div', 'pp-card'), ops = elD('div', 'pp-ops'); ov.style.setProperty('--c', '#D6245F'); rlTema(ov);
         const sim = bt('pp-op rec', 'Apagar', async () => { ov.remove(); b.disabled = true; b.replaceChildren(elD('b', '', 'Limpando...')); await Promise.all(out.map(x => c.delete(x.k).catch(() => {}))); Object.keys(rlVideos).forEach(k => { try { URL.revokeObjectURL(rlVideos[k]); } catch (e) {} delete rlVideos[k]; }); const ok = elD('p', 'rl-limpa-ok'); ok.append(elD('b', '', rlTamTx(tot) + ' livres'), elD('small', '', 'no celular')); ok.setAttribute('role', 'status'); rlSai(b, () => { lugar.replaceChildren(ok); setTimeout(() => { if (ok.isConnected) rlSai(ok, rlLimpa); }, 4000); }); });
-        ops.style.marginTop = '16px'; ops.append(bt('pp-op', 'Agora não', () => ov.remove()), sim); card.append(elD('div', 'pp-perg', 'Apagar do celular ' + (out.length === 1 ? 'o vídeo baixado' : 'os ' + out.length + ' vídeos baixados') + ' (' + rlTamTx(tot) + ')?'), elD('p', 'p-nota', 'O Estúdio fica igual; os salvos em HD ficam em Arquivos > Downloads e saem por lá.'), ops); ov.append(card); ov.onclick = e => { if (e.target === ov) ov.remove(); }; document.body.append(ov);
+        ops.style.marginTop = '16px'; ops.append(bt('pp-op volta-nao', 'Agora não', () => ov.remove()), sim); card.append(elD('div', 'pp-perg', 'Apagar do celular ' + (out.length === 1 ? 'o vídeo baixado' : 'os ' + out.length + ' vídeos baixados') + ' (' + rlTamTx(tot) + ')?'), elD('p', 'p-nota', 'O Estúdio fica igual; os salvos em HD ficam em Arquivos > Downloads e saem por lá.'), ops); ov.append(card); ov.onclick = e => { if (e.target === ov) ov.remove(); }; document.body.append(ov);
       });
       b.append(elD('b', '', 'Limpar vídeos'), elD('small', '', rlTamTx(tot) + ' no celular')); b.setAttribute('aria-label', 'Limpar do celular ' + out.length + (out.length === 1 ? ' vídeo baixado, ' : ' vídeos baixados, ') + rlTamTx(tot)); if (atual && atual.classList.contains('rl-limpa') && !atual.disabled) { b.classList.add('rl-fica'); atual.replaceWith(b); } else if (!atual) lugar.replaceChildren(b); else if (atual.classList.contains('rl-limpa-zero')) rlSai(atual, () => lugar.replaceChildren(b));
     };
@@ -11114,7 +11148,7 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
     const rlAjuste = (p, t, repinta) => {
       const ov = elD('div', 'fixa-pop rl-pop'), card = elD('div', 'pp-card'), ops = elD('div', 'pp-ops'), ta = elD('textarea', 'rl-ta'); ov.style.setProperty('--c', '#D6245F'); rlTema(ov); ta.placeholder = 'Ex.: música mais baixa na fala, trocar a capa'; ta.setAttribute('aria-label', 'O que ajustar');
       const sim = bt('pp-op rec', 'Mandar', () => { const n = ta.value.trim().replace(/\s+/g, ' '); if (!n) { ta.focus(); return; } ov.remove(); rlGrava(p, t, { status: 'ajuste', quando: edAgora(), nota: n }, repinta); });
-      ops.style.marginTop = '16px'; ops.append(bt('pp-op', 'Agora não', () => ov.remove()), sim); card.append(elD('div', 'pp-perg', 'O que ajustar?'), ta, ops); ov.append(card); ov.onclick = e => { if (e.target === ov) ov.remove(); }; document.body.append(ov); ta.focus();
+      ops.style.marginTop = '16px'; ops.append(bt('pp-op volta-nao', 'Agora não', () => ov.remove()), sim); card.append(elD('div', 'pp-perg', 'O que ajustar?'), ta, ops); ov.append(card); ov.onclick = e => { if (e.target === ov) ov.remove(); }; document.body.append(ov); ta.focus();
     };
     const rlCopia = s => { const velho = () => { try { const ta = elD('textarea'); ta.value = s; ta.style.cssText = 'position:fixed;top:-9999px;left:-9999px'; document.body.append(ta); ta.focus(); ta.select(); document.execCommand('copy'); ta.remove(); } catch (e) { showNote('Não copiou. Segura o dedo no texto pra selecionar.', true); } }; try { navigator.clipboard.writeText(s).catch(velho); } catch (e) { velho(); } showNote('Copiada'); };   // Safari do iPhone: writeText direto no toque, sem await antes
     const rlEdita = (p, repinta) => {
@@ -11125,7 +11159,7 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
         if (!nv) { showNote(msgGrava('guardar a legenda'), true); return; }
         RM = nv; repinta(); gravaLinha(GERAL.arq, '- [' + stamp(new Date()) + '] @' + (p.legenda.dono || 'Orfeu') + ' Legenda editada no Estúdio de criação (' + p.titulo + '): ' + n.replace(/\s+/g, ' '));
       });
-      ops.style.marginTop = '16px'; ops.append(bt('pp-op', 'Agora não', () => ov.remove()), sim); card.append(elD('div', 'pp-perg', 'Editar a legenda'), ta, ops); ov.append(card); ov.onclick = e => { if (e.target === ov) ov.remove(); }; document.body.append(ov); ta.focus();
+      ops.style.marginTop = '16px'; ops.append(bt('pp-op volta-nao', 'Agora não', () => ov.remove()), sim); card.append(elD('div', 'pp-perg', 'Editar a legenda'), ta, ops); ov.append(card); ov.onclick = e => { if (e.target === ov) ov.remove(); }; document.body.append(ov); ta.focus();
     };
     const rlLinha = (p, t, repinta) => {
       const L = elD('section', 'rl-lin'), top = elD('div', 'rl-lin-top'), tx = elD('div'), d = rlDec(p, t), ver = (t || p.video).versao, lg = t && t.id === 'legenda', ed = lg && ((RM && RM.legendas) || {})[p.id];
@@ -11186,7 +11220,7 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
         fecha();
       };
       const esc = e => { if (e.key === 'Escape') { e.stopImmediatePropagation(); sair(); } };
-      addEventListener('keydown', esc, true); xb.onclick = sair;
+      addEventListener('keydown', esc, true); xb.onclick = sair; ov.voltar = () => { if (vivo && !rec) sair(); };   // gravando: o voltar não corta a gravação
       const ouvirBt = (tm, k) => { const ou = bt('rl-bt rl-nar-ouvir', 'Ouvir ' + k, () => { const era = ouvindo && ouvindo._bt === ou; paraOuvir(); tomadasEl.querySelectorAll('.rl-nar-ouvir').forEach((b, i) => { b.textContent = 'Ouvir ' + (i + 1); }); if (era) return; ouvindo = new Audio(URL.createObjectURL(tm.blob)); ouvindo._bt = ou; ouvindo.onended = () => { paraOuvir(); ou.textContent = 'Ouvir ' + k; }; v.muted = true; v.currentTime = 0; v.play().catch(() => {}); ouvindo.play().catch(() => {}); ou.textContent = 'Parar ' + k; }); return ou; };
       const tomadasEl = elD('div', 'rl-nar-tomadas');
       const pinta = fase => {
@@ -11380,7 +11414,7 @@ function cartSemBorda(url) {   // devolve a foto sem a moldura cinza; se o corte
     im.src = url; }));
 }
 async function abreCarteirinha(arq) {   // May 11/11: abre direto o CARTÃO DA FRENTE, tela cheia, sem mais nenhum dado; ela vira o celular e entrega. #437 (May 24/11 11:16): o mesmo visor é o atalho da tela inicial e da Saúde
-  const ov = document.createElement('div'); ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-label', 'Carteirinha Unimed');
+  const ov = document.createElement('div'); ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-label', 'Carteirinha Unimed'); ov.className = 'cart-ov';
   ov.style.cssText = 'position:fixed;inset:0;z-index:9999;background:#fff;display:grid;place-items:center;overflow:hidden;touch-action:none';
   const im = document.createElement('img'); im.alt = 'Carteirinha Unimed (frente)';
   const ajusta = () => { const W = innerWidth, H = innerHeight, retrato = H > W; im.style.cssText = retrato ? 'position:absolute;left:50%;top:50%;width:' + Math.min(H - 40, (W - 24) * 1.5) + 'px;height:auto;transform:translate(-50%,-50%) rotate(90deg);image-rendering:auto' : 'max-width:96vw;max-height:92vh'; };
