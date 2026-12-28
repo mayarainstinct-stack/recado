@@ -2858,10 +2858,11 @@ function cbAcha(items, termo) {   // mais recente primeiro
   const res = [], vistos = {};   // vistos: entre mensagens idênticas, n diz qual é, contando do começo
   items.forEach(it => {
     const texto = cbLimpa(it.text), fala = cbLimpa(it.transcricao), quem = cbQuem(it);
-    const campo = SEM_ACENTO(texto).includes(q) ? 'texto' : SEM_ACENTO(fala).includes(q) ? 'fala' : SEM_ACENTO(quem + (it.from === 'may' ? ' May' : '')).includes(q) ? 'quem' : '';
+    const a = it.arquivo, anexo = a ? (a.rotulo || '').split(' · ')[0] || String(a.caminho || '').split('/').pop() : '';   // o nome que o balão mostra
+    const campo = SEM_ACENTO(texto).includes(q) ? 'texto' : SEM_ACENTO(fala).includes(q) ? 'fala' : SEM_ACENTO(anexo).includes(q) ? 'arquivo' : SEM_ACENTO(quem + (it.from === 'may' ? ' May' : '')).includes(q) ? 'quem' : '';
     if (!campo) return;
     const k = cbId(it), n = vistos[k] || 0; vistos[k] = n + 1;
-    res.push({ it, k, n, quem, campo, trecho: campo === 'fala' ? fala : texto || fala || (it.fotos && it.fotos.length > 1 ? 'Álbum de fotos' : it.foto ? (/\.(mp4|mov|webm)$/i.test(it.foto) ? 'Vídeo' : 'Foto') : it.audio ? 'Áudio' : it.arquivo ? it.arquivo.rotulo || 'Arquivo' : '') });
+    res.push({ it, k, n, quem, campo, trecho: campo === 'fala' ? fala : campo === 'arquivo' ? anexo : texto || fala || (it.fotos && it.fotos.length > 1 ? 'Álbum de fotos' : it.foto ? (/\.(mp4|mov|webm)$/i.test(it.foto) ? 'Vídeo' : 'Foto') : it.audio ? 'Áudio' : it.arquivo ? it.arquivo.rotulo || 'Arquivo' : '') });
   });
   return res.reverse();
 }
@@ -2919,7 +2920,7 @@ function abreBuscaConversa() {   // mesmo jeito da busca do Estúdio: campo no a
     b.type = 'button';
     const nome = elD('span', 'cb-quem'); if (r.campo === 'quem') nome.append(elD('b', 'cb-achou', r.quem)); else nome.textContent = r.quem;
     topo.append(nome, elD('span', 'cb-quando', ((r.it.day || '') + ' ' + (r.it.time || '')).trim()));
-    if (r.campo === 'fala') tx.append('Áudio: ');
+    if (r.campo === 'fala') tx.append('Áudio: '); else if (r.campo === 'arquivo') tx.append('Arquivo: ');
     tx.append(a); if (m) tx.append(elD('b', 'cb-achou', m)); tx.append(z);
     b.append(topo, tx);
     b.onclick = () => { const teclado = document.activeElement === cx; cx.blur(); fecha(); setTimeout(() => cbVai(r, arq), teclado ? 300 : 0); };   // com o teclado aberto a conversa ainda está baixinha: espera ele descer pra centralizar
@@ -2927,7 +2928,7 @@ function abreBuscaConversa() {   // mesmo jeito da busca do Estúdio: campo no a
   };
   const mostra = () => {
     const termo = cx.value.trim(); res.replaceChildren(); res.scrollTop = 0;
-    if (cbLimpa(termo).length < CB_MIN) { res.append(elD('p', 'cb-dica', 'Digite pelo menos 2 letras. Procura no texto, nos áudios e no nome de quem falou.')); return; }
+    if (cbLimpa(termo).length < CB_MIN) { res.append(elD('p', 'cb-dica', 'Digite pelo menos 2 letras. Procura no texto, nos áudios, no nome dos arquivos e de quem falou.')); return; }
     if (!lastItems.length) { res.append(elD('p', 'cb-dica', 'A conversa ainda não carregou. Espere um instante e digite de novo.')); return; }
     const achados = cbAcha(lastItems, termo);
     if (!achados.length) { res.append(elD('p', 'cb-dica', 'Nada com "' + termo + '".')); antigas(); return; }
@@ -10077,6 +10078,16 @@ function dataDe(rot) {   // "04/11", "~29/10", "13/02/2027", "05/11 (qui) 10h" �
   const m = rot.match(/(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?/); if (!m) return null;
   const hoje = new Date(); return new Date(+(m[3] || hoje.getFullYear()), +m[2] - 1, +m[1]);
 }
+// Dia do compromisso: o ano vem do campo data (AAAA-MM-DD), porque o rótulo sai sem ano e em janeiro o "30/12" pulava um ano.
+// Dia e mês vêm do rótulo quando ele tem: é o que está escrito na tela, mesmo que alguém tenha mudado só ele no arquivo. Sem data no campo, vale o rótulo.
+function agDia(rot, data) {
+  const iso = String(data || '').match(/^(\d{4})-(\d\d)-(\d\d)$/); if (!iso) return dataDe(rot);
+  const base = new Date(+iso[1], iso[2] - 1, +iso[3]), m = rot.match(/(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?/);
+  if (!m || +m[2] < 1 || +m[2] > 12) return base;
+  const d = new Date(+(m[3] || iso[1]), m[2] - 1, +m[1]), dif = (d - base) / 864e5;
+  if (!m[3] && Math.abs(dif) > 183) d.setFullYear(d.getFullYear() - Math.sign(dif));   // rótulo "05/01" com data em dezembro é o janeiro seguinte
+  return d;
+}
 const TIPOS_AG = [['saude', 'Saúde', '#F43F5E', /consulta|m[ée]dic|psiquiatra|postinho|exame|guia|laudo|unimed|cirurgia|pesar|barriga|rem[ée]dio|dentista/i], ['viagem', 'Viagem', '#3B82F6', /[ôo]nibus|rodovi[áa]ria|passage|embarque|viagem|uber|voo/i], ['trabalho', 'Trabalho', '#8B5CF6', /adriano|empresa|hora extra|f[ée]rias|servi[çc]o|trabalh/i], ['dinheiro', 'Dinheiro', '#F59E0B', /pagamento|reembolso|pix|\bc6\b|vence|boleto|parcela/i], ['familia', 'Família e casa', '#10B981', /anivers[áa]rio|ch[áa] de|churrasco|festa|visita|m[ãa]e|pai\b/i]];
 const tipoAg = t => TIPOS_AG.find(x => x[3].test(t)) || ['outro', 'Outros', '#94A3B8'];   // a cor de cada compromisso (May 21:37)
 function montaCalendario(cal, c, opc) {   // opc (Agenda do Trabalho): { marcas: {AAAA-MM-DD: [cores]}, validos: [dias da semana], sel, aoEscolher(chave) } reaproveita o mesmo calendário sem filtrar cartões
@@ -10185,7 +10196,7 @@ function swModeloPessoal(F, ref, ass) {
   const dias = []; for (let k = 0; k < 7; k++) { const dt = new Date(seg); dt.setDate(seg.getDate() + k); dias.push({ dd: String(dt.getDate()).padStart(2, '0') + '/' + String(dt.getMonth() + 1).padStart(2, '0'), chave: swChave(dt), sem: SW_SEM[SW_DOW[dt.getDay()]], folga: '', linhas: [] }); }
   const sem = [], fim = dias[6];
   (F.secoes || []).flatMap(s => s.itens || []).filter(i => !i.apagado).forEach(i => {
-    const txt = (i.texto || '').replace(/\*\*/g, '').trim(), f = i.feito ? { ok: true, texto: txt } : swFeito(txt), a = ass(i, txt), d = dataDe(i.rotulo || ''), hm = (i.rotulo || '').match(/\b(\d{1,2})h(\d{2})?/), hora = hm ? hm[1].padStart(2, '0') + ':' + (hm[2] || '00') : '';
+    const txt = (i.texto || '').replace(/\*\*/g, '').trim(), f = i.feito ? { ok: true, texto: txt } : swFeito(txt), a = ass(i, txt), d = agDia(i.rotulo || '', i.data), hm = (i.rotulo || '').match(/\b(\d{1,2})h(\d{2})?/), hora = hm ? hm[1].padStart(2, '0') + ':' + (hm[2] || '00') : '';
     const l = { hora: hora || 'Dia todo', tag: a[1], texto: f.texto, cor: a[2], ok: f.ok };
     const dia = d && dias.find(x => x.chave === swChave(d)); if (dia) dia.linhas.push(l); else if (!d && !f.ok) sem.push({ ...l, hora: 'Sem data' });
   });
@@ -10333,23 +10344,49 @@ function agRotulo(data, hora, comAno) {
   return p.join(' ');
 }
 function agHora(t) { const m = String(t || '').trim().match(/^([01]?\d|2[0-3])(?:h|:)([0-5]\d)?$/); return m ? pad(+m[1]) + ':' + (m[2] || '00') : ''; }   // "9h", "05h40", "16:00" -> campo de hora
+// O "quando" escrito à mão: onde está o dia (com o dia da semana) e a hora (com a faixa). Só esses pedaços são trocados; o resto fica como está.
+const AG_DIASEM = '(?:dom(?:ingo)?|seg(?:unda)?|ter(?:ça)?|qua(?:rta)?|qui(?:nta)?|sex(?:ta)?|s[áa]b(?:ado)?)(?:-feira)?';
+const AG_DATA = new RegExp('(?:\\b' + AG_DIASEM + '\\.?,?\\s+)?\\d{1,2}\\/\\d{1,2}(?:\\/\\d{4})?(?:\\s*\\(\\s*' + AG_DIASEM + '\\s*\\))?', 'i');
+const AG_H = '\\d{1,2}(?:h(?:[0-5]\\d)?|:[0-5]\\d)(?![\\wÀ-ÿ])', AG_ATE = '\\s*(?:às|as|até|a|-|–)\\s*';
+const AG_FAIXA = '((?:\\d{1,2}' + AG_ATE + ')?' + AG_H + '(?:' + AG_ATE + AG_H + ')?)';
+const AG_APOS = new RegExp('^([\\s,·–-]*(?:(?:às|as|das|de)\\s+)?)' + AG_FAIXA, 'i');   // colada no dia
+const AG_SOLTA = new RegExp('^(~?\\s*(?:(?:às|das)\\s+)?|.*?\\s(?:às|das)\\s+)' + AG_FAIXA, 'i');   // no começo ou depois de "às"
+function agQuando(rot) {
+  const d = rot.match(AG_DATA), fim = d ? d.index + d[0].length : 0;
+  let m = d && rot.slice(fim).match(AG_APOS), base = fim;
+  if (!m) { m = rot.match(AG_SOLTA); base = 0; }
+  return { fim, h: m ? { i: base + m[1].length, txt: m[2] } : null };
+}
+// hora que o formulário abre: a do campo; item antigo tem o campo vazio e a hora só no rótulo
+function agHoraDe(it) {
+  const h = agQuando(it.rotulo || '').h, ini = h ? h.txt.match(/^\d{1,2}([h:](\d\d)?)?/) : null;
+  return agHora(it.hora) || (ini ? agHora(ini[1] ? ini[0] : ini[0] + 'h') : '');
+}
+// dia e hora: null = não mudou, '' = ela apagou
+function agTroca(r, dia, hora) {
+  if (hora !== null) {
+    const { fim, h } = agQuando(r);
+    if (h) r = (hora ? r.slice(0, h.i) : r.slice(0, h.i).replace(/(^|\s)(às|as|das|de)\s*$/i, '$1')) + hora + r.slice(h.i + h.txt.length);
+    else if (hora) r = fim ? r.slice(0, fim) + ' ' + hora + r.slice(fim) : (r + ' ' + hora);
+  }
+  if (dia !== null) {
+    const d = r.match(AG_DATA), h = agQuando(r).h;
+    if (d) r = r.slice(0, d.index) + dia + r.slice(d.index + d[0].length);
+    else if (dia) r = dia + (h && !h.i ? ' ' : r ? ', ' : '') + r;
+  }
+  return r.replace(/\s{2,}/g, ' ').replace(/^[\s,·–-]+|[\s,·–-]+$/g, '').replace(/^~$/, '');
+}
 // item antigo: o rótulo é o que o app montaria sozinho? (com ou sem ano e hora) Se não for, ela escreveu algo à mão e ele aparece no formulário
 const agRotuloAuto = it => !it.rotulo || [true, false].some(a => it.rotulo === agRotulo(it.data, it.hora, a) || it.rotulo === agRotulo(it.data, '', a));
 // o que o formulário devolve -> o que é gravado. Sem mexer em data, hora ou texto do "quando", nada do que estava escrito muda.
 function agSalva(it, v) {
-  const { quando, ...resto } = v, data0 = /^\d{4}-\d\d-\d\d$/.test(it.data || '') ? it.data : '', hora0 = agHora(it.hora), r0 = it.rotulo || '';
+  const { quando, ...resto } = v, data0 = /^\d{4}-\d\d-\d\d$/.test(it.data || '') ? it.data : '', hora0 = agHoraDe(it), r0 = it.rotulo || '';
   const mudouData = (v.data || '') !== data0, mudouHora = (v.hora || '') !== hora0, escrito = quando === undefined ? r0 : quando.trim();
   const out = { ...resto, data: mudouData ? v.data || '' : it.data || '', hora: mudouHora ? v.hora || '' : it.hora || '' };
   if (escrito !== r0) out.rotulo = escrito;
   else if (!mudouData && !mudouHora) out.rotulo = r0;
-  else {
-    const novo = agRotulo(out.data, out.hora);
-    if (agRotuloAuto(it)) out.rotulo = novo;
-    else {   // escrito à mão: troca só a data e a hora do começo e guarda o resto
-      const m = r0.match(/^~?\s*\d{1,2}\/\d{1,2}(\/\d{4})?(\s*\((dom|seg|ter|qua|qui|sex|s[áa]b)\))?(\s+\d{1,2}(h([0-5]\d)?|:[0-5]\d)(?![\wÀ-ÿ]))?/i);
-      out.rotulo = m ? (novo + r0.slice(m[0].length)).trim() : novo ? novo + ', ' + r0 : r0;
-    }
-  }
+  else if (agRotuloAuto(it)) out.rotulo = agRotulo(out.data, out.hora);
+  else out.rotulo = agTroca(r0, mudouData ? agRotulo(out.data, '') : null, mudouHora ? agRotulo('', out.hora) : null);   // escrito à mão
   return out;
 }
 let agQ = '';
@@ -10384,7 +10421,7 @@ function abreAgenda(m) {
     const agLanca = () => edFormulario({ titulo: 'Novo compromisso', v: { data: (c.querySelector('.ag-cal') || { dataset: {} }).dataset.sel || '' }, campos: [...AG_CAMPOS, { nome: 'secao', rotulo: 'Em qual parte', tipo: 'escolha', opcoes: (FONTE.secoes || []).map(s => s.titulo), padrao: (FONTE.secoes || [])[0] && FONTE.secoes[0].titulo }],
       aoSalvar: async v => { const { secao, ...resto } = v; await agGuarda({ tipo: 'lanca', secao, item: { id: edNovoId(resto.texto).replace(/^/, 'ag-'), ...resto, rotulo: agRotulo(resto.data, resto.hora), tipo: 'outro', fotos: [], criado: edAgora() } }, 'Compromisso novo pelo app'); } });
     const agApaga = async it => { if (!(await agOp({ tipo: 'apaga', id: it.id, on: true, quando: edAgora() }, 'Compromisso apagado pelo app (fica guardado)'))) return; edFaixaDesfazer('Compromisso apagado', () => agOp({ tipo: 'apaga', id: it.id, on: false, quando: edAgora() }, 'Apagado desfeito pelo app')); };
-    const agEdita = it => edFormulario({ titulo: 'Editar compromisso', campos: agRotuloAuto(it) ? AG_CAMPOS : [{ nome: 'quando', rotulo: 'Quando, como aparece', tipo: 'texto' }, ...AG_CAMPOS], v: { ...it, quando: it.rotulo, data: /^\d{4}-\d\d-\d\d$/.test(it.data || '') ? it.data : '', hora: agHora(it.hora) }, aoSalvar: async v => { await agGuarda({ tipo: 'edita', id: it.id, v: agSalva(it, v), quando: edAgora() }, 'Compromisso editado pelo app'); }, apagarForte: 'Apagar compromisso', aoApagar: () => agApaga(it) });
+    const agEdita = it => edFormulario({ titulo: 'Editar compromisso', campos: agRotuloAuto(it) ? AG_CAMPOS : [{ nome: 'quando', rotulo: 'Quando, como aparece', tipo: 'texto' }, ...AG_CAMPOS], v: { ...it, quando: it.rotulo, data: /^\d{4}-\d\d-\d\d$/.test(it.data || '') ? it.data : '', hora: agHoraDe(it) }, aoSalvar: async v => { await agGuarda({ tipo: 'edita', id: it.id, v: agSalva(it, v), quando: edAgora() }, 'Compromisso editado pelo app'); }, apagarForte: 'Apagar compromisso', aoApagar: () => agApaga(it) });
     const agMarca = async it => { await agOp({ tipo: 'feito', id: it.id, on: !it.feito, quando: edAgora() }, it.feito ? 'Desmarcado pelo app' : 'Marcado como feito pelo app'); };
     const monta = () => {
     const rolou = pCorpo.scrollTop, rolouT = c.scrollTop; c.replaceChildren(); idDe.clear(); linhasAg.length = 0;
@@ -10423,7 +10460,7 @@ function abreAgenda(m) {
       const fotos = [...txt.matchAll(/📷\s*(\S+)/g)].map(f => f[1]); foto = fotos[0] || ''; txt = txt.replace(/📷\s*\S+/g, '').trim();
       const rot = (txt.match(/^\*\*([^*]+?):?\*\*:?\s*/) || [])[1] || '';
       const corpo = rot ? txt.replace(/^\*\*[^*]+\*\*:?\s*/, '') : txt;
-      const d = dataDe(rot);
+      const d = agDia(rot, (idDe.get(li) || {}).data);
       const trabAg = /agenda-trabalho/.test(m.arq || ''), quemT = trabAg ? (corpo.match(/^([^:]{2,24}):/) || [])[1] || '' : '';
       const pt = PROJ_T[quemT.toLowerCase()] || (trabAg ? ['#059669', 'doc'] : null);
       const itFonte = idDe.get(li), novo = !!itFonte, el = document.createElement('div'), tipo = pt ? ['trab', quemT || 'Trabalho', pt[0]] : (AGASS ? AGASS(idDe.get(li), txt) : tipoAg(txt)); el.className = 'ag' + (novo ? ' ag-n' : ''); el.dataset.tipo = tipo[0]; el.dataset.cor = tipo[2]; el.style.setProperty('--tc', tipo[2]); if (d) el.dataset.dia = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
