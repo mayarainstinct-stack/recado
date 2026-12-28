@@ -11906,7 +11906,16 @@ function abreVisual(m) {
     const ic = (k, cls) => { const s = elD('span', cls || 'vs-ic'); s.innerHTML = icone(k || 'heart'); return s; };
     const tit = (b, w) => { if (b.titulo) w.append(tx('h3', 'vs-tit', b.titulo)); };
     const slugV = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48);
-    const veGrava = (fn, msg) => { const antes = JSON.parse(JSON.stringify(VE.itens)); fn(VE.itens); return gravaJson(edArq, dd => { dd.itens = dd.itens || []; fn(dd.itens); }, msg, { itens: [] }).catch(() => false).then(ok => { if (!ok) { VE.itens.splice(0, VE.itens.length, ...antes); showNote(msgGrava('guardar') + ' Voltou como estava.', true); } return ok; }); };
+    // B5 (F11): na falha só a mudança que falhou sai da tela. Tela = o que está gravado (bom) + o que ainda está indo (pend), refeito na ordem
+    const veCopia = a => JSON.parse(JSON.stringify(a));
+    const veGrava = (fn, msg) => {
+      const E = VE; if (!E.bom) { E.bom = veCopia(E.itens); E.pend = []; }
+      fn(E.itens); E.pend.push(fn);
+      return gravaJson(edArq, dd => { dd.itens = dd.itens || []; fn(dd.itens); }, msg, { itens: [] }).catch(() => false).then(ok => {
+        E.pend.splice(E.pend.indexOf(fn), 1);
+        if (ok) fn(E.bom); else { E.itens.splice(0, E.itens.length, ...veCopia(E.bom)); E.pend.forEach(f => f(E.itens)); showNote(msgGrava('guardar') + ' Voltou como estava.', true); }
+        return ok; });
+    };
     const veMuda = (id, bk, v) => { const q = edAgora(); return l => { let r = l.find(y => y.id === id); if (!r) { r = { id, bloco: bk, criado: q }; l.push(r); } Object.assign(r, v); }; };
     const veItens = (b, base) => {   // base: [{ chave, ...campos }] da fonte; a edição (texto, feito, apagado) vai por cima e os itens novos dela entram no fim
       const bk = slugV((b.titulo || b.t) + ' ' + String(base[0] ? base[0].chave : '').slice(0, 40));
