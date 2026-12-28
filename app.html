@@ -2731,7 +2731,7 @@ micBtn.addEventListener('contextmenu', e => e.preventDefault());
 let pararAoIniciar = false;
 // microfone: só pede no toque do botão e solta logo depois de gravar (May 09/11 15:41: não quer permissão aparecendo sozinha); nunca pede ao abrir, trocar de conversa ou voltar do segundo plano;
 // fica aberto enquanto a conversa estiver aberta (o iPhone pedia permissão toda hora); solta ao sair da conversa ou após 15 min parado (May, 09/11/2026)
-let micStream = null, micSolta = null;
+let micStream = null, micSolta = null, micPedindo = null;
 const sessaoAudio = t => { try { if (navigator.audioSession) navigator.audioSession.type = t; } catch (e) {} };   // 'ambient' respeita o volume zero mas NÃO grava no iOS: pra gravar vira 'play-and-record' e volta pra 'ambient' ao soltar o microfone
 function soltaMicStream() { clearTimeout(micSolta); if (micStream) micStream.getTracks().forEach(t => t.stop()); micStream = null; sessaoAudio('ambient'); }
 const midiaTocando = new Set(), midiaVolta = () => { midiaTocando.forEach(x => { if (x.paused || x.ended) midiaTocando.delete(x); }); if (!midiaTocando.size && !micStream) sessaoAudio('ambient'); };   // Hermes 25/11 17:57: 'ambient' segue a chave de silencioso e o vídeo tocava mudo; vídeo e áudio que ela manda tocar vão em 'playback' e voltam pra 'ambient' quando param
@@ -2749,8 +2749,8 @@ async function pegaMic() {
   clearTimeout(micSolta);
   if (micStream && micStream.getAudioTracks().some(t => t.readyState === 'live')) return micStream;
   sessaoAudio('play-and-record');   // direto no toque, antes do getUserMedia e sem await no meio
-  micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-  return micStream;
+  if (!micPedindo) micPedindo = navigator.mediaDevices.getUserMedia({ audio: true }).then(s => micStream = s).finally(() => { micPedindo = null; });   // S1 v866: dois toques antes de abrir dividem o MESMO pedido (o 2º stream ficava aberto, com a bolinha laranja)
+  return micPedindo;
 }
 
 // fechou o app com recado ainda indo (May, 07/11/2026 12:53: "digito rapidinho, envio e fecho o app"): joga cada um, só texto, num arquivinho
@@ -11296,8 +11296,12 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
           const md = bt('rl-bt rec', n === 1 ? 'Mandar pro Hermes' : 'Mandar as ' + n, () => manda(md)); ops.append(md);
         }
       };
+      let preparando = false;   // B6 v866: rec só existe depois do microfone e da contagem; o 2º toque nesse meio fazia dois gravadores
       const grava = async () => {
-        if (rec) return;
+        if (rec || preparando) return;
+        preparando = true; try { await prepara(); } finally { preparando = false; }
+      };
+      const prepara = async () => {
         if (!navigator.mediaDevices || !window.MediaRecorder) { showNote('Este navegador não grava áudio. Abre pelo ícone da tela de início.', true); return; }
         v.muted = !ck.checked; v.play().then(() => { v.pause(); v.currentTime = 0; }).catch(() => {});   // libera o play no toque (o iPhone barra play c/ som depois da contagem)
         let st; try { st = await pegaMic(); } catch (e) { soltaMicStream(); showNote(e && e.name === 'NotAllowedError' ? 'Sem acesso ao microfone. Libera em Ajustes → Apps → Safari → Microfone.' : 'Microfone não abriu.', true); return; }
@@ -11313,8 +11317,14 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
         relogio = setInterval(() => { if (xb.dataset.conf) return; est.textContent = 'Tomada ' + (tomadas.length + 1) + ' de ' + MAX + ' · gravando ' + tempo((Date.now() - t0) / 1000) + (p.video ? ' de ' + tempo(v.duration || 0) : ''); }, 250);
         pinta('gravando');
       };
+      let mandando = false;
       const manda = async b => {   // mesma fila do 🎤 da Geral: cada tomada fica no aparelho até subir (não perde se a internet cair); as N vão juntas pro Hermes
-        b.disabled = true; b.textContent = 'Mandando...';
+        if (mandando || preparando) return;
+        mandando = true; const travados = [ops, tomadasEl].flatMap(x => [...x.querySelectorAll('button')]); travados.forEach(x => { x.disabled = true; });   // B5 v866: Descartar e Gravar outra também param (mexiam nas tomadas com o envio no meio)
+        try { await envia(b); } finally { mandando = false; travados.forEach(x => { x.disabled = false; }); }
+      };
+      const envia = async b => {
+        b.textContent = 'Mandando...';
         const ver = p.video ? p.video.versao || 1 : 0, grupo = Date.now().toString(36), feitas = [];
         for (const [i, tm] of tomadas.entries()) {
           if (tm.nome) { feitas.push(tm); continue; }   // já subiu numa tentativa anterior
@@ -11330,7 +11340,7 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
             x = novoPendente('🎤 ' + nome, [], GERAL.arq, { id, audio: { nome, blob: tm.blob, guardou } }); respondendo = r0; tm.pend = x.p;
             if (!guardou) { const av = avisoGuardaAudio(); x.p.avisoGuarda = av; if (x.el) poeAvisoGuarda(x.el, av); showNote(av, true); }
           }
-          if (!await enviar(x.p, x.el)) { const av = 'A tomada ' + (i + 1) + ' não foi. Toca em "Tentar de novo".'; est.textContent = av; showNote(av, true); b.disabled = false; b.textContent = 'Tentar de novo'; return; }
+          if (!await enfileira(x.p, x.el)) { const av = 'A tomada ' + (i + 1) + ' não foi. Toca em "Tentar de novo".'; est.textContent = av; showNote(av, true); b.textContent = 'Tentar de novo'; return; }   // S3 v866: pela fila única, pra não subir junto com um Reenviar da Geral
           tm.nome = nome; feitas.push(tm);
         }
         feitas.forEach(tm => { tm.cid = tm.cid || cidNovo(); });
@@ -11340,7 +11350,7 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
         const chave = feitas.map(tm => tm.nome).join('|'); if (!recado || recado.chave !== chave) recado = { chave, foi: false, linha: '- [' + stamp(new Date()) + '] @Hermes Narração do Estúdio de criação: ' + p.titulo + ', ' + (feitas.length === 1 ? '1 tomada' : feitas.length + ' tomadas inteiras') + ' (' + (ver ? 'vídeo versão ' + ver + ', todas começam no 0 s do vídeo' : 'ainda sem vídeo, gravada só a voz') + '; ' + ds + '). Os áudios são os 🎤 de cima, na ordem. Escolhe as melhores partes, corta as pausas e encaixa.' };   // E1: a linha é montada uma vez; na repetição o gravaLinha reconhece a que já foi
         if (!recado.foi) recado.foi = await gravaLinha(GERAL.arq, recado.linha);
         const falhaRec = recado.foi ? '' : msgGrava('avisar o Hermes');
-        if (falhaReg || falhaRec) { est.textContent = (falhaRec || falhaReg) + ' Os áudios já subiram. Toca em "Tentar de novo".'; b.disabled = false; b.textContent = 'Tentar de novo'; return; }   // E1: só diz "mandado" e fecha com o registro e o recado gravados
+        if (falhaReg || falhaRec) { est.textContent = (falhaRec || falhaReg) + ' Os áudios já subiram. Toca em "Tentar de novo".'; b.textContent = 'Tentar de novo'; return; }   // E1: só diz "mandado" e fecha com o registro e o recado gravados
         avisoCurto('Mandado pro Hermes'); fecha(); repinta();
       };
       baixo.append(est, tomadasEl, fone, ops); ov.append(topo, midia, baixo); document.body.append(ov);
