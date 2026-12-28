@@ -6989,7 +6989,15 @@ function cfgAplica() {
   const t = document.getElementById('titulo'); if (t && !FILE) t.textContent = CFG.nomeApp || 'Recados';
 }
 async function cfgCarrega() {
-  try { const d = JSON.parse(await lerArquivo('config/app.json')); Object.keys(CFG_PADRAO).forEach(k => { if (d[k] !== undefined && d[k] !== null) CFG[k] = d[k]; }); try { localStorage.setItem('cfg-cache', JSON.stringify(CFG)); } catch (e) {} } catch (e) {}
+  try { const d = JSON.parse(await lerArquivo('config/app.json')); if (!d || typeof d !== 'object' || Array.isArray(d)) throw new SyntaxError('config/app.json não é um objeto de configurações');
+    Object.keys(CFG_PADRAO).forEach(k => { if (d[k] !== undefined && d[k] !== null) CFG[k] = d[k]; }); try { localStorage.setItem('cfg-cache', JSON.stringify(CFG)); } catch (e) {} }
+  catch (e) {   // 6911 (28/12): configuração ilegível virava o padrão sem dizer nada. 404 = ainda não tem config/app.json (nunca mexeu nas Configurações): padrão de verdade, sem ruído
+    if (!(e && e.status === 404)) {
+      let noAparelho = false; try { noAparelho = !!localStorage.getItem('cfg-cache'); } catch (x) {}
+      registraErro('configurações (config/app.json) não lidas ao abrir; o app seguiu com ' + (noAparelho ? 'as últimas guardadas neste aparelho' : 'as de fábrica (sem cópia neste aparelho)'), e, e && e.status);
+      if (!noAparelho) showNote(msgErro(e || {}, 'ler as suas configurações') + (e instanceof SyntaxError ? ' Enquanto isso o app usa as de fábrica (o Treino pode abrir sozinho).' : ' O app abriu com as de fábrica (o Treino pode abrir sozinho). Abre o app de novo pra elas voltarem.'), true);   // com a cópia do aparelho as escolhas dela continuam valendo: só registra
+    }
+  }
   cfgAplica();
    // a config nova (ex.: folga) chegou depois de abrir no Trabalho: volta pra Geral, uma vez
 }
