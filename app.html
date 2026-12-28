@@ -1597,12 +1597,13 @@ function idbAudios(modo, fn, ms) {
       const rq = indexedDB.open('recados', 1);
       rq.onupgradeneeded = () => rq.result.createObjectStore('audios');
       rq.onerror = () => erro(rq.error);
+      rq.onblocked = () => erro(new Error('idb bloqueado por outra aba ou versão aberta'));
       rq.onsuccess = () => { const db = rq.result; try { const tx = db.transaction('audios', modo), r = fn(tx.objectStore('audios')); tx.oncomplete = () => { db.close(); ok(r.result); }; tx.onerror = tx.onabort = () => { db.close(); erro(tx.error); }; } catch (e) { db.close(); erro(e); } };
     } catch (e) { erro(e); }
   });
 }
 let erroGuardaAudio = null;
-async function guardaAudio(id, blob) { try { const buf = await blob.arrayBuffer(); await idbAudios('readwrite', st => st.put({ buf, tipo: blob.type }, id)); erroGuardaAudio = null; return true; } catch (e) { erroGuardaAudio = e || new Error('falhou'); try { registraErro('guardar áudio no aparelho', e || 'falhou'); } catch (x) {} return false; } }
+async function guardaAudio(id, blob) { try { const buf = await blob.arrayBuffer(); await idbAudios('readwrite', st => st.put({ buf, tipo: blob.type }, id)); erroGuardaAudio = null; return true; } catch (e) { erroGuardaAudio = e || new Error('falhou'); try { registraErro('guardar áudio no aparelho', ((e && (e.message || e.name)) || 'falhou') + ' · ' + tamanhoLegivel(blob.size || 0) + ' · ' + (blob.type || 'sem tipo')); } catch (x) {} return false; } }
 // v833: o áudio que não ficou guardado no aparelho avisa a causa e o que fazer (cota cheia, modo privado ou bloqueio do navegador), como a foto e o vídeo já avisavam
 function avisoGuardaAudio() {
   const e = erroGuardaAudio || {}, nm = String(e.name || ''), cheio = nm === 'QuotaExceededError' || /quota|storage.*full/i.test(String(e.message || ''));
@@ -2752,13 +2753,19 @@ async function enviaAudio(blob) {
   if (blob.size < 1500) { showNote('Áudio curto demais.', true); return; }
   if (ocupado || !FILE) return;
   ocupado = true; syncBtn();   // segura outro envio só enquanto grava no IndexedDB
-  const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6), arq = FILE;
-  const guardou = await guardaAudio(id, blob);   // antes do balão: o pendente nasce com o arquivo já no aparelho
-  const nome = nomeArq('recados-audios', new Date(), 0, /webm/.test(blob.type) ? 'webm' : 'm4a');
-  const { p, el } = novoPendente('🎤 ' + nome, [], arq, { id, audio: { nome, blob, guardou } }); responder(null);
-  if (!guardou) { const av = avisoGuardaAudio(); p.avisoGuarda = av; if (el) poeAvisoGuarda(el, av); showNote(av, true); }
-  ocupado = false; syncBtn();
-  await enfileira(p, el);
+  let x = null;
+  try {   // revisão 28/12 C7: aconteça o que acontecer aqui, "ocupado" é solto no finally (antes, IndexedDB mudo = app sem enviar mais nada)
+    const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6), arq = FILE;
+    let prazo; const guardou = await Promise.race([guardaAudio(id, blob), new Promise(r => { prazo = setTimeout(() => { erroGuardaAudio = new Error('o aparelho não respondeu em 4 s'); registraErro('guardar áudio no aparelho', 'sem resposta em 4 s · ' + tamanhoLegivel(blob.size) + ' · ' + (blob.type || 'sem tipo') + ': o balão nasce só com o áudio na memória'); r(false); }, 4000); })]);   // antes do balão: o pendente nasce com o arquivo já no aparelho; não respondeu em 4 s = segue sem guardar, com o aviso
+    clearTimeout(prazo);
+    const nome = nomeArq('recados-audios', new Date(), 0, /webm/.test(blob.type) ? 'webm' : 'm4a');
+    x = novoPendente('🎤 ' + nome, [], arq, { id, audio: { nome, blob, guardou } }); responder(null);
+    if (!guardou) { const av = avisoGuardaAudio(); x.p.avisoGuarda = av; if (x.el) poeAvisoGuarda(x.el, av); showNote(av, true); }
+  } catch (e) {
+    registraErro('áudio da conversa: ' + (x ? 'avisar que não ficou guardado' : 'criar o balão'), ((e && (e.message || e.name)) || e) + ' · ' + tamanhoLegivel(blob.size) + ' · ' + (blob.type || 'sem tipo'));
+    if (!x) showNote('O áudio foi gravado, mas o app não conseguiu pôr ele na conversa. Grava de novo; o erro já ficou registrado.', true);
+  } finally { ocupado = false; syncBtn(); }
+  if (x) await enfileira(x.p, x.el);
 }
 syncBtn();
 
