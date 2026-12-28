@@ -1276,6 +1276,7 @@ async function abreModelo(path) {
     const r = new T.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
     r.setPixelRatio(Math.min(devicePixelRatio || 1, 2)); r.outputColorSpace = T.SRGBColorSpace;
     palco.append(r.domElement);
+    limpa = () => { r.dispose(); r.forceContextLoss && r.forceContextLoss(); };   // F16 4.4: fechar ainda lendo o modelo também solta o contexto
     const cena = new T.Scene(); cena.background = new T.Color(fundo);
     const camera = new T.PerspectiveCamera(40, 1, 0.1, 100000);
     cena.add(new T.HemisphereLight(0xffffff, escuro ? 0x2a2f38 : 0xb8c4cc, escuro ? 1.6 : 1.9));
@@ -1328,6 +1329,7 @@ async function abreModelo(path) {
       grupo.children.forEach(o => { o.material = m === 'camadas' ? matCam : m === 'cores' && grupoCor === grupo ? matsCor[0] : mat; });
     };
     cam.onclick = e => { e.stopPropagation(); modo(cam.getAttribute('aria-pressed') !== 'true' ? 'camadas' : ''); };
+    cen.onclick = e => { e.stopPropagation(); enquadra(); };   // F16 4.1: antes de esperar o cores.json
     const cores = await coresP;
     if (vivo && cores && (cores.cor || (cores.pecas || []).length)) {
       cor.hidden = false;
@@ -1338,25 +1340,28 @@ async function abreModelo(path) {
           if (cores.cor) { matsCor = [new T.MeshStandardMaterial({ color: cores.cor, roughness: 0.45, metalness: 0, side: T.DoubleSide })]; grupoCor = grupo; }
           else {
             cor.disabled = true; cor.textContent = 'Carregando…';
+            const g2 = new T.Group();
             try {
-              const g2 = new T.Group();
               for (const pc of cores.pecas) {
                 const gs = await geometriasDe(L, await baixaModelo(pasta + pc.arq), pc.arq), m2 = new T.MeshStandardMaterial({ color: pc.cor, roughness: 0.45, metalness: 0, side: T.DoubleSide });
                 matsCor.push(m2); gs.forEach(g => g2.add(new T.Mesh(g, m2)));
               }
               if (!vivo) return;
               g2.position.copy(grupo.position); g2.visible = false; cena.add(g2); grupoCor = g2;
-            } catch (err) { cor.textContent = 'Ver cores'; cor.disabled = false; return; }
+            } catch (err) {   // F16 4.2: diz a causa e solta o que baixou pela metade
+              matsCor.forEach(m => m.dispose()); matsCor = []; g2.children.forEach(m => m.geometry.dispose()); cor.textContent = 'Ver cores'; cor.disabled = false;
+              if (!vivo) return;
+              registraErro('modelo 3D: ver cores ' + path, err, err && err.status);
+              showNote(err && err.status === 404 ? 'Uma das peças coloridas não está mais no repositório.' : err && (err.status || err.rede || err.timeout) || navigator.onLine === false ? msgErro(err || {}, 'baixar as peças coloridas') : 'Não deu pra ler as peças coloridas. Já ficou registrado; o modelo cinza continua aqui.', true); return; }
             cor.textContent = 'Ver cores'; cor.disabled = false;
           }
         }
         modo('cores');
       };
     }
-    cen.onclick = e => { e.stopPropagation(); enquadra(); };
   } catch (e) {
     if (!vivo) return;
-    st.textContent = e.lib3d ? (e.rede ? 'Sem internet e o visualizador 3D ainda não foi guardado neste aparelho. Conecta e abre de novo.' : 'O visualizador 3D do app não carregou. Já ficou registrado; fecha e abre o app e toca no modelo de novo.') : e.status === 404 ? 'Esse modelo não está mais no repositório.' : e.status ? msgErro(e, 'abrir o modelo') : /import|module|fetch/i.test(String(e && e.message)) ? (registraErro('visualizador 3D', e), 'Não deu pra baixar o visualizador 3D' + (navigator.onLine === false ? ': o aparelho está sem internet.' : ': o endereço dele não respondeu. Já ficou registrado; tenta de novo daqui a pouco.')) : 'Não consegui ler esse arquivo 3D.';
+    st.textContent = e.lib3d ? (e.rede ? 'Sem internet e o visualizador 3D ainda não foi guardado neste aparelho. Conecta e abre de novo.' : 'O visualizador 3D do app não carregou. Já ficou registrado; fecha e abre o app e toca no modelo de novo.') : e.status === 404 ? 'Esse modelo não está mais no repositório.' : e.status || e.rede || e.timeout ? msgErro(e, 'abrir o modelo') : /import|module|fetch/i.test(String(e && e.message)) ? (registraErro('visualizador 3D', e), 'Não deu pra baixar o visualizador 3D' + (navigator.onLine === false ? ': o aparelho está sem internet.' : ': o endereço dele não respondeu. Já ficou registrado; tenta de novo daqui a pouco.')) : (registraErro('modelo 3D: abrir ' + path, e), 'Não consegui ler esse arquivo 3D.');
     st.classList.add('erro');
   }
 }
@@ -6228,6 +6233,7 @@ function abreProjetos(m) {
     lerArquivo(m.arq).then(t => JSON.parse(t)).then(dg => {
       const dia = (dg.dias || [dg])[0] || {}, pcs = dia.pcs || [], pj = x => PROJ_T[(x.robo || '').toLowerCase()] || ['#059669', 'doc'];
       const esperam = pcs.reduce((n, x) => n + (x.peca || []).length, 0), atencao = pcs.filter(x => x.estado && x.estado !== 'ok').length;
+      if (!c.isConnected) return;   // F16 1.2
       cabecalho({ sub: qt(pcs.length, 'projeto', 'projetos') });
       grade.removeAttribute('aria-busy'); grade.replaceChildren();
       if (pn) {
@@ -6259,6 +6265,7 @@ function abreProjetos(m) {
       if (!pcs.length) grade.append(elD('p', 'nx-vazio', 'Ainda sem relatório dos projetos.'));
     }).catch(e => {   // só 404 é "ainda sem relatório"; o resto diz a causa
       registraErro('diagnóstico: abrir os projetos (' + m.arq + ')', e, e && e.status);
+      if (!c.isConnected) return;
       const conhecida = e && (e.status || e.rede || e.timeout || e.limite || e.inseguro || e instanceof SyntaxError);
       const t = e && e.status === 404 ? 'Ainda sem relatório dos projetos.' : conhecida ? msgErro(e, 'abrir os projetos') : 'Não foi possível abrir os projetos: o relatório veio num formato que o app não entende. Abra de novo; se continuar, ele precisa ser regravado.';
       resumo.replaceChildren(); grade.removeAttribute('aria-busy'); grade.replaceChildren(elD('p', 'nx-vazio', t)); });
@@ -9065,21 +9072,26 @@ function abreGeralAntiga(m) {   // os dias arquivados da Geral (_geral/recados/a
     const nota = elD('p', 'p-nota', 'Carregando os dias…'); c.append(nota);
     let dias = [];
     try { const r = await apiOk('https://api.github.com/repos/' + REPO + '/contents/_geral/recados/arquivo'); dias = (await r.json()).map(f => f.name).filter(n => /^CAIXA-\d\d-\d\d-\d{4}\.md$/.test(n)).map(n => n.slice(6, 16)).sort((a, b) => b.split('-').reverse().join('').localeCompare(a.split('-').reverse().join(''))); }
-    catch (e) { nota.textContent = msgErro(e, 'abrir os dias arquivados'); return; }
+    catch (e) {
+      if (!c.isConnected) return;
+      if (e && e.status === 404) { nota.textContent = 'Ainda não tem dia guardado.'; return; }   // F16 3.3: a pasta só nasce no 1º dia arquivado
+      const daqui = pilha[pilha.length - 1], bt = elD('button', 'tela-erro-bt', 'Abrir de novo'); bt.type = 'button'; bt.onclick = () => { if (pilha[pilha.length - 1] === daqui) desenhaTela(); };
+      nota.textContent = msgCatch('geral antiga: listar os dias', e, 'abrir os dias arquivados'); c.append(bt); return; }
+    if (!c.isConnected) return;
     nota.remove(); cabecalho({ icone: 'calendar', sub: qt(dias.length, 'dia guardado', 'dias guardados') });
     c.classList.add('ga-tela');   // Geral antiga com cara própria (May 08/11 12:18 e 12:39: "cada menu tem layout diferente", calendário é da Agenda): um fichário, as abas dos dias na lateral e a conversa do dia ao lado
     const MES = ['JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET', 'OUT', 'NOV', 'DEZ'];
     const fich = elD('div', 'ga-fich'), indice = elD('div', 'ga-indice'), ler = elD('div', 'ga-ler'); fich.append(indice, ler); c.append(fich);
-    let sel = '';
     const abas = dias.map(dia => {
       const [dd, mm] = dia.split('-'), bt = elD('button', 'ga-aba'); bt.type = 'button';
       bt.append(elD('b', '', dd), elD('span', '', MES[+mm - 1])); bt.onclick = () => abreDia(dia); indice.append(bt); return [dia, bt];
     });
     const abreDia = async dia => {
-      sel = dia; abas.forEach(([d, bt]) => bt.classList.toggle('on', d === dia));
-      ler.replaceChildren(elD('p', 'ga-titulo', dia.replace(/-/g, '/')), skCarga());
-      let md = ''; try { md = await lerArquivo('_geral/recados/arquivo/CAIXA-' + dia + '.md'); } catch (e) { ler.lastChild.textContent = msgErro(e, 'abrir esse dia'); return; }
-      if (sel !== dia) return; ler.lastChild.remove();
+      const vez = abreDia.n = (abreDia.n || 0) + 1;   // F16 3.1/3.2: só a última carga pedida escreve (nem a repetida do mesmo dia)
+      abas.forEach(([d, bt]) => bt.classList.toggle('on', d === dia));
+      const sk = skCarga(); ler.replaceChildren(elD('p', 'ga-titulo', dia.replace(/-/g, '/')), sk);
+      let md = ''; try { md = await lerArquivo('_geral/recados/arquivo/CAIXA-' + dia + '.md'); } catch (e) { if (vez === abreDia.n) sk.textContent = msgCatch('geral antiga: abrir ' + dia, e, 'abrir esse dia'); return; }
+      if (vez !== abreDia.n) return; sk.remove();
       md.split(/\r?\n/).forEach(l => {
         const ela = l.match(/^- \[([^\]]+)\]\s*(.*)$/), robo = l.match(/^\s+↳ ([^\[]+?) \[([^\]]+)\]:\s*(.*)$/), tr = l.match(/^\s+↳ transcrição:\s*(.*)$/);
         if (!ela && !robo && !tr) return;
@@ -9840,7 +9852,7 @@ function abrePlanos(m) {   // Planos desenhado (#211, May 11/11 e 12/11 22:07-22
     cabecalho({ icone: 'pin', sub: 'Viagens e passeios' });
     const cena = elD('div', 'pl2-cena'), ci = elD('img'); ci.alt = ''; cena.append(ci);
     const nav = elD('nav', 'pl2-abas'), corpo = elD('div', 'pl2-corpo'); c.append(cena, nav, corpo);
-    const telaV = pilha[pilha.length - 1]; let E, V; try { [E, V] = await Promise.all([edAbre({ arq: m.arq }), lerArquivo(m.viagens || 'menu/viagens.json').then(t => JSON.parse(t)).catch(e => ({ viagens: [], _erro: msgCatch('viagens: ler ' + (m.viagens || 'menu/viagens.json'), e, 'abrir as viagens') }))]); } catch (e) { corpo.append(elD('p', 'p-nota', msgCatch('viagens: abrir', e, 'abrir a tela'))); return; }
+    const telaV = pilha[pilha.length - 1]; let E, V; try { [E, V] = await Promise.all([edAbre({ arq: m.arq }), lerArquivo(m.viagens || 'menu/viagens.json').then(t => JSON.parse(t)).catch(e => ({ viagens: [], _erro: msgCatch('viagens: ler ' + (m.viagens || 'menu/viagens.json'), e, 'abrir as viagens') }))]); } catch (e) { const cx = elD('div', 'tela-erro'), bt = elD('button', 'tela-erro-bt', 'Abrir de novo'); bt.type = 'button'; bt.onclick = () => { if (pilha[pilha.length - 1] === telaV) desenhaTela(); }; cx.append(elD('p', 'tela-erro-txt', msgCatch('viagens: abrir', e, 'abrir a tela')), bt); corpo.append(cx); return; }
     ci.src = (E.base.cena || 'arte/planos/planos.svg') + '?v=' + encodeURIComponent(VERSAO);   // a cena do topo é a do plano em destaque (planos.json: cena)
     V = objetoDe(V); V.viagens = soObjetos(Array.isArray(V.viagens) ? V.viagens : []); V.viagens.forEach(v => { if (!Array.isArray(v.listas)) v.listas = []; });   // P5-24: viagem sem "listas" (ou item que não é objeto) gravada por um robô derrubava a tela inteira; a mesma proteção do abreViagens
     const VARQ = m.viagens || 'menu/viagens.json'; V.feitos = V.feitos || {}; const novos = {};
@@ -9880,25 +9892,28 @@ function abrePlanos(m) {   // Planos desenhado (#211, May 11/11 e 12/11 22:07-22
     const vivasV = () => (V.viagens || []).filter(v => !v.apagado);
     const ordenadas = () => { const vg = vivasV(); return [...ordemVai(vg.filter(v => !passou(v))), ...vg.filter(passou).sort((a, b) => datasV(b).volta - datasV(a).volta)]; };
     const abreV = v => { const fotos = (v.lembrancas || []).filter(l => !l.apagado); return passou(v) && fotos.length ? abreAlbumViagem(v, comTx(v)) : abreViagem(v); };   // o pino abre igual ao cartão
+    let desfeitas = 0;   // F16 2.3: a falha de uma gravação volta a tela pra foto de antes dela; a seguinte que gravar reaplica a própria mudança
     const mudaV = async (fn, msg) => {   // muda a viagem na tela na hora e grava no viagens.json; não gravou, volta como estava
-      V.viagens = V.viagens || []; const antes = V.viagens.map(x => ({ ...x })); fn(V.viagens); pinta();
+      V.viagens = V.viagens || []; const antes = V.viagens.map(x => ({ ...x })), vez = desfeitas; fn(V.viagens); pinta();
       const ok = await gravaJson(VARQ, dd => { dd.viagens = dd.viagens || []; fn(dd.viagens); }, msg, null);
-      if (!ok) { V.viagens.splice(0, V.viagens.length, ...antes); pinta(); showNote(msgGrava('guardar') + ' Voltou como estava.', true); }
+      if (!ok) { desfeitas++; V.viagens.splice(0, V.viagens.length, ...antes); pinta(); showNote(msgGrava('guardar') + ' Voltou como estava.', true); }
+      else if (vez !== desfeitas) { try { fn(V.viagens); } catch (e) { registraErro('viagens: reaplicar na tela (' + msg + ')', e); } pinta(); }
       return !!ok;
     };
     const CIDADES = Object.keys(MAPA_CIDADES).sort((a, b) => a.localeCompare(b, 'pt'));
     const camposV = [{ nome: 'nome', rotulo: 'Nome da viagem', tipo: 'texto', obrigatorio: true }, { nome: 'sub', rotulo: 'Quando e o quê', tipo: 'texto' }, { nome: 'com', rotulo: 'Com quem', tipo: 'texto' }, { nome: 'fim', rotulo: 'Dia da volta', tipo: 'data' }, { nome: 'cidade', rotulo: 'Cidade', tipo: 'escolha', opcoes: [['', 'Escolher a cidade'], ...CIDADES.map(c => [c, c]), ['outra', 'Outro lugar: marcar no mapa']] }, { nome: 'cidade_outra', rotulo: 'Nome do lugar (se for outro)', tipo: 'texto' }, { nome: 'ponto', rotulo: 'Ponto no mapa', tipo: 'escolha', opcoes: [['cidade', 'No meio da cidade'], ['mapa', 'Marcar no mapa (fora da cidade)']] }];
-    const formV = v => edFormulario({ titulo: v ? 'Editar viagem' : 'Viagem nova', campos: camposV, v: v ? { nome: v.nome, sub: v.sub, com: v.com, fim: v.fim, cidade: !v.cidade ? '' : MAPA_CIDADES[v.cidade] ? v.cidade : 'outra', cidade_outra: v.cidade && !MAPA_CIDADES[v.cidade] ? v.cidade : '', ponto: v.mapa ? 'mapa' : 'cidade' } : { ponto: 'cidade' }, aoSalvar: async f => {
+    const formV = v => { let marcado = null, idNovo = null;   // F16 2.1 e 2.4: o ponto marcado e o id da viagem nova valem pelo formulário inteiro (repetir o Guardar não perde nem duplica)
+    edFormulario({ titulo: v ? 'Editar viagem' : 'Viagem nova', campos: camposV, v: v ? { nome: v.nome, sub: v.sub, com: v.com, fim: v.fim, cidade: !v.cidade ? '' : MAPA_CIDADES[v.cidade] ? v.cidade : 'outra', cidade_outra: v.cidade && !MAPA_CIDADES[v.cidade] ? v.cidade : '', ponto: v.mapa ? 'mapa' : 'cidade' } : { ponto: 'cidade' }, aoSalvar: async f => {
       const dt = datasV(!v || (f.sub || '') !== (v.sub || '') ? { sub: f.sub, fim: f.fim, criado: edAgora() } : f.fim ? { ...v, fim: f.fim } : v);   // P5-20/22: o ano da ida fica gravado na viagem. "Quando" novo ou mudado sem ano escrito = a próxima vez que a data chega a partir de hoje; "quando" igual = o ano que já valia
       if (dt.ruim) throw { avisa: 'A data ' + dt.ruim + ' não existe. Confere o dia e o mês em “Quando e o quê”.' };
       const outra = f.cidade === 'outra', lugar = outra ? (f.cidade_outra || f.nome) : f.cidade; let mapa = null;
-      if (outra || (f.cidade && f.ponto === 'mapa')) { mapa = await mapaEscolhe(lugar, (v && v.mapa) || (MAPA_CIDADES[f.cidade] ? MAPA_PROJ(...MAPA_CIDADES[f.cidade]) : null)); if (!mapa && v && v.mapa) mapa = v.mapa; if (!mapa) showNote('Ficou sem ponto no mapa: dá pra marcar depois pelo lápis da viagem.'); }
+      if (outra || (f.cidade && f.ponto === 'mapa')) { if (marcado && marcado.lugar === lugar) mapa = marcado.p; else { mapa = await mapaEscolhe(lugar, (v && v.mapa) || (MAPA_CIDADES[f.cidade] ? MAPA_PROJ(...MAPA_CIDADES[f.cidade]) : null)); if (mapa) marcado = { lugar, p: mapa }; else if (v && v.mapa) mapa = v.mapa; if (!mapa) showNote('Ficou sem ponto no mapa: dá pra marcar depois pelo lápis da viagem.'); } }
       const dados = { nome: f.nome, sub: f.sub, com: f.com, fim: f.fim, cidade: lugar, ano: dt.escrita ? dt.ida.getFullYear() : '' }, poe = x => { Object.entries(dados).forEach(([k, val]) => { if (val) x[k] = val; else delete x[k]; }); if (mapa) x.mapa = { x: mapa.x, y: mapa.y }; else delete x.mapa; };
       const naoGravou = () => { throw { avisa: msgGrava('guardar') + ' O que você escreveu continua aqui.' }; };   // P5-21b: não gravou = o formulário fica aberto com o motivo
       if (v) { const q = edAgora(); if (!(await mudaV(l => { const x = achou(l.find(y => y.id === v.id)); poe(x); x.atualizado = q; }, 'Viagem editada pelo app'))) naoGravou(); return; }
-      const nova = { id: edNovoId(f.nome), icone: '📍', criado: edAgora() }; poe(nova);
-      if (!(await mudaV(l => { if (l.some(y => y.id === nova.id)) return; const x = { ...nova, listas: [] }; if (l === V.viagens) Object.assign(x, { _arq: VARQ, _json: !!V.feito_no_json, _feitos: V.feitos }); l.unshift(x); }, 'Viagem nova pelo app'))) naoGravou();
-    }, apagarForte: 'Apagar viagem', aoApagar: v ? async () => { const q = edAgora(); if (await mudaV(l => { achou(l.find(y => y.id === v.id)).apagado = q; }, 'Viagem apagada pelo app (fica guardada)')) edFaixaDesfazer(v.nome + ' apagada', () => mudaV(l => { const x = l.find(y => y.id === v.id); if (x) delete x.apagado; }, 'Apagado desfeito pelo app')); } : null });
+      const nova = { id: idNovo || (idNovo = edNovoId(f.nome)), icone: '📍', criado: edAgora() }; poe(nova);
+      if (!(await mudaV(l => { const ja = l.find(y => y.id === nova.id); if (ja) { poe(ja); return; } const x = { ...nova, listas: [] }; if (l === V.viagens) Object.assign(x, { _arq: VARQ, _json: !!V.feito_no_json, _feitos: V.feitos }); l.unshift(x); }, 'Viagem nova pelo app'))) naoGravou();
+    }, apagarForte: 'Apagar viagem', aoApagar: v ? async () => { const q = edAgora(); if (await mudaV(l => { achou(l.find(y => y.id === v.id)).apagado = q; }, 'Viagem apagada pelo app (fica guardada)')) edFaixaDesfazer(v.nome + ' apagada', () => mudaV(l => { const x = l.find(y => y.id === v.id); if (x) delete x.apagado; }, 'Apagado desfeito pelo app')); } : null }); };
     const lugaresV = () => { const m = new Map(); ordenadas().forEach(v => { const p = mapaPonto(v); if (!p) return; const k = v.mapa ? 'xy:' + p.x + ',' + p.y : 'c:' + v.cidade; if (Math.hypot(p.x - MAPA_CASA.x, p.y - MAPA_CASA.y) < .6) { p.x += 1.4; p.y -= .8; } if (!m.has(k)) m.set(k, { k, x: p.x, y: p.y, nome: v.mapa ? String(v.nome || v.cidade).replace(/\s*\(.*\)\s*$/, '') : v.cidade, vs: [] }); m.get(k).vs.push(v); });   // um pino por lugar (BH duas vezes = um pino com o 2)
       return [...m.values()].map(l => Object.assign(l, { n: l.vs.length, foi: l.vs.every(passou), misto: l.vs.some(passou) && !l.vs.every(passou), aoTocar: () => l.vs.length === 1 ? abreV(l.vs[0]) : edEscolhe(l.nome + ': qual viagem?', l.vs.map(v => [v.id, v.nome + ' · ' + (passou(v) ? 'foi ' + quandoV(v) : quandoV(v) || 'sem data')])).then(id => { const v = l.vs.find(x => x.id === id); if (v) abreV(v); }) })); };
     const vistaMapa = {};
@@ -9949,8 +9964,8 @@ function abreAlbumViagem(v, comTx) {   // álbum da viagem que já foi (May 13/1
     fotos.forEach((l, i) => {
       const f = elD('figure', 'pl2-polaroide'), im = elD('img'); im.alt = l.legenda || ''; f.style.setProperty('--gira', [-2, 1.6, -.8, 2.2][i % 4] + 'deg');
       f.append(im); if (l.legenda) f.append(elD('figcaption', '', l.legenda));
-      f.carrega = () => fotoUrl(l.foto).then(u => { im.src = u; }).catch(() => f.classList.add('sem'));
-      f.onclick = () => fotoUrl(l.foto, true).then(u => abreZoom(u, l.foto, fotos.map(x => x.foto))).catch(e => showNote(msgCatch('álbum: abrir foto', e, 'abrir a foto'), true));
+      f.carrega = () => fotoUrl(l.foto).then(u => { im.src = u; }).catch(e => { registraErro('álbum: carregar a foto ' + l.foto, e, e && e.status); f.falhou = e && e.status === 404 ? 'apagada' : 'sim'; f.classList.add('sem'); f.querySelector('small')?.remove(); f.append(elD('small', '', f.falhou === 'apagada' ? 'Essa foto foi apagada' : 'Não carregou, toca')); });
+      f.onclick = () => f.falhou === 'apagada' ? undefined : f.falhou ? (f.falhou = '', f.classList.remove('sem'), f.querySelector('small')?.remove(), f.carrega()) : fotoUrl(l.foto, true).then(u => abreZoom(u, l.foto, fotos.map(x => x.foto))).catch(e => showNote(msgCatch('álbum: abrir foto', e, 'abrir a foto'), true));
       grade.append(f); if (io) io.observe(f); else f.carrega();
     });
   });
@@ -12650,7 +12665,7 @@ const PJM_CAMPOS = [
 let pjmFontes = false;
 const pjmCarregaFontes = () => { if (pjmFontes) return; pjmFontes = true; const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'https://fonts.googleapis.com/css2?family=Barlow:ital,wght@0,600;0,800;0,900;1,800;1,900&family=Kalam:wght@700&family=Orbitron:wght@700;900&family=Rajdhani:wght@500;700&display=swap'; document.head.append(l); };
 const PJM_SVG_PLANETA = '<svg class="pjm-planeta" viewBox="0 0 200 200" aria-hidden="true"><defs><radialGradient id="pjmPl" cx="35%" cy="30%" r="75%"><stop offset="0" stop-color="#8E4FA0"/><stop offset=".55" stop-color="#3C243C"/><stop offset="1" stop-color="#120812"/></radialGradient><filter id="pjmBr"><feGaussianBlur stdDeviation="2.2"/></filter></defs><circle cx="100" cy="100" r="58" fill="url(#pjmPl)"/><ellipse cx="100" cy="104" rx="92" ry="22" transform="rotate(-18 100 104)" fill="none" stroke="#FC9CFC" stroke-width="5" opacity=".55" filter="url(#pjmBr)"/><ellipse cx="100" cy="104" rx="92" ry="22" transform="rotate(-18 100 104)" fill="none" stroke="#FFE3FF" stroke-width="1.6"/><circle cx="176" cy="80" r="3" fill="#fff"/></svg>';
-function pjmLogo(t, cls) { const im = elD('img', cls); im.alt = ''; im.hidden = true; if (t && t.logo) fotoUrl(t.logo).then(u => { im.src = u; im.hidden = false; }).catch(() => {}); return im; }
+function pjmLogo(t, cls) { const im = elD('img', cls); im.alt = ''; im.hidden = true; if (t && t.logo) fotoUrl(t.logo).then(u => { im.src = u; im.hidden = false; }).catch(e => registraErro('projeto: logo ' + t.logo, e, e && e.status)); return im; }
 function pjmHero(p, k) {
   const t = p.tema || {}, h = elD('div', 'pjm-hero pjm-h-' + (t.estilo || 'padrao'));
   if (t.estilo === 'midnight') {
@@ -12665,12 +12680,20 @@ function pjmHero(p, k) {
 }
 function abreProjetosMay(m) {
   let D = null;
-  const noForm = ok => { if (!ok) throw { avisa: msgGrava('guardar') + ' O que você escreveu continua aqui.' }; return true; };   // M7 (28/12): gravação que falha dentro de um formulário deixa ele aberto com o motivo (antes fechava e o texto sumia)
+  const noForm = ok => { if (!ok) showNote(''); if (!ok) throw { avisa: msgGrava('guardar') + ' O que você escreveu continua aqui.' }; return true; };   // M7 (28/12): gravação que falha dentro de um formulário deixa ele aberto com o motivo (antes fechava e o texto sumia)
   const salva = async (muda, msg) => { const d = await gravaJson(m.arq, muda, msg, { projetos: [] }); if (d) { D = d; return true; } showNote(msgGrava('guardar'), true); return false; };
   const X = {}, arqX = id => 'menu/projetos/' + id + '.json';   // Projetinhos fase 2 (25/11/2026): Próxima ação, Diário e os apagados deles moram no arquivo do projeto de painel; sem o arquivo = vazio, a 1ª gravação cria
   const salvaX = async (id, muda, msg) => { const d = await gravaJson(arqX(id), muda, msg, { proxima: null, diario: [], apagados: [] }); if (d) { X[id] = d; return true; } showNote(msgGrava('guardar'), true); return false; };
   let telaLista = null;   // a lista dos projetos na pilha: o Desfazer redesenha só se ela ainda for o topo
-  const apagaProjeto = async (p, id) => { const pos = D.projetos.findIndex(x => x.id === id), copia = JSON.parse(JSON.stringify(p)); if (!(await salva(d => { d.projetos = d.projetos.filter(x => x.id !== id); }, 'Projeto apagado pelo app: ' + p.nome))) return; history.back(); edFaixaDesfazer('Projeto ' + p.nome + ' apagado', async () => { if (!(await salva(d => { if (!d.projetos.some(x => x.id === id)) d.projetos.splice(Math.max(0, pos), 0, copia); }, 'Apagar desfeito pelo app: ' + p.nome))) return; showNote('Projeto de volta.'); if (pilha[pilha.length - 1] === telaLista) desenhaTela(); }); };
+  const apagaProjeto = async (p, id) => {
+    const pos = D.projetos.findIndex(x => x.id === id), copia = JSON.parse(JSON.stringify(p)), daqui = pilha[pilha.length - 1];   // F16 1.4: só volta se a tela do projeto ainda for a de cima quando a gravação terminar
+    showNote('Apagando…');
+    if (!(await salva(d => { d.projetos = d.projetos.filter(x => x.id !== id); }, 'Projeto apagado pelo app: ' + p.nome))) return;
+    showNote('');
+    if (pilha[pilha.length - 1] === daqui) history.back(); else if (pilha[pilha.length - 1] === telaLista) desenhaTela();
+    const faixa = () => edFaixaDesfazer('Projeto ' + p.nome + ' apagado', async () => { if (!(await salva(d => { if (!d.projetos.some(x => x.id === id)) d.projetos.splice(Math.max(0, pos), 0, copia); }, 'Apagar desfeito pelo app: ' + p.nome))) { faixa(); return; } showNote('Projeto de volta.'); if (pilha[pilha.length - 1] === telaLista) desenhaTela(); });   // F16 1.5: o desfazer que não gravou volta a faixa pra tentar de novo
+    faixa();
+  };
   const doForm = p => { const b = p.botoes || [], site = b.find(x => /acessar/i.test(x.rotulo || '')), doc = b.find(x => /documenta/i.test(x.rotulo || '')); return { nome: p.nome, pra: p.pra, oque: p.oque, status: p.status, link: site ? site.link : '', doc: doc ? doc.link : '', fundo: (p.cores || {}).fundo || '', destaque: (p.cores || {}).destaque || '' }; };
   const praProjeto = (p, v) => {
     Object.assign(p, { nome: v.nome.trim(), pra: v.pra || '', oque: v.oque || '', status: v.status || '' });
@@ -12681,10 +12704,19 @@ function abreProjetosMay(m) {
     if (v.doc && v.doc.trim()) novos.push({ rotulo: 'Documentação', link: v.doc.trim() });
     p.botoes = novos.concat(outros);
   };
+  const compartilha = async (url, titulo) => {   // F14 B10: cancelar a folha é calado; o resto diz o que houve e deixa o endereço na mão
+    try { if (navigator.share) await navigator.share({ url, title: titulo }); else { await navigator.clipboard.writeText(url); showNote('Link copiado.'); } }
+    catch (e) { if (e && e.name === 'AbortError') return; registraErro('projeto: compartilhar o link', e); showNote('Este aparelho não deixou compartilhar nem copiar. O link é ' + url, true); }
+  };
   const detalhe = id => tela((x => x.curto || x.nome || 'Projeto')(D.projetos.find(x => x.id === id) || {}), c => {   // curto: nome que cabe no topo (Sigma 11:28)
+    const rascunho = {}, nids = {}, CAMPOS_SOLTOS = '.pjm-novo textarea, .pjm-novo input';   // F16 1.1: o que está escrito nos campos sempre abertos atravessa o repintar (chave = o texto do campo vazio)
+    const nidDe = (ph, t, pre) => { if (!nids[ph] || nids[ph].t !== t) nids[ph] = { t, nid: pre + cidNovo() }; return nids[ph].nid; };   // F16 1.8: Guardar de novo o MESMO texto usa o mesmo id (resposta perdida não duplica)
+    const enviado = (ph, t) => { delete nids[ph]; delete rascunho[ph]; c.querySelectorAll(CAMPOS_SOLTOS).forEach(i => { if (i.placeholder === ph && i.value.trim() === t) i.value = ''; }); };
     const pinta = () => {
+      if (!c.isConnected) return;   // F16 1.2: resposta que chega depois de sair da tela não mexe no tema nem na barra de outra tela
+      c.querySelectorAll(CAMPOS_SOLTOS).forEach(i => { if (i.value) rascunho[i.placeholder] = i.value; else delete rascunho[i.placeholder]; });
       const p = D.projetos.find(x => x.id === id); c.replaceChildren(); if (!p) { c.append(elD('p', 'p-nota', 'Este projeto foi apagado.')); return; }
-      if (p.painel && !X[id]) { const vz = X[id] = { diario: [] }; lerArquivo(arqX(id)).then(t => JSON.parse(t)).then(x => { X[id] = x; if (!c.contains(document.activeElement)) pinta(); }, e => { if ((e && e.status === 404) || X[id] !== vz) return; X[id] = { diario: [], naoAbriu: msgCatch('projeto ' + id + ': diário', e, 'abrir o diário e a próxima ação') }; if (!c.contains(document.activeElement)) pinta(); }).catch(e => registraErro('projeto ' + id + ': desenhar depois de ler o diário', e)); }   // P5-16: 404 = arquivo ainda não criado (vazio de verdade); outra falha fica marcada e a tela avisa, com "Abrir de novo"
+      if (p.painel && !X[id]) { const vz = X[id] = { diario: [] }; lerArquivo(arqX(id)).then(t => JSON.parse(t)).then(x => { if (X[id] !== vz) return; X[id] = x; if (!c.contains(document.activeElement)) pinta(); }, e => { if ((e && e.status === 404) || X[id] !== vz) return; X[id] = { diario: [], naoAbriu: msgCatch('projeto ' + id + ': diário', e, 'abrir o diário e a próxima ação') }; if (!c.contains(document.activeElement)) pinta(); }).catch(e => registraErro('projeto ' + id + ': desenhar depois de ler o diário', e)); }   // P5-16: 404 = arquivo ainda não criado (vazio de verdade); outra falha fica marcada e a tela avisa, com "Abrir de novo"
       const px = X[id] || {}, hoje = new Date(new Date().toDateString()), diaDe = s => { const m = String(s || '').match(/^(\d{4})-(\d\d)-(\d\d)/); return m ? new Date(+m[1], m[2] - 1, +m[3]) : null; }, atras = x => { const d = diaDe(x.prazo); return !x.feito && !!d && d < hoje; }, estDe = x => x.estado || 'Pendente';
       painel.classList.remove('tema-claro', 'tema-cupom', 'tema-planilha', 'tema-folhinha', 'tema-rosa', 'tema-saude', 'tema-planos', 'tema-musica', 'tema-maq', 'tema-diag');   // o projeto tem a identidade dele: aberto pela Agenda (clara) não herda o claro, senão o texto branco some (Sigma #395)
       const k = pjmCores(p); pjmCarregaFontes(); c.className = c.className.replace(/\bpjm-t-\S+/g, '').trim(); c.classList.add('pjm-tela', 'pjm-t-' + ((p.tema || {}).estilo || 'padrao')); c.style.backgroundColor = k.fundo; c.style.color = k.texto; [['--pj-f', k.fundo], ['--pj-t', k.texto], ['--pj-d', k.destaque], ['--pj-sd', k.sobreDestaque]].forEach(([n, v]) => c.style.setProperty(n, v)); c.append(pjmHero(p, k));
@@ -12728,7 +12760,7 @@ function abreProjetosMay(m) {
       const botao = (x, bt) => {
         const pinta2 = el => { if (bt.children.length) { el.classList.add('sec'); el.style.borderColor = k.destaque; } else { el.style.background = k.destaque; el.style.color = k.sobreDestaque; } bt.append(el); };   // só o 1º botão cheio, os outros contornados (Sigma 12:42)
         if (x.whats) { const a = elD('a', 'pjm-bt', x.rotulo); a.href = 'https://wa.me/' + x.whats; a.target = '_blank'; a.rel = 'noopener'; pinta2(a); return; }
-        if (x.compartilhar) { const b = elD('button', 'pjm-bt', x.rotulo); b.type = 'button'; b.onclick = async () => { try { if (navigator.share) await navigator.share({ url: x.compartilhar, title: p.nome }); else { await navigator.clipboard.writeText(x.compartilhar); showNote('Link copiado.'); } } catch (e) {} }; pinta2(b); return; }
+        if (x.compartilhar) { const b = elD('button', 'pjm-bt', x.rotulo); b.type = 'button'; b.onclick = () => compartilha(x.compartilhar, p.nome); pinta2(b); return; }
         if (x.arquivo) { const b = elD('button', 'pjm-bt', x.rotulo); b.type = 'button'; b.onclick = async () => { const t0 = b.textContent; b.textContent = 'Baixando…'; b.disabled = true; try { const r = await api(apiDe(x.arquivo), { ...RAW, tempo: 120000 }); if (!r.ok) throw erroDe(r.status, { gh: r.gh }); const u = URL.createObjectURL(await r.blob()), a = elD('a'); a.href = u; a.download = x.arquivo.split('/').pop(); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); } catch (e) { showNote(msgCatch('baixar arquivo', e, 'baixar o arquivo'), true); } b.textContent = t0; b.disabled = false; }; pinta2(b); return; }
         if (x.abrir) { const a = elD('button', 'pjm-bt', x.rotulo); a.type = 'button'; a.onclick = () => abreItemMenu({ nome: x.rotulo, tipo: x.tipo || 'imagens', arq: x.abrir, estilo: x.estilo || '' }); pinta2(a); }   // botão que abre uma tela do app por dentro do projeto (Jogando A2: controles, animações, vídeos e marca; May 24/11/2026)
         else if (x.link) { const a = elD('a', 'pjm-bt', x.rotulo); a.href = x.link; a.target = '_blank'; a.rel = 'noopener'; pinta2(a); }
@@ -12738,7 +12770,7 @@ function abreProjetosMay(m) {
       const lista = (campo, rotNovo, vazio) => {   // pedidos de alteração (era "O que falta"): campo sempre aberto, grava na hora
         const itens = p[campo] || [], fz = elD('section', 'pjm-bloco');
         const form = elD('form', 'pjm-novo'), inp = elD('textarea'), ok = elD('button', 'pjm-copia', 'Guardar'); inp.rows = 2; inp.placeholder = rotNovo; ok.type = 'submit'; ok.style.background = k.destaque; ok.style.color = k.sobreDestaque;
-        form.onsubmit = async e => { e.preventDefault(); const t = inp.value.trim(); if (!t) return; ok.disabled = true; const nid = id + '-' + cidNovo(); if (await salva(d => { const q = achou(d.projetos.find(x => x.id === id)); if (q && !(q[campo] || []).some(z => z.id === nid)) (q[campo] = q[campo] || []).unshift({ id: nid, texto: t, feito: false, quando: edAgora() }); }, 'Pedido novo em ' + p.nome)) pinta(); else ok.disabled = false; };
+        form.onsubmit = async e => { e.preventDefault(); const t = inp.value.trim(); if (!t) return; ok.disabled = true; const nid = nidDe(inp.placeholder, t, id + '-'); if (await salva(d => { const q = achou(d.projetos.find(x => x.id === id)); if (q && !(q[campo] || []).some(z => z.id === nid)) (q[campo] = q[campo] || []).unshift({ id: nid, texto: t, feito: false, quando: edAgora() }); }, 'Pedido novo em ' + p.nome)) { enviado(inp.placeholder, t); pinta(); } else ok.disabled = false; };
         form.append(inp, ok); fz.append(form);
         const ul = elD('ul', 'pjm-falta');
         itens.slice().sort((a, b) => (a.feito ? 1 : 0) - (b.feito ? 1 : 0)).forEach(it => {
@@ -12757,7 +12789,7 @@ function abreProjetosMay(m) {
       const anota = () => {   // Anotação rápida: vira Nota no Diário; com o teclado aberto o resto do Resumo recolhe deslizando pra cima
         const f = elD('form', 'pjm-novo pjm-novo-linha pjm-anota'), inp = elD('input'), ok = elD('button', 'pjm-copia', 'Guardar'); inp.type = 'text'; inp.placeholder = 'Anotação rápida'; inp.setAttribute('aria-label', 'Anotação rápida'); inp.enterKeyHint = 'done'; ok.type = 'submit'; ok.style.background = k.destaque; ok.style.color = k.sobreDestaque;
         inp.onfocus = () => c.classList.add('pjm-anotando'); inp.onblur = () => setTimeout(() => { if (document.activeElement !== inp) c.classList.remove('pjm-anotando'); }, 150);
-        f.onsubmit = async e => { e.preventDefault(); const t = inp.value.trim(); if (!t) return; ok.disabled = true; const nid = id + '-d' + cidNovo(); if (await salvaX(id, d => { if (!(d.diario || []).some(z => z.id === nid)) (d.diario = d.diario || []).unshift({ id: nid, quando: edAgora(), tipo: 'Nota', texto: t }); }, 'Anotação rápida em ' + p.nome)) { c.classList.remove('pjm-anotando'); showNote('Anotado no Diário.'); pinta(); } else ok.disabled = false; };
+        f.onsubmit = async e => { e.preventDefault(); const t = inp.value.trim(); if (!t) return; ok.disabled = true; const nid = nidDe(inp.placeholder, t, id + '-d'); if (await salvaX(id, d => { if (!(d.diario || []).some(z => z.id === nid)) (d.diario = d.diario || []).unshift({ id: nid, quando: edAgora(), tipo: 'Nota', texto: t }); }, 'Anotação rápida em ' + p.nome)) { c.classList.remove('pjm-anotando'); showNote('Anotado no Diário.'); enviado(inp.placeholder, t); pinta(); } else ok.disabled = false; };
         f.append(inp, ok); return f;
       };
       if (aba === 'resumo') {
@@ -12808,12 +12840,12 @@ function abreProjetosMay(m) {
         if (fx.length) { const tb = elD('ul', 'pjm-vfaixas'); fx.forEach(f => tb.append(elD('li', n >= f[0] ? 'on' : '', f[0] + ' ingressos · R$ ' + f[1]))); box.append(tb); }
         corpo.append(box);
       }
-      if (aba === 'notas') (p.notas || []).forEach(nt => { bloco(nt.titulo, nt.texto); if (!(nt.botoes || []).length) return; const bb = elD('div', 'pjm-botoes'); nt.botoes.forEach(x => { const el = elD(x.link ? 'a' : 'button', 'pjm-bt' + (bb.children.length ? ' sec' : ''), x.rotulo); if (x.link) { el.href = x.link; el.target = '_blank'; el.rel = 'noopener'; } else { el.type = 'button'; el.onclick = async () => { if (x.copiar) { copiaTexto(x.copiar); return; } try { if (navigator.share) await navigator.share({ url: x.compartilhar, title: p.nome }); else { await navigator.clipboard.writeText(x.compartilhar); showNote('Link copiado.'); } } catch (e) {} }; } if (bb.children.length) el.style.borderColor = k.destaque; else { el.style.background = k.destaque; el.style.color = k.sobreDestaque; } bb.append(el); }); corpo.append(bb); });   // nota com botões: o link de vendas na aba que ela usa pra vender (Sigma 08:30)
+      if (aba === 'notas') (p.notas || []).forEach(nt => { bloco(nt.titulo, nt.texto); if (!(nt.botoes || []).length) return; const bb = elD('div', 'pjm-botoes'); nt.botoes.forEach(x => { const el = elD(x.link ? 'a' : 'button', 'pjm-bt' + (bb.children.length ? ' sec' : ''), x.rotulo); if (x.link) { el.href = x.link; el.target = '_blank'; el.rel = 'noopener'; } else { el.type = 'button'; el.onclick = async () => { if (x.copiar) { copiaTexto(x.copiar); return; } await compartilha(x.compartilhar, p.nome); }; } if (bb.children.length) el.style.borderColor = k.destaque; else { el.style.background = k.destaque; el.style.color = k.sobreDestaque; } bb.append(el); }); corpo.append(bb); });   // nota com botões: o link de vendas na aba que ela usa pra vender (Sigma 08:30)
       if (aba === 'contatos') {   // Promoter: quem chamar e em que pé está (toque no status passa pro próximo)
         const ST = ['Chamar', 'Falei', 'Respondeu', 'Vai comprar', 'Comprou'], cs = p.contatos || [], fz = elD('section', 'pjm-bloco');
         const res = elD('div', 'pjm-cres'); ST.forEach(st => { const n2 = cs.filter(x => (x.status || 'Chamar') === st).length; res.append(elD('span', 'pjm-cst', st + ' ' + n2)); }); fz.append(res);
         const form = elD('form', 'pjm-novo pjm-novo-linha'), inp = elD('input'), ok = elD('button', 'pjm-copia', 'Guardar'); inp.placeholder = 'Nome de quem vou chamar'; ok.type = 'submit'; ok.style.background = k.destaque; ok.style.color = k.sobreDestaque;
-        form.onsubmit = async e => { e.preventDefault(); const t = inp.value.trim(); if (!t) return; ok.disabled = true; const nid = id + '-c' + cidNovo(); if (await salva(d => { const q = achou(d.projetos.find(x => x.id === id)); if (q && !(q.contatos || []).some(z => z.id === nid)) (q.contatos = q.contatos || []).unshift({ id: nid, nome: t, status: 'Chamar' }); }, 'Contato novo em ' + p.nome)) pinta(); else ok.disabled = false; };
+        form.onsubmit = async e => { e.preventDefault(); const t = inp.value.trim(); if (!t) return; ok.disabled = true; const nid = nidDe(inp.placeholder, t, id + '-c'); if (await salva(d => { const q = achou(d.projetos.find(x => x.id === id)); if (q && !(q.contatos || []).some(z => z.id === nid)) (q.contatos = q.contatos || []).unshift({ id: nid, nome: t, status: 'Chamar' }); }, 'Contato novo em ' + p.nome)) { enviado(inp.placeholder, t); pinta(); } else ok.disabled = false; };
         form.append(inp, ok); fz.append(form);
         const ul = elD('ul', 'pjm-falta');
         cs.forEach(ct => { const li = elD('li'), st = elD('button', 'pjm-cst', ct.status || 'Chamar'); st.type = 'button'; if ((ct.status || 'Chamar') === 'Comprou') { st.style.background = k.destaque; st.style.color = k.sobreDestaque; }
@@ -12825,11 +12857,11 @@ function abreProjetosMay(m) {
         linkApagados('contatos');
       }
       if (aba === 'versoes') (p.versoes || []).forEach(vv => bloco(vv.versao + (vv.data ? ' · ' + vv.data : ''), vv.oque));
-      if (aba === 'imagens') { const g = elD('section', 'pjm-imgs'), arqs = p.imagens.map(x => typeof x === 'string' ? x : x.arq); p.imagens.forEach(x => { const q = typeof x === 'string' ? { arq: x } : x, f = elD('figure', 'pjm-img'), im = elD('img'); im.alt = q.legenda || ''; im.loading = 'lazy'; fotoUrl(q.arq).then(u => { im.src = u; f.onclick = () => abreZoom(u, q.arq, arqs); }).catch(() => {}); f.append(im); if (q.legenda) f.append(elD('figcaption', '', q.legenda)); g.append(f); }); corpo.append(g); }
+      if (aba === 'imagens') { const g = elD('section', 'pjm-imgs'), arqs = p.imagens.map(x => typeof x === 'string' ? x : x.arq); p.imagens.forEach(x => { const q = typeof x === 'string' ? { arq: x } : x, f = elD('figure', 'pjm-img'), im = elD('img'); im.alt = q.legenda || ''; im.loading = 'lazy'; const carrega = () => fotoUrl(q.arq).then(u => { f.querySelector('.pjm-vazio')?.remove(); im.hidden = false; im.src = u; f.onclick = () => abreZoom(u, q.arq, arqs); }).catch(e => { registraErro('projeto ' + id + ': imagem ' + q.arq, e, e && e.status); im.hidden = true; f.querySelector('.pjm-vazio')?.remove(); const apagada = e && e.status === 404; f.prepend(elD('p', 'pjm-vazio', apagada ? 'Essa imagem foi apagada.' : 'Não abriu. Toque pra tentar de novo.')); f.onclick = apagada ? null : carrega; }); f.append(im); carrega(); if (q.legenda) f.append(elD('figcaption', '', q.legenda)); g.append(f); }); corpo.append(g); }
       if (aba === 'textos') {   // textos prontos pra copiar e mandar no WhatsApp
         const tz = elD('section', 'pjm-bloco'), cb = elD('div', 'pjm-cab'); cb.append(elD('small', 'pjm-rot', 'Textos prontos'));
         const CT = [{ nome: 'titulo', rotulo: 'Para quê', obrigatorio: true }, { nome: 'texto', rotulo: 'Texto', obrigatorio: true, tipo: 'texto_longo' }];
-        const nt = elD('button', 'pjm-add', '+ Adicionar'); nt.type = 'button'; nt.onclick = () => edFormulario({ titulo: 'Texto novo', campos: CT, aoSalvar: async v => { if (noForm(await salva(d => { const q = achou(d.projetos.find(x => x.id === id)); if (q) (q.textos = q.textos || []).push({ id: id + '-t' + Date.now().toString(36), titulo: v.titulo.trim(), texto: v.texto.trim() }); }, 'Texto novo em ' + p.nome))) pinta(); } });
+        const nt = elD('button', 'pjm-add', '+ Adicionar'); nt.type = 'button'; nt.onclick = () => { const tid = id + '-t' + cidNovo(); edFormulario({ titulo: 'Texto novo', campos: CT, aoSalvar: async v => { if (noForm(await salva(d => { const q = achou(d.projetos.find(x => x.id === id)), l = q.textos = q.textos || [], novo = { id: tid, titulo: v.titulo.trim(), texto: v.texto.trim() }, y = l.find(z => z.id === tid); if (y) Object.assign(y, novo); else l.push(novo); }, 'Texto novo em ' + p.nome))) pinta(); } }); };
         cb.append(nt); tz.append(cb);
         (p.textos || []).forEach(t => {
           const cd = elD('div', 'pjm-texto'), topo2 = elD('div', 'pjm-cab'); topo2.append(elD('b', '', t.titulo));
@@ -12841,13 +12873,15 @@ function abreProjetosMay(m) {
         corpo.append(tz);
         linkApagados('textos');
       }
+      c.querySelectorAll(CAMPOS_SOLTOS).forEach(i => { if (rascunho[i.placeholder]) { i.value = rascunho[i.placeholder]; i.dataset.escreveu = '1'; } });
     };
     pinta();
   });
   tela(m.nome, async c => {
-    telaLista = pilha[pilha.length - 1];
+    const daqui = telaLista = pilha[pilha.length - 1];
     c.classList.add('pjm-tela'); pjmCarregaFontes(); const sk = skCarga(3); c.append(sk);
-    try { D = objetoDe(JSON.parse(await lerArquivo(m.arq))); } catch (e) { sk.textContent = msgErro(e, 'abrir esta tela'); return; }
+    try { D = objetoDe(JSON.parse(await lerArquivo(m.arq))); } catch (e) { if (!c.isConnected) return; const bt = elD('button', 'tela-erro-bt', 'Abrir de novo'); bt.type = 'button'; bt.onclick = () => { if (pilha[pilha.length - 1] === daqui) desenhaTela(); }; sk.textContent = msgCatch('projetinhos: abrir a lista', e, 'abrir esta tela'); c.append(bt); return; }
+    if (!c.isConnected) return;
     sk.remove(); cabecalho({ sub: qt((D.projetos || []).length, 'projeto', 'projetos') });
     const lista = elD('div', 'pjm-lista'), cartoes = [], abertosDe = p => (p.pedidos || []).filter(x => !x.feito).length;
     (D.projetos || []).forEach(p => {
