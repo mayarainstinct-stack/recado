@@ -5796,15 +5796,22 @@ const DP_CFG_GRAVA = {
 };
 const dpCfgTxtGrava = e => e.status === 404 ? 'O GitHub não achou o repositório ou a pasta do diagnóstico (a chave do app pode ter perdido o acesso a ele). As configurações não foram salvas e o que você digitou continua aqui: confira a chave nas configurações do app e toque em Guardar.'
   : e.status === 409 || e.status === 422 ? 'O GitHub recusou a gravação porque o arquivo mudou no meio do caminho (outro aparelho salvou junto). Nada foi alterado: toque em Atualizar para ver a versão salva e refaça a mudança.' : DP_CFG_GRAVA[dpCausa(e)] || DP_CFG_GRAVA.rede;
+function dpCfgJunta(velho, pcs, limites) {   // o que a tela não edita continua no arquivo: chaves extras (da raiz, de cada computador e de cada limite) e computadores que não estão na lista agora (cadastro lido pela metade)
+  const obj = x => x && typeof x === 'object' && !Array.isArray(x) ? x : {}, antes = Array.isArray(obj(velho).pcs) ? velho.pcs : [], lim = Object.assign({}, obj(obj(velho).limites));
+  Object.entries(limites).forEach(([k, v]) => { lim[k] = Object.assign({}, obj(lim[k]), v); });
+  const lista = pcs.map(p => Object.assign({}, ...antes.filter(x => obj(x).id === p.id), p)).concat(antes.filter(x => !pcs.some(p => p.id === obj(x).id)));
+  return Object.assign({}, obj(velho), { versao: 1, atualizado: dpDataHora(Date.now()), pcs: lista, limites: lim });
+}
 async function dpCfgSalvar(r, dados) {   // lê o arquivo atual (sha), recusa se mudou desde que abri, e grava pelo mesmo caminho dos pedidos da fila (contents API, PUT)
   const pcs = dados.todos.map(t => { const x = r.pcs[t.id]; return { id: t.id, nome: x.nome.trim(), apelido: x.apelido.trim(), cor: x.cor.toLowerCase(), ativo: x.ativo }; }), limites = {};
   DP_LIM.forEach(l => { limites[l.k] = { atencao: dpCfgNum(r.lim[l.k].atencao), critico: dpCfgNum(r.lim[l.k].critico) }; });
-  const novo = { versao: 1, atualizado: dpDataHora(Date.now()), pcs, limites }; let sha;
+  let novo, sha;
   try {
-    let atual = 'null';
-    try { const j = await (await apiOk(apiDe(DP_CFG))).json(); sha = j.sha; try { atual = JSON.stringify(JSON.parse(b64decode(j.content))); } catch (e) { atual = 'ilegivel'; } }
+    let atual = 'null', velho = null;
+    try { const j = await (await apiOk(apiDe(DP_CFG))).json(); sha = j.sha; try { velho = JSON.parse(b64decode(j.content)); atual = JSON.stringify(velho); } catch (e) { atual = 'ilegivel'; } }
     catch (e) { if (e.status !== 404) throw e; }
     if (atual !== r.base) return { ok: false, mudou: true, t: 'As configurações mudaram em outro aparelho desde que você abriu esta tela, então não gravei nada para não apagar a mudança dele. Toque em "Ver a versão salva", confira e refaça a sua mudança.' };
+    novo = dpCfgJunta(velho, pcs, limites);
     await apiOk(apiDe(DP_CFG), { method: 'PUT', body: JSON.stringify({ message: 'Diagnóstico Pro: configurações salvas pelo app', content: b64encode(JSON.stringify(novo, null, 1) + '\n'), ...(sha ? { sha } : {}) }) });
   } catch (e) { return { ok: false, t: dpCfgTxtGrava(e) }; }
   const raw = dpRawUlt || { quando: Date.now(), a: {}, ruim: {}, lista: {}, causa: null, velhos: [], temCopia: false, falhaArq: {} };
