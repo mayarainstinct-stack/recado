@@ -10079,11 +10079,13 @@ function dataDe(rot) {   // "04/11", "~29/10", "13/02/2027", "05/11 (qui) 10h" �
   const hoje = new Date(); return new Date(+(m[3] || hoje.getFullYear()), +m[2] - 1, +m[1]);
 }
 // Dia do compromisso: o ano vem do campo data (AAAA-MM-DD), porque o rótulo sai sem ano e em janeiro o "30/12" pulava um ano.
-// Dia e mês vêm do rótulo quando ele tem: é o que está escrito na tela, mesmo que alguém tenha mudado só ele no arquivo. Sem data no campo, vale o rótulo.
-function agDia(rot, data) {
-  const iso = String(data || '').match(/^(\d{4})-(\d\d)-(\d\d)$/); if (!iso) return dataDe(rot);
-  const base = new Date(+iso[1], iso[2] - 1, +iso[3]), m = rot.match(/(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?/);
-  if (!m || +m[2] < 1 || +m[2] > 12) return base;
+// Dia e mês vêm do rótulo quando ele tem: é o que está escrito na tela, mesmo que alguém tenha mudado só ele no arquivo. Sem data no campo, o ano sai de quando foi anotado (criado).
+function agDia(rot, data, criado) {
+  const m = rot.match(/(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?/), mesOk = !!m && +m[2] >= 1 && +m[2] <= 12;
+  let iso = String(data || '').match(/^(\d{4})-(\d\d)-(\d\d)$/);
+  if (!iso) { const c = String(criado || '').match(/^(\d\d)\/(\d\d)\/(\d{4})/); if (!c || !mesOk) return dataDe(rot); iso = [c[0], c[3], c[2], c[1]]; }
+  const base = new Date(+iso[1], iso[2] - 1, +iso[3]);
+  if (!mesOk) return base;
   const d = new Date(+(m[3] || iso[1]), m[2] - 1, +m[1]), dif = (d - base) / 864e5;
   if (!m[3] && Math.abs(dif) > 183) d.setFullYear(d.getFullYear() - Math.sign(dif));   // rótulo "05/01" com data em dezembro é o janeiro seguinte
   return d;
@@ -10196,7 +10198,7 @@ function swModeloPessoal(F, ref, ass) {
   const dias = []; for (let k = 0; k < 7; k++) { const dt = new Date(seg); dt.setDate(seg.getDate() + k); dias.push({ dd: String(dt.getDate()).padStart(2, '0') + '/' + String(dt.getMonth() + 1).padStart(2, '0'), chave: swChave(dt), sem: SW_SEM[SW_DOW[dt.getDay()]], folga: '', linhas: [] }); }
   const sem = [], fim = dias[6];
   (F.secoes || []).flatMap(s => s.itens || []).filter(i => !i.apagado).forEach(i => {
-    const txt = (i.texto || '').replace(/\*\*/g, '').trim(), f = i.feito ? { ok: true, texto: txt } : swFeito(txt), a = ass(i, txt), d = agDia(i.rotulo || '', i.data), hm = (i.rotulo || '').match(/\b(\d{1,2})h(\d{2})?/), hora = hm ? hm[1].padStart(2, '0') + ':' + (hm[2] || '00') : '';
+    const txt = (i.texto || '').replace(/\*\*/g, '').trim(), f = i.feito ? { ok: true, texto: txt } : swFeito(txt), a = ass(i, txt), d = agDia(i.rotulo || '', i.data, i.criado), hm = (i.rotulo || '').match(/\b(\d{1,2})h(\d{2})?/), hora = hm ? hm[1].padStart(2, '0') + ':' + (hm[2] || '00') : '';
     const l = { hora: hora || 'Dia todo', tag: a[1], texto: f.texto, cor: a[2], ok: f.ok };
     const dia = d && dias.find(x => x.chave === swChave(d)); if (dia) dia.linhas.push(l); else if (!d && !f.ok) sem.push({ ...l, hora: 'Sem data' });
   });
@@ -10349,12 +10351,14 @@ const AG_DIASEM = '(?:dom(?:ingo)?|seg(?:unda)?|ter(?:ça)?|qua(?:rta)?|qui(?:nt
 const AG_DATA = new RegExp('(?:\\b' + AG_DIASEM + '\\.?,?\\s+)?\\d{1,2}\\/\\d{1,2}(?:\\/\\d{4})?(?:\\s*\\(\\s*' + AG_DIASEM + '\\s*\\))?', 'i');
 const AG_H = '\\d{1,2}(?:h(?:[0-5]\\d)?|:[0-5]\\d)(?![\\wÀ-ÿ])', AG_ATE = '\\s*(?:às|as|até|a|-|–)\\s*';
 const AG_FAIXA = '((?:\\d{1,2}' + AG_ATE + ')?' + AG_H + '(?:' + AG_ATE + AG_H + ')?)';
-const AG_APOS = new RegExp('^([\\s,·–-]*(?:(?:às|as|das|de)\\s+)?)' + AG_FAIXA, 'i');   // colada no dia
-const AG_SOLTA = new RegExp('^(~?\\s*(?:(?:às|das)\\s+)?|.*?\\s(?:às|das)\\s+)' + AG_FAIXA, 'i');   // no começo ou depois de "às"
+const AG_DURA = '(?!\\s+de\\s+(?:dura|jejum|anteced))';   // "1h de duração", "8h de jejum" não são a hora marcada
+const AG_APOS = new RegExp('^([\\s,·–-]*(?:(?:às|as|das|de)\\s+)?)' + AG_FAIXA + AG_DURA, 'i');   // colada no dia
+const AG_SOLTA = new RegExp('^(~?\\s*(?:(?:às|das)\\s+)?|.*?\\s(?:às|das)\\s+)' + AG_FAIXA + AG_DURA, 'i');   // no começo ou depois de "às"
+const AG_SEM_DIA = new RegExp('^(.*?(?:^|\\s)(?:' + AG_DIASEM + '|hoje|amanh[ãa]),?\\s+)' + AG_FAIXA + AG_DURA, 'i');   // "Sábado 10h": só vale em rótulo sem data
 function agQuando(rot) {
   const d = rot.match(AG_DATA), fim = d ? d.index + d[0].length : 0;
   let m = d && rot.slice(fim).match(AG_APOS), base = fim;
-  if (!m) { m = rot.match(AG_SOLTA); base = 0; }
+  if (!m) { m = rot.match(AG_SOLTA) || (!d && rot.match(AG_SEM_DIA)); base = 0; }
   return { fim, h: m ? { i: base + m[1].length, txt: m[2] } : null };
 }
 // hora que o formulário abre: a do campo; item antigo tem o campo vazio e a hora só no rótulo
@@ -10362,11 +10366,17 @@ function agHoraDe(it) {
   const h = agQuando(it.rotulo || '').h, ini = h ? h.txt.match(/^\d{1,2}([h:](\d\d)?)?/) : null;
   return agHora(it.hora) || (ini ? agHora(ini[1] ? ini[0] : ini[0] + 'h') : '');
 }
+// quanto da hora escrita sai: numa faixa só o começo, se a hora nova ainda vier antes do fim; senão a faixa inteira (nunca "17h15-16h")
+function agTamanho(txt, nova) {
+  const min = t => { const m = t.match(/^(\d{1,2})(?:[h:](\d\d)?)?/); return m[1] * 60 + +(m[2] || 0); };
+  const f = txt.match(/^(\d{1,2}(?:[h:](?:\d\d)?)?)\s*(?:às|as|até|a|-|–)\s*(\d.*)$/i);
+  return f && nova && min(nova) < min(f[2]) ? f[1].length : txt.length;
+}
 // dia e hora: null = não mudou, '' = ela apagou
 function agTroca(r, dia, hora) {
   if (hora !== null) {
     const { fim, h } = agQuando(r);
-    if (h) r = (hora ? r.slice(0, h.i) : r.slice(0, h.i).replace(/(^|\s)(às|as|das|de)\s*$/i, '$1')) + hora + r.slice(h.i + h.txt.length);
+    if (h) r = (hora ? r.slice(0, h.i) : r.slice(0, h.i).replace(/(^|\s)(às|as|das|de)\s*$/i, '$1')) + hora + r.slice(h.i + agTamanho(h.txt, hora));
     else if (hora) r = fim ? r.slice(0, fim) + ' ' + hora + r.slice(fim) : (r + ' ' + hora);
   }
   if (dia !== null) {
@@ -10460,7 +10470,7 @@ function abreAgenda(m) {
       const fotos = [...txt.matchAll(/📷\s*(\S+)/g)].map(f => f[1]); foto = fotos[0] || ''; txt = txt.replace(/📷\s*\S+/g, '').trim();
       const rot = (txt.match(/^\*\*([^*]+?):?\*\*:?\s*/) || [])[1] || '';
       const corpo = rot ? txt.replace(/^\*\*[^*]+\*\*:?\s*/, '') : txt;
-      const d = agDia(rot, (idDe.get(li) || {}).data);
+      const d = agDia(rot, (idDe.get(li) || {}).data, (idDe.get(li) || {}).criado);
       const trabAg = /agenda-trabalho/.test(m.arq || ''), quemT = trabAg ? (corpo.match(/^([^:]{2,24}):/) || [])[1] || '' : '';
       const pt = PROJ_T[quemT.toLowerCase()] || (trabAg ? ['#059669', 'doc'] : null);
       const itFonte = idDe.get(li), novo = !!itFonte, el = document.createElement('div'), tipo = pt ? ['trab', quemT || 'Trabalho', pt[0]] : (AGASS ? AGASS(idDe.get(li), txt) : tipoAg(txt)); el.className = 'ag' + (novo ? ' ag-n' : ''); el.dataset.tipo = tipo[0]; el.dataset.cor = tipo[2]; el.style.setProperty('--tc', tipo[2]); if (d) el.dataset.dia = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
@@ -12802,11 +12812,13 @@ async function appPublicado() {   // o mesmo pedido que a casca faz ao recarrega
   return ((await daRede(r.text())).match(/<meta name="app-versao" content="([^"]+)"/) || [])[1] || '';
 }
 // versao.txt (18 bytes) passa num 4G em que o app.html não passa, e recarregar abria a MESMA versão. Só devolve um caminho se a nova ABRE: já guardada pelo sw dela
-// (e a cópia velha apagada) ou chegando agora. Cada caminho recarrega 1 vez por versão, então nunca em laço (R1, 28/12/2026)
+// (e a cópia velha apagada) ou chegando agora. Cada caminho recarrega no máximo 1 vez por versão a cada 30 min, então nunca em laço (R1, 28/12/2026)
 async function caminhoDaNova(pub) {
-  const tentado = c => sessionStorage.getItem('recarga-' + c + '-' + pub);
-  if (typeof caches !== 'undefined' && !tentado('guardada') && !(await caches.has('recados-paginas-' + VERSAO)) && await caches.has('recados-paginas-' + pub)
-    && await (await caches.open('recados-paginas-' + pub)).match('app.html')) return 'recarga-guardada-' + pub;
+  const tentado = c => Date.now() - sessionStorage.getItem('recarga-' + c + '-' + pub) < 18e5;   // guarda a hora da tentativa
+  try {
+    if (typeof caches !== 'undefined' && !tentado('guardada') && !(await caches.has('recados-paginas-' + VERSAO)) && await caches.has('recados-paginas-' + pub)
+      && await (await caches.open('recados-paginas-' + pub)).match('app.html')) return 'recarga-guardada-' + pub;
+  } catch (e) { registraErro('atualização: ler a versão ' + pub + ' guardada', e); }   // armazenamento com defeito: segue pela rede
   if (tentado('rede')) return '';
   const v = await appPublicado();
   return v && v !== VERSAO ? 'recarga-rede-' + pub : '';
@@ -12827,7 +12839,7 @@ let saiuEm = 0;
 function voltouPraPagina(longe) {
   if (!token || chaveVencida) return;
   (FILE ? load() : carregaLista()).catch(() => {}); buscaRapido(); checaStatus();
-  if (longe && Date.now() - pushEm > 5000) versaoNova().then(como => { if (como && nadaPendente()) { sessionStorage.setItem(como, '1'); location.reload(); } }).catch(e => registraErro('atualização: recarregar', e));
+  if (longe && Date.now() - pushEm > 5000) versaoNova().then(como => { if (como && nadaPendente()) { sessionStorage.setItem(como, String(Date.now())); location.reload(); } }).catch(e => registraErro('atualização: recarregar', e));
 }
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') { saiuEm = Date.now(); return; }

@@ -59,17 +59,20 @@ self.addEventListener('fetch', e => {
     const chave = chaveDe(new URL(u.origin + u.pathname + (/\.(js|css)$/i.test(u.pathname) ? u.search : '')));
     // app.html de OUTRA versao passa pra pagina mas nao entra neste cache: guardada sem o css e os js dela, a proxima abertura sem internet vinha sem visual. A versao nova entra inteira pelo install do sw dela
     // Mesmo ETag da cópia guardada = mesmo arquivo: não lê o 1,85 MB nem regrava (D3, 28/12/2026)
+    let veio = null;   // a resposta boa, pro caso de não haver cópia guardada e o armazenamento falhar
     const rede = fetch(e.request).then(async r => {
       if (!r.ok) return r;
+      veio = r;
       const c = await caches.open(CACHE_PAGINAS), tag = r.headers.get('etag');
       if (tag) { const tem = await c.match(chave); if (tem && tem.headers.get('etag') === tag) return r; }
-      // Não coube no aparelho = a resposta boa da rede vale assim mesmo. Corpo que caiu no meio (erro de rede) continua indo pra cópia guardada
-      if (!chave.endsWith('/app.html') || versaoDe(await r.clone().text()) === VERSAO) await c.put(chave, r.clone()).catch(err => { if (/^(TypeError|AbortError|NetworkError)$/.test(err && err.name)) throw err; reg('guardar ' + u.pathname, err); });
+      // Não coube no aparelho = a resposta boa da rede vale assim mesmo. Qualquer outra falha (corpo que caiu no meio, com o nome que o Safari der) vai pra cópia guardada
+      if (!chave.endsWith('/app.html') || versaoDe(await r.clone().text()) === VERSAO) await c.put(chave, r.clone()).catch(err => { if (!err || err.name !== 'QuotaExceededError') throw err; reg('guardar ' + u.pathname, err); });
       return r;
     });
     e.waitUntil(rede.catch(err => { reg('rede ' + u.pathname, err); }));
     e.respondWith(caches.open(CACHE_PAGINAS).then(c => c.match(chave)).then(salvo => {
-      if (!salvo) return rede.catch(() => Response.error());
+      // sem cópia guardada: armazenamento com defeito não pode impedir a página de abrir; erro de rede continua sendo erro
+      if (!salvo) return rede.catch(err => veio && !/^(TypeError|AbortError|NetworkError)$/.test(err && err.name) ? veio : Response.error());
       if (casca) return salvo;
       // v832: resposta nao-ok (404/5xx do Pages no meio de uma publicacao) nunca vale quando ha copia guardada, e nunca entra no cache
       return Promise.race([rede.then(r => r.ok ? r : salvo).catch(() => salvo), new Promise(ok => setTimeout(() => ok(salvo), 3000))]);
