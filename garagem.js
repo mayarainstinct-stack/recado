@@ -536,7 +536,7 @@ async function gravaGar(v, lista, fn, msg, quieto) {   // mesma mudança na cóp
 }
 const CAMPOS_G = {
   abastecimentos: [{ nome: 'data', rotulo: 'Data (DD/MM/AAAA)', tipo: 'texto', obrigatorio: true, valida: 'data', erro: 'Data no formato DD/MM/AAAA, e que exista.' }, { nome: 'valor', rotulo: 'Valor (R$)', tipo: 'valor', obrigatorio: true }, { nome: 'nota', rotulo: 'Nota', tipo: 'texto' }],
-  trocas_oleo: [{ nome: 'data', rotulo: 'Data (DD/MM/AAAA)', tipo: 'texto', obrigatorio: true, valida: 'data', erro: 'Data no formato DD/MM/AAAA, e que exista.' }, { nome: 'km', rotulo: 'Km', tipo: 'texto' }, { nome: 'nota', rotulo: 'Nota', tipo: 'texto' }],
+  trocas_oleo: [{ nome: 'data', rotulo: 'Data (DD/MM/AAAA)', tipo: 'texto', obrigatorio: true, valida: 'data', erro: 'Data no formato DD/MM/AAAA, e que exista.' }, { nome: 'km', rotulo: 'Km', tipo: 'texto', modo: 'numeric' }, { nome: 'nota', rotulo: 'Nota', tipo: 'texto' }],
   usos: [{ nome: 'data', rotulo: 'Data (DD/MM/AAAA)', tipo: 'texto', obrigatorio: true, valida: 'data', erro: 'Data no formato DD/MM/AAAA, e que exista.' }, { nome: 'nota', rotulo: 'Nota', tipo: 'texto' }],
   observacoes: [{ nome: 'texto', rotulo: 'O que você notou', tipo: 'texto_longo', obrigatorio: true }],
   manutencao: [{ nome: 'item', rotulo: 'O que', tipo: 'texto', obrigatorio: true }, { nome: 'estado', rotulo: 'Estado', tipo: 'escolha', opcoes: ESTMAN.map(e => e[0]) }, { nome: 'data', rotulo: 'Data (agendado ou feito)', tipo: 'texto', valida: 'data', erro: 'Data no formato DD/MM/AAAA, e que exista.' }, { nome: 'valor', rotulo: 'Valor gasto (opcional)', tipo: 'valor' }]
@@ -576,7 +576,7 @@ function manutencao(v, lanca, edita) {
   const monta = () => {
     const l = vivos(v.manutencao), k = cartao('Manutenção', l.length ? String(l.length) : '');
     k.firstChild.append(botaoMais('Lançar manutenção, abastecimento ou óleo', () => lanca('manutencao')));
-    if (!l.length) k.append(elD('p', 'gr-vazio', 'nada anotado ainda'));
+    if (!l.length) k.append(elD('p', 'gr-vazio', 'Nada anotado ainda'));
     if (l.length) {
       const barra = elD('div', 'gr-man-resumo');
       ESTMAN.forEach(([est, cor]) => { const n = l.filter(x => (x.estado || 'a fazer') === est).length, b = elD('button', 'gr-man-chip' + (filtro === est ? ' on' : '')); b.type = 'button'; b.style.setProperty('--e', cor); b.setAttribute('aria-pressed', filtro === est ? 'true' : 'false'); b.append(elD('b', null, String(n)), elD('span', null, est === 'a fazer' ? 'A fazer' : est === 'agendado' ? 'Agendado' : 'Feito')); b.onclick = () => { filtro = filtro === est ? '' : est; raiz.replaceChildren(monta()); }; barra.append(b); });
@@ -609,7 +609,7 @@ function diario(v, lanca, edita) {
   const k = cartao('Diário'), ab = vivos(v.abastecimentos).sort(ord);
   k.firstChild.append(botaoMais('Lançar abastecimento, uso ou troca de óleo', () => lanca('abastecimento')));
   k.append(elD('div', 'gr-sub', 'Abastecimentos'));
-  if (!ab.length) k.append(elD('p', 'gr-vazio', 'nada anotado ainda'));
+  if (!ab.length) k.append(elD('p', 'gr-vazio', 'Nada anotado ainda'));
   else {
     const grupos = [];
     ab.forEach(a => { const c = chaveData(a.data), nome = c ? MESES[c[1] - 1] + ' ' + c[0] : 'sem data'; let g = grupos.find(x => x.nome === nome); if (!g) grupos.push(g = { nome, tot: 0, l: [] }); g.tot += Number(a.valor) || 0; g.l.push(a); });
@@ -618,7 +618,7 @@ function diario(v, lanca, edita) {
       g.l.forEach(a => { const r = elD('div', 'gr-reg'); r.append(elD('b', null, dataBr(a.data)), elD('span', 'gr-rs', moeda(a.valor)), elD('span', 'gr-nt', a.nota || ''), edMini('note', 'Editar', () => edita('abastecimentos', a))); k.append(r); });
     });
   }
-  const lista = (tit, l, fmt, ch) => { k.append(elD('div', 'gr-sub', tit)); if (!l.length) { k.append(elD('p', 'gr-vazio', 'nada anotado ainda')); return; } l.forEach(x => { const r = elD('div', 'gr-reg'); r.append(elD('b', null, dataBr(x.data || x.feito || '') || '-'), elD('span', 'gr-nt', fmt(x)), edMini('note', 'Editar', () => edita(ch, x))); k.append(r); }); };
+  const lista = (tit, l, fmt, ch) => { k.append(elD('div', 'gr-sub', tit)); if (!l.length) { k.append(elD('p', 'gr-vazio', 'Nada anotado ainda')); return; } l.forEach(x => { const r = elD('div', 'gr-reg'); r.append(elD('b', null, dataBr(x.data || x.feito || '') || '-'), elD('span', 'gr-nt', fmt(x)), edMini('note', 'Editar', () => edita(ch, x))); k.append(r); }); };
   lista('Trocas de óleo', vivos(v.trocas_oleo).sort(ord), x => [x.km ? x.km + ' km' : '', x.nota || ''].filter(Boolean).join(' · '), 'trocas_oleo');
   lista('Usos', vivos(v.usos).sort(ord), x => x.nota || '', 'usos');
   return k;
@@ -630,6 +630,7 @@ function folhaLancar(raiz, v, tipo0, item0, grava, depois) {   // o formulário 
   const tipos = elD('div', 'gr-fases'); let t = tipo0 === 'feito' ? 'manutencao' : tipo0;
   const campos = elD('div'); campos.style.cssText = 'display:flex;flex-direction:column;gap:10px';
   const campo = (rot, el) => { const lb = elD('label', null, rot); lb.append(el); return lb; };
+  const inpDia = br => { const i = elD('input'); i.type = 'date'; const p = edDiaPartes(br, false); i.value = p ? p.d : ''; return i; };   // U6: seletor do aparelho; grava DD/MM/AAAA como antes
   const inp = (ph, val, modo) => { const i = elD('input'); i.type = 'text'; i.placeholder = ph; if (val) i.value = val; if (modo) i.inputMode = modo; i.autocomplete = 'off'; return i; };
   const erro = elD('p', 'gr-erro'), ok = elD('button', 'gr-ok', 'Lançar'); ok.type = 'button';
   let F = {};
@@ -638,18 +639,18 @@ function folhaLancar(raiz, v, tipo0, item0, grava, depois) {   // o formulário 
     F = {}; campos.replaceChildren(); erro.textContent = '';
     if (t === 'manutencao') {
       F.item = inp('ex.: trocar pastilha de freio', item0 ? item0.item : ''); F.estado = elD('select'); ESTMAN.forEach(([e]) => { const o = elD('option', null, e); o.value = e; F.estado.append(o); }); F.estado.value = item0 ? 'feito' : 'a fazer';
-      F.data = inp('DD/MM/AAAA', item0 ? hojeBr() : '', 'numeric'); F.valor = inp('R$ (opcional)', '', 'decimal');
+      F.data = inpDia(item0 ? hojeBr() : ''); F.valor = inp('R$ (opcional)', '', 'decimal');
       campos.append(campo('O que', F.item), campo('Estado', F.estado), campo('Data (agendado ou feito)', F.data), campo('Valor gasto (opcional)', F.valor));
-    } else if (t === 'abastecimento') { F.data = inp('DD/MM/AAAA', hojeBr(), 'numeric'); F.valor = inp('0,00', '', 'decimal'); F.nota = inp('posto, litros, km (opcional)', ''); campos.append(campo('Data', F.data), campo('Valor (R$)', F.valor), campo('Nota', F.nota)); }
-    else if (t === 'uso') { F.data = inp('DD/MM/AAAA', hojeBr(), 'numeric'); F.nota = inp('pra onde foi (opcional)', ''); campos.append(campo('Data', F.data), campo('Nota', F.nota)); }
-    else { F.data = inp('DD/MM/AAAA', hojeBr(), 'numeric'); F.km = inp('km (opcional)', '', 'numeric'); F.nota = inp('óleo, filtro (opcional)', ''); campos.append(campo('Data', F.data), campo('Km', F.km), campo('Nota', F.nota)); }
+    } else if (t === 'abastecimento') { F.data = inpDia(hojeBr()); F.valor = inp('0,00', '', 'decimal'); F.nota = inp('posto, litros, km (opcional)', ''); campos.append(campo('Data', F.data), campo('Valor (R$)', F.valor), campo('Nota', F.nota)); }
+    else if (t === 'uso') { F.data = inpDia(hojeBr()); F.nota = inp('pra onde foi (opcional)', ''); campos.append(campo('Data', F.data), campo('Nota', F.nota)); }
+    else { F.data = inpDia(hojeBr()); F.km = inp('km (opcional)', '', 'numeric'); F.nota = inp('óleo, filtro (opcional)', ''); campos.append(campo('Data', F.data), campo('Km', F.km), campo('Nota', F.nota)); }
   };
   [['manutencao', 'Manutenção'], ['abastecimento', 'Abastecimento'], ['uso', 'Uso'], ['oleo', 'Troca de óleo']].forEach(([q, n]) => { const b = elD('button', 'gr-chip', n); b.type = 'button'; b.onclick = () => { t = q; item0 = null; monta(); }; tipos.append(b); });
   monta();
   const lim = s => String(s || '').trim().replace(/\s*·\s*/g, ' - ');
   let ult = null;   // P5-7: o mesmo conteúdo lançado de novo (depois de uma falha) leva o MESMO id: se a 1ª tentativa chegou no arquivo, a 2ª não soma outro
   ok.onclick = async () => {
-    const dt = (F.data.value || '').trim();
+    const dt = edDataBr((F.data.value || '').trim());
     if (dt && !/^\d{2}\/\d{2}\/\d{4}$/.test(dt)) { erro.textContent = 'Data no formato DD/MM/AAAA.'; return; }
     let c2;
     if (t === 'manutencao') { const it = lim(F.item.value), es = F.estado.value; if (!it) { erro.textContent = 'Diz o que é a manutenção.'; return; } if (es === 'agendado' && !dt) { erro.textContent = 'Agendado precisa da data.'; return; } c2 = [it, es, es === 'feito' ? (dt || hojeBr()) : dt]; if (!c2[2]) c2.pop(); }
@@ -686,7 +687,7 @@ function pagina(v, i, tot, raiz) {
   const ctl = elevador(v, vet);
   const abas = elD('div', 'gr-abas'), corpo = elD('div', 'gr-corpo');
   const ficha = () => { const l = []; if ((v.pares || []).length || v.antes || v.depois) l.push(antesDepois(v)); if (v.odometro) l.push(odometro(v)); l.push(datas(v), pendentes(v)); if (v.cor_nota) l.push(elD('span', 'gr-cornota', v.cor_nota)); if (v.fonte) l.push(elD('p', 'gr-fonte', 'fonte: ' + v.fonte)); return l; };
-  const tunar = () => { if (v.projeto && v.projeto.length) return [projeto(v)]; const k = cartao('Tunar'); k.append(elD('p', 'gr-vazio', 'nada anotado ainda')); return [k]; };
+  const tunar = () => { if (v.projeto && v.projeto.length) return [projeto(v)]; const k = cartao('Tunar'); k.append(elD('p', 'gr-vazio', 'Nada anotado ainda')); return [k]; };
   const lanca = (t, it) => folhaLancar(raiz, v, t, it, null, tp => { bs[tp === 'manutencao' ? 2 : 3].click(); showNote('Lançado.'); });
   const edita = (lista, x) => editaGar(v, lista, x, () => { const on = bs.findIndex(b => b.classList.contains('on')); bs[on < 0 ? 0 : on].click(); });
   const AB = [['Ficha', ficha], ['Tunar', tunar], ['Manutenção', () => [manutencao(v, lanca, edita), observacoes(v, () => bs[2].click())]], ['Diário', () => [diario(v, lanca, edita)]]];
