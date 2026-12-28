@@ -10639,12 +10639,16 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
       v.playsInline = true; v.setAttribute('playsinline', ''); v.muted = true; v.preload = 'auto'; if (p.video) cx.append(v, conta); else { const mi = elD('div', 'rl-nar-semv'); mi.innerHTML = icone('mic'); mi.append(elD('small', '', 'Ainda sem vídeo: grava só a tua voz')); cx.append(mi, conta); } midia.append(cx);   // #492
       ck.type = 'checkbox'; fone.append(ck, elD('span', '', 'Ouvir o vídeo (só com fone)'));
       ck.onchange = () => { v.muted = !ck.checked; if (ck.checked) showNote('Só com fone: sem fone a música do vídeo vaza na tua narração.'); };   // Sigma 22:28: padrão mudo
-      let rec = null, t0 = 0, relogio = null, ouvindo = null, cancela = false, vivo = true; const tomadas = [], MAX = 3;   // May 22:47: grava inteira até 3 vezes, regravar não apaga a anterior
+      let rec = null, t0 = 0, relogio = null, ouvindo = null, cancela = false, vivo = true, recado = null; const tomadas = [], MAX = 3;   // May 22:47: grava inteira até 3 vezes, regravar não apaga a anterior
       const tempo = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
       const paraOuvir = () => { if (ouvindo) { ouvindo.pause(); URL.revokeObjectURL(ouvindo.src); ouvindo = null; } v.pause(); };
       const fecha = () => { vivo = false; if (rec) { cancela = true; rec.stop(); } paraOuvir(); clearInterval(relogio); removeEventListener('keydown', esc, true); ov.classList.add('sai'); setTimeout(() => ov.remove(), 260); };
-      const esc = e => { if (e.key === 'Escape') { e.stopImmediatePropagation(); fecha(); } };
-      addEventListener('keydown', esc, true); xb.onclick = fecha;
+      const sair = () => {   // E2: com tomada gravada e não mandada, o X pede o segundo toque (igual ao Descartar)
+        if (tomadas.length && !xb.dataset.conf) { xb.dataset.conf = '1'; xb.classList.add('confirma'); xb.setAttribute('aria-label', 'Toca de novo pra sair sem mandar'); est.textContent = 'Toca de novo no X pra sair sem mandar. As tomadas gravadas se perdem.'; setTimeout(() => { delete xb.dataset.conf; xb.classList.remove('confirma'); xb.setAttribute('aria-label', 'Fechar'); }, 5000); return; }
+        fecha();
+      };
+      const esc = e => { if (e.key === 'Escape') { e.stopImmediatePropagation(); sair(); } };
+      addEventListener('keydown', esc, true); xb.onclick = sair;
       const ouvirBt = (tm, k) => { const ou = bt('rl-bt rl-nar-ouvir', 'Ouvir ' + k, () => { const era = ouvindo && ouvindo._bt === ou; paraOuvir(); tomadasEl.querySelectorAll('.rl-nar-ouvir').forEach((b, i) => { b.textContent = 'Ouvir ' + (i + 1); }); if (era) return; ouvindo = new Audio(URL.createObjectURL(tm.blob)); ouvindo._bt = ou; ouvindo.onended = () => { paraOuvir(); ou.textContent = 'Ouvir ' + k; }; v.muted = true; v.currentTime = 0; v.play().catch(() => {}); ouvindo.play().catch(() => {}); ou.textContent = 'Parar ' + k; }); return ou; };
       const tomadasEl = elD('div', 'rl-nar-tomadas');
       const pinta = fase => {
@@ -10665,7 +10669,7 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
         v.muted = !ck.checked; v.play().then(() => { v.pause(); v.currentTime = 0; }).catch(() => {});   // libera o play no toque (o iPhone barra play c/ som depois da contagem)
         let st; try { st = await pegaMic(); } catch (e) { soltaMicStream(); showNote(e && e.name === 'NotAllowedError' ? 'Sem acesso ao microfone. Libera em Ajustes → Apps → Safari → Microfone.' : 'Microfone não abriu.', true); return; }
         ops.replaceChildren(); fone.hidden = true;
-        for (const n of [3, 2, 1]) { if (!vivo) return; conta.textContent = n; est.textContent = 'Tomada ' + (tomadas.length + 1) + ' de ' + MAX + ' · começa em ' + n + '...'; await new Promise(r => setTimeout(r, 1000)); }
+        for (const n of [3, 2, 1]) { if (!vivo) { soltaMicStream(); return; } conta.textContent = n; est.textContent = 'Tomada ' + (tomadas.length + 1) + ' de ' + MAX + ' · começa em ' + n + '...'; await new Promise(r => setTimeout(r, 1000)); }
         conta.textContent = ''; if (!vivo) { soltaMicStream(); return; }
         const tipo = tipoAudio(), pd = []; cancela = false;
         rec = new MediaRecorder(st, tipo ? { mimeType: tipo } : undefined);
@@ -10673,7 +10677,7 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
         rec.onstop = () => { const r = rec; rec = null; clearInterval(relogio); v.pause(); soltaMicStream(); const dur = (Date.now() - t0) / 1000; if (cancela || !vivo) return; const bl = new Blob(pd, { type: r.mimeType || tipo || 'audio/mp4' }); if (bl.size < 1500) { showNote('Gravação curta demais.', true); pinta(tomadas.length ? 'depois' : 'pronto'); return; } tomadas.push({ blob: bl, dur }); pinta('depois'); };
         v.currentTime = 0; v.onended = () => { if (rec) rec.stop(); };
         rec.start(); t0 = Date.now(); v.play().catch(() => {});
-        relogio = setInterval(() => { est.textContent = 'Tomada ' + (tomadas.length + 1) + ' de ' + MAX + ' · gravando ' + tempo((Date.now() - t0) / 1000) + (p.video ? ' de ' + tempo(v.duration || 0) : ''); }, 250);
+        relogio = setInterval(() => { if (xb.dataset.conf) return; est.textContent = 'Tomada ' + (tomadas.length + 1) + ' de ' + MAX + ' · gravando ' + tempo((Date.now() - t0) / 1000) + (p.video ? ' de ' + tempo(v.duration || 0) : ''); }, 250);
         pinta('gravando');
       };
       const manda = async b => {   // mesma fila do 🎤 da Geral: cada tomada fica no aparelho até subir (não perde se a internet cair); as N vão juntas pro Hermes
@@ -10681,18 +10685,29 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
         const ver = p.video ? p.video.versao || 1 : 0, grupo = Date.now().toString(36), feitas = [];
         for (const [i, tm] of tomadas.entries()) {
           if (tm.nome) { feitas.push(tm); continue; }   // já subiu numa tentativa anterior
-          const ext = /webm/.test(tm.blob.type) ? 'webm' : 'm4a', nome = nomeArq('recados-audios', new Date(), i + 1, ext), id = grupo + '-' + (i + 1) + Math.random().toString(36).slice(2, 5);
-          const guardou = await guardaAudio(id, tm.blob), r0 = respondendo; respondendo = null;   // não cita a mensagem que ela estava respondendo na Geral
-          const x = novoPendente('🎤 ' + nome, [], GERAL.arq, { id, audio: { nome, blob: tm.blob, guardou } }); respondendo = r0;
-          if (!guardou) { const av = avisoGuardaAudio(); x.p.avisoGuarda = av; if (x.el) poeAvisoGuarda(x.el, av); showNote(av, true); }
-          if (!await enviar(x.p, x.el)) { showNote('A tomada ' + (i + 1) + ' não foi: ficou na Geral pra reenviar (toca nela).', true); b.disabled = false; b.textContent = 'Tentar de novo'; return; }
+          let x = null, nome;
+          if (tm.pend) {   // E3: a tomada que falhou reenvia o MESMO balão da Geral (não cria outro com outro nome)
+            const pp = tm.pend; nome = pp.audio.nome; x = pendentes[pp.id] || null;
+            if (!x && pp.audio.subiu && pp.linhas) { tm.nome = nome; feitas.push(tm); continue; }   // ela já reenviou pela Geral e foi
+            if (!x) tm.pend = null;   // ela descartou o balão na Geral: sobe de novo
+          }
+          if (!x) {
+            const ext = /webm/.test(tm.blob.type) ? 'webm' : 'm4a', id = grupo + '-' + (i + 1) + Math.random().toString(36).slice(2, 5); nome = nomeArq('recados-audios', new Date(), i + 1, ext);
+            const guardou = await guardaAudio(id, tm.blob), r0 = respondendo; respondendo = null;   // não cita a mensagem que ela estava respondendo na Geral
+            x = novoPendente('🎤 ' + nome, [], GERAL.arq, { id, audio: { nome, blob: tm.blob, guardou } }); respondendo = r0; tm.pend = x.p;
+            if (!guardou) { const av = avisoGuardaAudio(); x.p.avisoGuarda = av; if (x.el) poeAvisoGuarda(x.el, av); showNote(av, true); }
+          }
+          if (!await enviar(x.p, x.el)) { const av = 'A tomada ' + (i + 1) + ' não foi. Toca em "Tentar de novo".'; est.textContent = av; showNote(av, true); b.disabled = false; b.textContent = 'Tentar de novo'; return; }
           tm.nome = nome; feitas.push(tm);
         }
         feitas.forEach(tm => { tm.cid = tm.cid || cidNovo(); });
         const nv = await gravaJson(RM_ARQ, dd => { dd.narracoes = dd.narracoes || {}; const l = dd.narracoes[p.id] = dd.narracoes[p.id] || []; feitas.forEach((tm, i) => { if (l.some(z => z.cid === tm.cid)) return; l.push({ cid: tm.cid, arquivo: tm.nome, quando: edAgora(), video: ver, inicio: 0, duracao: Math.round(tm.dur * 10) / 10, tomada: i + 1, de: feitas.length, grupo }); }); }, 'Reels: narração de ' + p.id + ' pelo app', { decisoes: {} });
-        if (nv) RM = nv;
+        const falhaReg = nv ? '' : msgGrava('guardar a narração no projeto'); if (nv) RM = nv;
         const ds = feitas.map((tm, i) => 'tomada ' + (i + 1) + ' = ' + tm.dur.toFixed(1).replace('.', ',') + ' s').join(', ');
-        await gravaLinha(GERAL.arq, '- [' + stamp(new Date()) + '] @Hermes Narração do Estúdio de criação: ' + p.titulo + ', ' + (feitas.length === 1 ? '1 tomada' : feitas.length + ' tomadas inteiras') + ' (' + (ver ? 'vídeo versão ' + ver + ', todas começam no 0 s do vídeo' : 'ainda sem vídeo, gravada só a voz') + '; ' + ds + '). Os áudios são os 🎤 de cima, na ordem. Escolhe as melhores partes, corta as pausas e encaixa.');
+        const chave = feitas.map(tm => tm.nome).join('|'); if (!recado || recado.chave !== chave) recado = { chave, foi: false, linha: '- [' + stamp(new Date()) + '] @Hermes Narração do Estúdio de criação: ' + p.titulo + ', ' + (feitas.length === 1 ? '1 tomada' : feitas.length + ' tomadas inteiras') + ' (' + (ver ? 'vídeo versão ' + ver + ', todas começam no 0 s do vídeo' : 'ainda sem vídeo, gravada só a voz') + '; ' + ds + '). Os áudios são os 🎤 de cima, na ordem. Escolhe as melhores partes, corta as pausas e encaixa.' };   // E1: a linha é montada uma vez; na repetição o gravaLinha reconhece a que já foi
+        if (!recado.foi) recado.foi = await gravaLinha(GERAL.arq, recado.linha);
+        const falhaRec = recado.foi ? '' : msgGrava('avisar o Hermes');
+        if (falhaReg || falhaRec) { est.textContent = (falhaRec || falhaReg) + ' Os áudios já subiram. Toca em "Tentar de novo".'; b.disabled = false; b.textContent = 'Tentar de novo'; return; }   // E1: só diz "mandado" e fecha com o registro e o recado gravados
         avisoCurto('Mandado pro Hermes'); fecha(); repinta();
       };
       baixo.append(est, tomadasEl, fone, ops); ov.append(topo, midia, baixo); document.body.append(ov);
