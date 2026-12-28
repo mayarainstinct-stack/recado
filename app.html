@@ -351,6 +351,7 @@ const horaDe = t => pad(new Date(t).getHours()) + ':' + pad(new Date(t).getMinut
 // Mensagem certa pra cada erro: chave, limite, sem rede, demora, GitHub fora. "acao" = o que não deu ("ler a caixa").
 function msgErro(e, acao) {
   if (e.inseguro) return AVISO_INSEGURO;
+  if (e.sumiu) return 'Esse item não existe mais no arquivo (foi apagado ou trocado por um robô ou por outro aparelho). Abre a tela de novo pra ver como ficou.';   // M4 (28/12): a mudança não achou o item no arquivo relido
   if (e.status === 401) return MSG_CHAVE;
   if (e.limite) return 'A conexão com o GitHub tá parada por excesso de leitura; volta sozinha às ' + horaDe(limiteAte) + '. Os robôs continuam trabalhando.';
   if (e.status === 403) return 'A chave não tem permissão pra ' + acao + '.';
@@ -5710,6 +5711,9 @@ async function mandaAvisosQuadro() {   // um recado por dono, com tudo que mudou
   }
 }
 const cidNovo = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);   // v830: id da entrada nova, gerado UMA vez antes da escada; a muda só insere se esse id ainda não está no JSON relido (resposta perdida não duplica)
+const achou = x => { if (!x) throw { sumiu: true }; return x; };   // M4 (28/12): dentro da muda do gravaJson: o item que ia mudar tem de estar no arquivo relido
+// M4 (28/12): a muda que não acha o item que ia mudar lança { sumiu: true }. Antes ela saía calada, o arquivo ficava igual e isso contava como "já gravado" (v831): a tela mostrava feito e nada tinha sido gravado.
+// Relê uma vez antes de desistir (leitura atrasada do GitHub logo depois de outra gravação); continuou sem o item = falha com mensagem própria (msgErro), sem gravar.
 async function gravaJson(arq, muda, msg, inicial) {   // lê o JSON mais novo com o sha, aplica a mudança e grava; 409 = alguém gravou junto, refaz em cima do novo
   ultimaFalhaGrava = null;
   for (let t = 0; t < TENTATIVAS; t++) {
@@ -5721,7 +5725,7 @@ async function gravaJson(arq, muda, msg, inicial) {   // lê o JSON mais novo co
       if (w.ok) return d;
       throw erroDe(w.status === 422 && !j.sha ? 409 : w.status, { gh: w.gh });
     } catch (e) {
-      ultimaFalhaGrava = e; if (!repete(e) || t === TENTATIVAS - 1) { registraErro('gravaJson ' + arq, e, e.status); return null; }
+      ultimaFalhaGrava = e; if (e && e.sumiu ? t > 0 : (!repete(e) || t === TENTATIVAS - 1)) { registraErro('gravaJson ' + arq, e && e.sumiu ? 'o item a mudar não está mais no arquivo (' + msg + ')' : e, e && e.sumiu ? 'sumiu' : e.status); return null; }
     }
     await espera(t);
   }
@@ -5765,12 +5769,13 @@ function edRotuloFeito(x, verbo) { return (verbo || 'Feito') + ' em ' + edQuando
 // uma operação vale igual no arquivo (relido na hora, com retry) e na cópia que o app tem na tela
 function edAplica(arr, op, criaSeFalta) {
   if (op.tipo === 'lanca') { if (!arr.some(y => y.id === op.item.id)) arr.push({ ...op.item }); return; }
-  let t = arr.find(y => y.id === op.id); if (!t) { if (!criaSeFalta) return; t = { id: op.id }; arr.push(t); }
+  let t = arr.find(y => y.id === op.id); if (!t) { if (!criaSeFalta) return false; t = { id: op.id }; arr.push(t); }   // M4: false = o item não está na lista (quem grava trata como falha)
   if (op.tipo === 'edita') Object.assign(t, op.v, { atualizado: op.quando });
   else if (op.tipo === 'feito') { if (op.on) { t.feito = op.quando; if (op.valor != null && op.valor !== '') t.valor_feito = op.valor; else delete t.valor_feito; } else { delete t.feito; delete t.valor_feito; } }
   else if (op.tipo === 'apaga') { if (op.on) t.apagado = op.quando; else delete t.apagado; }
 }
 // cfg = { arq, lista: 'itens', edicoes: arquivo à parte ou '' }; devolve a lista junta (base + edicoes) e as funções
+let edColhe = null;   // A3 (28/12): enquanto o Guardar de um formulário roda, cada envio que o m.op põe na fila entra aqui; o formulário só fecha depois que eles gravaram de verdade
 async function edAbre(cfg) {
   const lista = cfg.lista || 'itens';
   let base; try { base = JSON.parse(await lerArquivo(cfg.arq)); } catch (e) { if (!cfg.vazio) throw e; base = { itens: [] }; }   // cfg.vazio: arquivo de edições que ainda não existe
@@ -5787,12 +5792,14 @@ async function edAbre(cfg) {
     const antes = JSON.parse(JSON.stringify(m.itens));
     edAplica(m.itens, op, !!cfg.edicoes);
     const alvo = cfg.edicoes || cfg.arq; pend++;
-    fila = fila.then(async () => {
-      if (desfeito) return;
-      let ok = false; try { ok = await gravaJson(alvo, d => { d[lista] = d[lista] || []; edAplica(d[lista], op, !!cfg.edicoes); }, msg || 'Edição pelo app', { itens: [] }); } catch (e) {}
+    const envio = fila.then(async () => {
+      if (desfeito) return false;   // uma ação anterior não gravou e a tela voltou: esta também não foi
+      let ok = false; try { ok = await gravaJson(alvo, d => { d[lista] = d[lista] || []; if (edAplica(d[lista], op, !!cfg.edicoes) === false) throw { sumiu: true }; }, msg || 'Edição pelo app', { itens: [] }); } catch (e) {}
       if (!ok) { desfeito = antes; m.itens.splice(0, m.itens.length, ...antes); document.querySelector('.ed-faixa')?.remove(); showNote(msgGrava('guardar') + ' Voltou como estava.', true); if (m.aoMudar) try { m.aoMudar(); } catch (e) {} }
-    }).then(() => { if (--pend === 0) desfeito = null; });
-    m.enviando = fila;
+      return !!ok;
+    });
+    fila = envio.then(() => { if (--pend === 0) desfeito = null; });
+    m.enviando = fila; if (edColhe) edColhe.push(envio);   // A3: toque de marcar/apagar continua na hora; só o formulário espera o envio
     return Promise.resolve(true);
   };
   m.lanca = (v, msg) => { const item = { id: edNovoId(v[m.campos[0] && m.campos[0].nome] || v.texto || v.nome), ...v, criado: edAgora() }; return m.op({ tipo: 'lanca', item }, msg || 'Item novo pelo app').then(ok => ok ? item : null); };
@@ -5826,7 +5833,7 @@ function edPedeValor(titulo, sugestao) {
     const ov = elD('div', 'fixa-pop'), card = elD('div', 'pp-card ed-card'), x = elD('button', 'pp-x'), inp = elD('input'), bt = elD('button', 'pp-op rec', 'Marcar');
     x.type = 'button'; x.innerHTML = icone('close'); inp.type = 'text'; inp.inputMode = 'decimal'; inp.placeholder = 'Valor (opcional)'; inp.value = sugestao != null ? String(edNumTxt(sugestao)) : ''; bt.type = 'button';
     const fecha = v => { ov.remove(); ok(v); };
-    x.onclick = () => fecha(null); ov.onclick = e => { if (e.target === ov) fecha(null); };
+    const veio = inp.value; x.onclick = () => fecha(null); ov.onclick = e => { if (e.target === ov && inp.value === veio) fecha(null); };   // M5: com valor digitado, o toque fora não fecha (o X fecha)
     bt.onclick = () => { const n = edNumero(inp.value); fecha(n === '' || isNaN(n) ? '' : n); };
     card.append(x, elD('div', 'pp-perg', titulo), inp, bt); ov.append(card); document.body.append(ov); setTimeout(() => inp.focus(), 50);
   });
@@ -5841,7 +5848,13 @@ const VALIDA = { data: t => { const m = t.match(/^(\d{2})\/(\d{2})\/(\d{4})$/); 
 function apagaNome(t) { t = String(t || '').trim().split('\n')[0]; return t ? 'Apagar ' + (t.length > 26 ? t.slice(0, 25).trim() + '…' : t) : 'Apagar item'; }   // #471: o botão diz o que apaga pelo nome do item
 function edFormulario({ titulo, campos, v = {}, aoSalvar, aoApagar, rodape, apagarForte }) {   // apagarForte: texto do botão vermelho separado no fim (Finanças, Sigma 25/11); sem ele fica o link Apagar
   const ov = elD('div', 'fixa-pop ed-pop'), card = elD('div', 'pp-card ed-card'), x = elD('button', 'pp-x'), form = elD('form', 'ed-form'), els = {};
-  x.type = 'button'; x.innerHTML = icone('close'); const fecha = () => ov.remove(); x.onclick = fecha; ov.onclick = e => { if (e.target === ov) fecha(); };
+  x.type = 'button'; x.innerHTML = icone('close'); const fecha = () => ov.remove();
+  // M5 (28/12): com algo escrito, o toque fora não fecha (esbarrão ou toque pra baixar o teclado apagava o texto); o X pede o 2º toque pra descartar
+  const marca = e => e.type === 'file' ? ((e.files && e.files.length) || 0) : e.lista ? e.lista().map(f => f && typeof f === 'object' ? f.arq || f.name || 'novo' : f).join('|') : e.value, retrato = () => JSON.stringify(Object.keys(els).map(k => marca(els[k]))); let aberto = null, certo = false;
+  const mudou = () => aberto !== null && retrato() !== aberto;
+  x.onclick = () => { if (!mudou() || certo) return fecha(); certo = true; erro.textContent = 'O que você escreveu não foi guardado. Toca no X de novo pra descartar.'; erro.hidden = false; erro.scrollIntoView({ block: 'center' }); };
+  ov.onclick = e => { if (e.target !== ov) return; if (!mudou()) return fecha(); certo = false; erro.textContent = 'Pra sair sem guardar, toca no X.'; erro.hidden = false; erro.scrollIntoView({ block: 'center' }); };
+  form.addEventListener('input', () => { certo = false; });
   { const tl = document.querySelector('#p-corpo .tela'), cor = (tl && getComputedStyle(tl).getPropertyValue('--vs-c').trim()) || getComputedStyle(painel).getPropertyValue('--c').trim(); if (cor) card.style.setProperty('--quem', cor); if (painel.classList.contains('tema-musica')) ov.classList.add('escuro'); else if (painel.classList.contains('tema-claro') || painel.classList.contains('tema-saude') || painel.classList.contains('tema-planos') || document.querySelector('#p-corpo .vs-tela, #p-corpo .gr-saude')) { ov.classList.add('claro'); const f = (tl && getComputedStyle(tl).getPropertyValue('--vs-f').trim()) || (painel.classList.contains('tema-planos') ? '#FBF3E2' : ''); if (f) card.style.setProperty('--fundo-claro', f); } }   // tela filha herda a mãe (Sigma #396): o formulário vem na cor da tela que abriu, e escuro na Música
   { const pj = document.querySelector('#p-corpo .pjm-tela.pjm-painel'); if (pj) { ov.classList.remove('escuro', 'claro'); ov.classList.add('pjm-pop'); ['--pj-f', '--pj-t', '--pj-d', '--pj-sd'].forEach(n => card.style.setProperty(n, pj.style.getPropertyValue(n))); card.style.setProperty('--quem', pj.style.getPropertyValue('--pj-d')); } }   // #457: no E-controle e na S.L. o formulário herda as cores do projeto (destaque já cai pro texto se não contrastar)
   card.append(x, elD('div', 'pp-perg', titulo));
@@ -5901,10 +5914,12 @@ function edFormulario({ titulo, campos, v = {}, aoSalvar, aoApagar, rodape, apag
     for (const c of campos) { if (!els[c.nome]) continue; if (c.tipo === 'chips' || c.tipo === 'audios') { out[c.nome] = els[c.nome].lista(); continue; } if (c.tipo === 'fotos') { fotosDepois.push(c); continue; } if (c.tipo === 'foto') { const f = els[c.nome].files && els[c.nome].files[0]; if (!f && c.obrigatorio && !els[c.nome].dataset.atual) { erro.textContent = 'Falta escolher a foto.'; erro.hidden = false; return; } out[c.nome] = els[c.nome].dataset.atual || ''; if (f) { try { ok.disabled = true; ok.textContent = 'Subindo a foto…'; out[c.nome] = await edSobeFoto(f); } catch (er) { ok.disabled = false; ok.textContent = 'Guardar'; erro.textContent = msgCatch('foto do formulário', er, 'subir a foto') + ' O que você digitou continua aqui.'; erro.hidden = false; return; } } continue; } let val = els[c.nome].value.trim(); if (c.tipo === 'numero' || c.tipo === 'valor') { const n = edNumero(val); val = n === '' ? '' : (isNaN(n) ? val : n); } if (c.obrigatorio && val === '') { erro.textContent = 'Falta preencher: ' + edRotulo(c); erro.hidden = false; return; } out[c.nome] = val; }
     for (const c of campos) if (c.valida && out[c.nome] && !VALIDA[c.valida](String(out[c.nome]).trim())) { marcaErro(c); erro.textContent = c.erro || ('Confere o campo ' + edRotulo(c) + '.'); erro.hidden = false; return; }   // campo com valida (data DD/MM/AAAA de verdade, número); "padrao" é o valor inicial, nunca regra (Sigma #151 rodada 2)
     for (const c of fotosDepois) { const l = els[c.nome].lista(), nov = l.filter(f => f.rd); try { ok.disabled = true; for (let k = 0; k < nov.length; k++) { ok.textContent = 'Subindo foto ' + (k + 1) + ' de ' + nov.length + '…'; nov[k].arq = await edSobeFoto(nov[k].file, nov[k].rd); delete nov[k].rd; } } catch (er) { ok.disabled = false; ok.textContent = 'Guardar'; erro.textContent = msgCatch('fotos do formulário', er, 'subir uma das fotos') + ' As que já subiram ficam.'; erro.hidden = false; return; } ok.textContent = 'Guardar'; const arqs = l.map(f => f.arq); if (c.capa) { out[c.capa] = arqs[0] || ''; out[c.nome] = arqs.slice(1); } else out[c.nome] = arqs; }   // as fotos sobem só depois de tudo validado (4a)
-    ok.disabled = true; try { await aoSalvar(out); } catch (er) { ok.disabled = false; erro.textContent = er && er.avisa ? er.avisa : msgErro(er || {}, 'guardar'); erro.hidden = false; return; }   // v811: falha de gravação fica no formulário, com o motivo (sem internet, chave vencida...), e os dados digitados não se perdem
+    ok.disabled = true; ok.textContent = 'Guardando…'; erro.hidden = true; const colhe = edColhe = [];
+    try { try { await aoSalvar(out); } finally { if (edColhe === colhe) edColhe = null; } if (colhe.length && !(await Promise.all(colhe)).every(Boolean)) throw { avisa: msgGrava('guardar') + ' O que você escreveu continua aqui.' }; }   // A3: espera a gravação de verdade (antes fechava na hora e, se falhasse, o texto sumia)
+    catch (er) { ok.disabled = false; ok.textContent = 'Guardar'; erro.textContent = er && er.avisa ? er.avisa : msgErro(er || {}, 'guardar'); erro.hidden = false; return; }   // v811: falha de gravação fica no formulário, com o motivo (sem internet, chave vencida...), e os dados digitados não se perdem
     fecha();
   };
-  card.append(form); ov.append(card); document.body.append(ov);
+  card.append(form); ov.append(card); document.body.append(ov); aberto = retrato();   // M5: como o formulário abriu (depois de preencher os campos)
   if (pe) pe.style.background = 'linear-gradient(180deg, transparent, ' + getComputedStyle(card).backgroundColor + ' 22px)';   // o rodapé some por cima dos campos com a cor do próprio cartão
 }
 const edMini = (ic, rot, fn) => { const b = elD('button', 'ed-mini'); b.type = 'button'; b.innerHTML = icone(ic); b.setAttribute('aria-label', rot); b.onclick = e => { e.stopPropagation(); fn(); }; return b; };
@@ -9304,12 +9319,12 @@ function abreChecklist(v, l) {
     }
     const cont = document.createElement('div'); cont.className = 'p-grupos'; c.append(cont);   // p-grupos = mesmo espaço da tela (12 px): o título da seção grudava na caixa de baixo (May 17/11)
     // Treino editável pelo app (May, 09/11/2026): lança, edita e apaga exercício direto no menu/treino.json; item é [id, texto, { apagado }]; a marcação da semana vai pro feitos do JSON (12/11/2026)
-    const muda = (g, fn, msg) => { const antes = JSON.parse(JSON.stringify(g.itens)); fn(g); total = totalItens(l); conta(); desenha(); return gravaJson(v._arq, dd => { const vv = (dd.viagens || []).find(x => x.id === v.id), ll = vv && vv.listas.find(x => x.id === l.id), gg = ll && ll.grupos.find(x => x.nome === g.nome); if (gg) fn(gg); }, msg, null).then(ok => { if (ok) return true; g.itens.splice(0, g.itens.length, ...antes); total = totalItens(l); conta(); desenha(); showNote(msgGrava('guardar') + ' Voltou como estava.', true); return false; }); };   // falhou: volta como estava (Sigma #151)
+    const muda = (g, fn, msg) => { const antes = JSON.parse(JSON.stringify(g.itens)); fn(g); total = totalItens(l); conta(); desenha(); return gravaJson(v._arq, dd => { const vv = (dd.viagens || []).find(x => x.id === v.id), ll = vv && vv.listas.find(x => x.id === l.id), gg = ll && ll.grupos.find(x => x.nome === g.nome); fn(achou(gg)); }, msg, null).then(ok => { if (ok) return true; g.itens.splice(0, g.itens.length, ...antes); total = totalItens(l); conta(); desenha(); showNote(msgGrava('guardar') + ' Voltou como estava.', true); return false; }); };   // falhou: volta como estava (Sigma #151)
     const camposEx = [{ nome: 'texto', rotulo: NOME_IT_M, tipo: 'texto_longo', obrigatorio: true }];
     const partesEx = partesTr;
     const curto = t => { let n = partesEx(String(t).replace(/\s*✅\s*/g, ' ').trim()).nome; n = n.split(/\s\(|[.:;]\s/)[0].trim() || n; return n.length > 32 ? n.slice(0, 30).replace(/[\s,.;:-]+$/, '') + '…' : n; };
-    const novoEx = g => { const k = Date.now().toString(36); edFormulario({ titulo: 'Novo ' + NOME_IT, campos: camposEx, aoSalvar: async f => { await muda(g, gg => { if (!gg.itens.some(it => it[0] === 'u-' + k)) gg.itens.push(['u-' + k, f.texto, { criado: edAgora() }]); }, NOME_IT_M + ' novo pelo app'); } }); };
-    const editaEx = (g, it) => edFormulario({ titulo: 'Editar ' + NOME_IT, campos: camposEx, v: { texto: it[1] }, aoSalvar: async f => { await muda(g, gg => { const x = gg.itens.find(y => y[0] === it[0]); if (x) x[1] = f.texto; }, NOME_IT_M + ' editado pelo app'); }, apagarForte: 'Apagar “' + curto(it[1]) + '”', aoApagar: () => apagaEx(g, it) });
+    const novoEx = g => { const k = Date.now().toString(36); edFormulario({ titulo: 'Novo ' + NOME_IT, campos: camposEx, aoSalvar: async f => { if (!(await muda(g, gg => { if (!gg.itens.some(it => it[0] === 'u-' + k)) gg.itens.push(['u-' + k, f.texto, { criado: edAgora() }]); }, NOME_IT_M + ' novo pelo app'))) throw { avisa: msgGrava('guardar') + ' O que você escreveu continua aqui.' }; } }); };
+    const editaEx = (g, it) => edFormulario({ titulo: 'Editar ' + NOME_IT, campos: camposEx, v: { texto: it[1] }, aoSalvar: async f => { if (!(await muda(g, gg => { achou(gg.itens.find(y => y[0] === it[0]))[1] = f.texto; }, NOME_IT_M + ' editado pelo app'))) throw { avisa: msgGrava('guardar') + ' O que você escreveu continua aqui.' }; }, apagarForte: 'Apagar “' + curto(it[1]) + '”', aoApagar: () => apagaEx(g, it) });
     const apagaEx = async (g, it) => {
       feitos.delete(it[0]); guardaMarcados(v, l, feitos);
       if (!(await muda(g, gg => { const x = gg.itens.find(y => y[0] === it[0]); if (x) x[2] = Object.assign({}, x[2], { apagado: edAgora() }); }, NOME_IT_M + ' apagado pelo app (fica guardado)'))) return;
@@ -11356,6 +11371,7 @@ function pjmHero(p, k) {
 }
 function abreProjetosMay(m) {
   let D = null;
+  const noForm = ok => { if (!ok) throw { avisa: msgGrava('guardar') + ' O que você escreveu continua aqui.' }; return true; };   // M7 (28/12): gravação que falha dentro de um formulário deixa ele aberto com o motivo (antes fechava e o texto sumia)
   const salva = async (muda, msg) => { const d = await gravaJson(m.arq, muda, msg, { projetos: [] }); if (d) { D = d; return true; } showNote(msgGrava('salvar'), true); return false; };
   const X = {}, arqX = id => 'menu/projetos/' + id + '.json';   // Projetinhos fase 2 (25/11/2026): Próxima ação, Diário e os apagados deles moram no arquivo do projeto de painel; sem o arquivo = vazio, a 1ª gravação cria
   const salvaX = async (id, muda, msg) => { const d = await gravaJson(arqX(id), muda, msg, { proxima: null, diario: [], apagados: [] }); if (d) { X[id] = d; return true; } showNote(msgGrava('salvar'), true); return false; };
@@ -11380,7 +11396,7 @@ function abreProjetosMay(m) {
       const ic = elD('span', 'pjm-ic'); ic.innerHTML = icone(p.icone || 'doc'); ic.style.color = k.destaque;
       const ttl = elD('div'); ttl.append(elD('b', '', p.nome), elD('small', '', p.pra || ''));
       { const pic = pTopo.querySelector('.p-ic'); if (pic) { pic.style.setProperty('--c', k.fundo); pic.style.background = k.fundo; pic.style.color = k.destaque; pic.style.boxShadow = 'none'; pic.style.border = '1px solid ' + k.destaque; pic.innerHTML = icone(p.icone || 'doc'); if ((p.tema || {}).icone) { const im = pjmLogo({ logo: p.tema.icone }, 'p-ic-img'); im.addEventListener('load', () => { pic.replaceChildren(im); }); } } }   // ícone da barra no tema do projeto, não a maleta do Projetinhos (Sigma #378)
-      topo.append(ic, ttl, edMini('pen', 'Editar ' + p.nome, () => edFormulario({ titulo: 'Editar projeto', campos: PJM_CAMPOS, v: doForm(p), aoSalvar: async v => { if (await salva(d => { const q = d.projetos.find(x => x.id === id); if (q) praProjeto(q, v); }, 'Projeto editado pelo app: ' + v.nome)) pinta(); }, apagarForte: 'Apagar projeto', aoApagar: async () => { const pos = D.projetos.findIndex(x => x.id === id), copia = JSON.parse(JSON.stringify(p)); if (await salva(d => { d.projetos = d.projetos.filter(x => x.id !== id); }, 'Projeto apagado pelo app: ' + p.nome)) { history.back(); edFaixaDesfazer('Projeto ' + p.nome + ' apagado', () => salva(d => { if (!d.projetos.some(x => x.id === id)) d.projetos.splice(Math.max(0, pos), 0, copia); }, 'Apagar desfeito pelo app: ' + p.nome)); } } })));
+      topo.append(ic, ttl, edMini('pen', 'Editar ' + p.nome, () => edFormulario({ titulo: 'Editar projeto', campos: PJM_CAMPOS, v: doForm(p), aoSalvar: async v => { if (noForm(await salva(d => { const q = achou(d.projetos.find(x => x.id === id)); if (q) praProjeto(q, v); }, 'Projeto editado pelo app: ' + v.nome))) pinta(); }, apagarForte: 'Apagar projeto', aoApagar: async () => { const pos = D.projetos.findIndex(x => x.id === id), copia = JSON.parse(JSON.stringify(p)); if (await salva(d => { d.projetos = d.projetos.filter(x => x.id !== id); }, 'Projeto apagado pelo app: ' + p.nome)) { history.back(); edFaixaDesfazer('Projeto ' + p.nome + ' apagado', () => salva(d => { if (!d.projetos.some(x => x.id === id)) d.projetos.splice(Math.max(0, pos), 0, copia); }, 'Apagar desfeito pelo app: ' + p.nome)); } } })));
       const lp = topo.querySelector('.ed-mini'); lp.remove(); if (!((p.tema || {}).estilo || (p.tema || {}).logo)) c.append(topo);   // um lápis só na tela: o Editar vai pra fila de botões embaixo (Sigma 18/11 07:35)
       // Abas em vez de rolar (May 12:32): Resumo · Pedidos · abas próprias do projeto; reabre na última aba de cada projeto
       const ABAS = [['resumo', 'Resumo'], ['pedidos', p.pedidosTitulo || 'A fazer']];
@@ -11428,17 +11444,17 @@ function abreProjetosMay(m) {
       const lista = (campo, rotNovo, vazio) => {   // pedidos de alteração (era "O que falta"): campo sempre aberto, grava na hora
         const itens = p[campo] || [], fz = elD('section', 'pjm-bloco');
         const form = elD('form', 'pjm-novo'), inp = elD('textarea'), ok = elD('button', 'pjm-copia', 'Guardar'); inp.rows = 2; inp.placeholder = rotNovo; ok.type = 'submit'; ok.style.background = k.destaque; ok.style.color = k.sobreDestaque;
-        form.onsubmit = async e => { e.preventDefault(); const t = inp.value.trim(); if (!t) return; ok.disabled = true; const nid = id + '-' + cidNovo(); if (await salva(d => { const q = d.projetos.find(x => x.id === id); if (q && !(q[campo] || []).some(z => z.id === nid)) (q[campo] = q[campo] || []).unshift({ id: nid, texto: t, feito: false, quando: edAgora() }); }, 'Pedido novo em ' + p.nome)) pinta(); else ok.disabled = false; };
+        form.onsubmit = async e => { e.preventDefault(); const t = inp.value.trim(); if (!t) return; ok.disabled = true; const nid = id + '-' + cidNovo(); if (await salva(d => { const q = achou(d.projetos.find(x => x.id === id)); if (q && !(q[campo] || []).some(z => z.id === nid)) (q[campo] = q[campo] || []).unshift({ id: nid, texto: t, feito: false, quando: edAgora() }); }, 'Pedido novo em ' + p.nome)) pinta(); else ok.disabled = false; };
         form.append(inp, ok); fz.append(form);
         const ul = elD('ul', 'pjm-falta');
         itens.slice().sort((a, b) => (a.feito ? 1 : 0) - (b.feito ? 1 : 0)).forEach(it => {
           const li = elD('li', it.feito ? 'feito' : ''), mk = elD('button', 'pjm-mk'); mk.type = 'button'; mk.setAttribute('aria-label', it.feito ? 'Desmarcar' : 'Marcar como feito'); mk.innerHTML = it.feito ? icone('check') : ''; mk.style.borderColor = k.destaque; if (it.feito) { mk.style.background = k.destaque; mk.style.color = k.sobreDestaque; }
-          mk.onclick = async () => { mk.disabled = true; if (await salva(d => { const q = d.projetos.find(x => x.id === id), y = q && (q[campo] || []).find(z => z.id === it.id); if (y) { y.feito = !y.feito; if (p.painel) { if (y.feito) y.feitoEm = edAgora(); else delete y.feitoEm; } } }, (it.feito ? 'Desmarcado' : 'Feito') + ' em ' + p.nome)) pinta(); else mk.disabled = false; };
+          mk.onclick = async () => { mk.disabled = true; if (await salva(d => { const q = achou(d.projetos.find(x => x.id === id)), y = achou((q[campo] || []).find(z => z.id === it.id)); if (y) { y.feito = !y.feito; if (p.painel) { if (y.feito) y.feitoEm = edAgora(); else delete y.feitoEm; } } }, (it.feito ? 'Desmarcado' : 'Feito') + ' em ' + p.nome)) pinta(); else mk.disabled = false; };
           const tx = elD('span', 'pjm-tx'); tx.append(document.createTextNode(it.texto)); if (it.quando) tx.append(elD('small', 'pjm-quando', ' ' + String(it.quando).slice(0, 10)));
           if (p.painel) { const mt = [it.feito ? (it.feitoEm ? 'Feito em ' + it.feitoEm : '') : estDe(it) !== 'Pendente' ? estDe(it) : '', atras(it) ? 'Atrasado' : '', !it.feito && it.prioridade === 'Alta' ? 'Prioridade alta' : '', it.prazo ? 'Prazo ' + edDataBr(it.prazo) : '', it.quem ? 'Quem: ' + it.quem : ''].filter(Boolean); if (mt.length) { const sm = elD('small', 'pjm-meta', mt.join(' · ')); if (atras(it) || (!it.feito && it.prioridade === 'Alta')) sm.classList.add('forte'); tx.append(sm); } }
           const camposPed = [{ nome: 'texto', rotulo: 'Pedido', obrigatorio: true, tipo: 'texto_longo' }].concat(p.painel ? [{ nome: 'estado', rotulo: 'Estado', tipo: 'escolha', opcoes: ['Pendente', 'Em andamento', 'Aguardando'], meia: true }, { nome: 'prioridade', rotulo: 'Prioridade', tipo: 'escolha', opcoes: ['Normal', 'Alta'], meia: true }, { nome: 'prazo', rotulo: 'Prazo', tipo: 'data', meia: true }, { nome: 'quem', rotulo: 'Quem pediu', tipo: 'texto', meia: true }] : []);
           const poe = (y, k2, val, padrao) => { val = String(val || '').trim(); if (val && val !== padrao) y[k2] = val; else delete y[k2]; };
-          li.append(mk, tx, edMini('pen', 'Editar', () => edFormulario({ titulo: 'Editar pedido', campos: camposPed, v: { texto: it.texto, estado: estDe(it), prioridade: it.prioridade || 'Normal', prazo: it.prazo || '', quem: it.quem || '' }, aoSalvar: async v => { if (await salva(d => { const q = d.projetos.find(x => x.id === id), y = q && (q[campo] || []).find(z => z.id === it.id); if (y) { y.texto = v.texto.trim(); if (p.painel) { poe(y, 'estado', v.estado, 'Pendente'); poe(y, 'prioridade', v.prioridade, 'Normal'); poe(y, 'prazo', v.prazo); poe(y, 'quem', v.quem); } } }, 'Pedido editado em ' + p.nome)) pinta(); }, apagarForte: 'Apagar pedido', aoApagar: () => apagaGuarda(campo, it, 'Pedido') })));
+          li.append(mk, tx, edMini('pen', 'Editar', () => edFormulario({ titulo: 'Editar pedido', campos: camposPed, v: { texto: it.texto, estado: estDe(it), prioridade: it.prioridade || 'Normal', prazo: it.prazo || '', quem: it.quem || '' }, aoSalvar: async v => { if (noForm(await salva(d => { const q = achou(d.projetos.find(x => x.id === id)), y = achou((q[campo] || []).find(z => z.id === it.id)); if (y) { y.texto = v.texto.trim(); if (p.painel) { poe(y, 'estado', v.estado, 'Pendente'); poe(y, 'prioridade', v.prioridade, 'Normal'); poe(y, 'prazo', v.prazo); poe(y, 'quem', v.quem); } } }, 'Pedido editado em ' + p.nome))) pinta(); }, apagarForte: 'Apagar pedido', aoApagar: () => apagaGuarda(campo, it, 'Pedido') })));
           ul.append(li);
         });
         if (!ul.children.length) fz.append(elD('p', 'pjm-vazio', vazio)); else fz.append(ul);
@@ -11457,7 +11473,7 @@ function abreProjetosMay(m) {
           [['Pendentes', ps.filter(x => !x.feito && estDe(x) === 'Pendente').length], ['Andamento', ps.filter(x => !x.feito && estDe(x) === 'Em andamento').length], ['Aguardando', ps.filter(x => !x.feito && estDe(x) === 'Aguardando').length], ['Atrasadas', ps.filter(atras).length], ['Feitas', ps.filter(x => x.feito).length]].forEach(([r, n]) => { const d = elD('div'); d.append(elD('b', '', String(n)), elD('small', '', r)); pl.append(d); });
           corpo.append(pl);
           const pr = elD('div', 'pjm-prox'), prt = elD('div', 'pjm-prox-tx'); prt.append(elD('small', 'pjm-rot', 'Próxima ação'), elD('span', (px.proxima || {}).texto ? '' : 'vazio', (px.proxima || {}).texto || 'Toca no lápis pra definir'));
-          pr.append(prt, edMini('pen', 'Editar a próxima ação', () => edFormulario({ titulo: 'Próxima ação', campos: [{ nome: 'texto', rotulo: 'Próxima ação', tipo: 'texto' }], v: { texto: (px.proxima || {}).texto || '' }, aoSalvar: async v => { const t = String(v.texto || '').trim(); if (await salvaX(id, d => { d.proxima = t ? { texto: t, quando: edAgora() } : null; }, 'Próxima ação em ' + p.nome)) pinta(); } }))); corpo.append(pr, anota());
+          pr.append(prt, edMini('pen', 'Editar a próxima ação', () => edFormulario({ titulo: 'Próxima ação', campos: [{ nome: 'texto', rotulo: 'Próxima ação', tipo: 'texto' }], v: { texto: (px.proxima || {}).texto || '' }, aoSalvar: async v => { const t = String(v.texto || '').trim(); if (noForm(await salvaX(id, d => { d.proxima = t ? { texto: t, quando: edAgora() } : null; }, 'Próxima ação em ' + p.nome))) pinta(); } }))); corpo.append(pr, anota());
           const cm = bloco('Como está agora', p.status); if (cm) cm.classList.add('pjm-tres');
           if (cm) {   // Ler tudo: abre o texto inteiro deslizando a altura, com teto pra o Resumo não rolar; rola por dentro (padrão da colecao_slim do Máquinas, Sigma 25/11)
             const tx = cm.querySelector('p'), lt = elD('button', 'pjm-ler', 'Ler tudo'); lt.type = 'button'; lt.style.color = k.destaque; lt.setAttribute('aria-expanded', 'false'); cm.classList.add('fechado'); cm.append(lt);
@@ -11480,7 +11496,7 @@ function abreProjetosMay(m) {
         const ul = elD('ul', 'pjm-falta pjm-diario');
         (px.diario || []).forEach(it => {
           const li = elD('li'), tx = elD('div', 'pjm-tx'), cab = elD('small', 'pjm-dcab'), tp = elD('b', 'pjm-tipo', it.tipo || 'Nota'); tp.style.background = k.abaOn; tp.style.color = '#FFFFFF'; cab.append(tp, elD('span', 'pjm-quando', it.quando || '')); tx.append(cab, elD('p', '', it.texto)); if (it.solucao) tx.append(elD('p', 'pjm-sol', 'Solução: ' + it.solucao));
-          li.append(tx, edMini('pen', 'Editar', () => edFormulario({ titulo: 'Editar registro', campos: CAMPOS_DIA, v: { tipo: it.tipo || 'Nota', texto: it.texto, solucao: it.solucao || '' }, aoSalvar: async v => { if (await salvaX(id, d => { const y = (d.diario || []).find(z => z.id === it.id); if (y) { y.tipo = v.tipo || 'Nota'; y.texto = v.texto.trim(); const so = String(v.solucao || '').trim(); if (so) y.solucao = so; else delete y.solucao; } }, 'Diário editado em ' + p.nome)) pinta(); }, apagarForte: 'Apagar registro', aoApagar: () => apagaX('diario', it, 'Registro') }))); ul.append(li);
+          li.append(tx, edMini('pen', 'Editar', () => edFormulario({ titulo: 'Editar registro', campos: CAMPOS_DIA, v: { tipo: it.tipo || 'Nota', texto: it.texto, solucao: it.solucao || '' }, aoSalvar: async v => { if (noForm(await salvaX(id, d => { const y = achou((d.diario || []).find(z => z.id === it.id)); if (y) { y.tipo = v.tipo || 'Nota'; y.texto = v.texto.trim(); const so = String(v.solucao || '').trim(); if (so) y.solucao = so; else delete y.solucao; } }, 'Diário editado em ' + p.nome))) pinta(); }, apagarForte: 'Apagar registro', aoApagar: () => apagaX('diario', it, 'Registro') }))); ul.append(li);
         });
         if (!ul.children.length) corpo.append(elD('p', 'pjm-vazio', 'Nada anotado ainda.')); else corpo.append(ul);
         linkApagados('diario');
@@ -11491,7 +11507,7 @@ function abreProjetosMay(m) {
         const ganhou = fx.filter(f => n >= f[0]).pop(), prox = fx.find(f => n < f[0]);
         const box = elD('section', 'pjm-vendas'), num = elD('b', 'pjm-vnum', String(n)); box.append(num, elD('small', '', n === 1 ? 'ingresso vendido' : 'ingressos vendidos'));
         const linha = elD('div', 'pjm-vbts');
-        [[-1, '−1'], [1, '+1']].forEach(([dlt, rot]) => { const b = elD('button', 'pjm-vbt', rot); b.type = 'button'; b.style.background = dlt > 0 ? k.destaque : 'transparent'; b.style.color = dlt > 0 ? k.sobreDestaque : 'inherit'; b.onclick = async () => { if (n + dlt < 0) return; b.disabled = true; if (await salva(d => { const q = d.projetos.find(x => x.id === id); if (q) { q.vendas = q.vendas || {}; q.vendas.vendidos = Math.max(0, (+q.vendas.vendidos || 0) + dlt); } }, 'Vendas do ' + p.nome + ': ' + (n + dlt))) pinta(); else b.disabled = false; }; linha.append(b); });
+        [[-1, '−1'], [1, '+1']].forEach(([dlt, rot]) => { const b = elD('button', 'pjm-vbt', rot); b.type = 'button'; b.style.background = dlt > 0 ? k.destaque : 'transparent'; b.style.color = dlt > 0 ? k.sobreDestaque : 'inherit'; b.onclick = async () => { if (n + dlt < 0) return; b.disabled = true; if (await salva(d => { const q = achou(d.projetos.find(x => x.id === id)); if (q) { q.vendas = q.vendas || {}; q.vendas.vendidos = Math.max(0, (+q.vendas.vendidos || 0) + dlt); } }, 'Vendas do ' + p.nome + ': ' + (n + dlt))) pinta(); else b.disabled = false; }; linha.append(b); });
         box.append(linha);
         if (prox) { const pr = elD('div', 'pjm-vbarra'), fill = elD('span'); fill.style.width = Math.min(100, Math.round(n / prox[0] * 100)) + '%'; fill.style.background = k.destaque; pr.append(fill); box.append(pr, elD('small', '', 'Faltam ' + (prox[0] - n) + ' para a faixa de ' + prox[0] + ' (R$ ' + prox[1] + ')')); }
         if (ganhou) box.append(elD('p', 'pjm-vganho', 'Prêmio garantido até agora: R$ ' + ganhou[1]));   // sem ganho ainda, a linha 'Faltam X' já diz tudo (Sigma 12:39)
@@ -11503,12 +11519,12 @@ function abreProjetosMay(m) {
         const ST = ['Chamar', 'Falei', 'Respondeu', 'Vai comprar', 'Comprou'], cs = p.contatos || [], fz = elD('section', 'pjm-bloco');
         const res = elD('div', 'pjm-cres'); ST.forEach(st => { const n2 = cs.filter(x => (x.status || 'Chamar') === st).length; res.append(elD('span', 'pjm-cst', st + ' ' + n2)); }); fz.append(res);
         const form = elD('form', 'pjm-novo pjm-novo-linha'), inp = elD('input'), ok = elD('button', 'pjm-copia', 'Guardar'); inp.placeholder = 'Nome de quem vou chamar'; ok.type = 'submit'; ok.style.background = k.destaque; ok.style.color = k.sobreDestaque;
-        form.onsubmit = async e => { e.preventDefault(); const t = inp.value.trim(); if (!t) return; ok.disabled = true; const nid = id + '-c' + cidNovo(); if (await salva(d => { const q = d.projetos.find(x => x.id === id); if (q && !(q.contatos || []).some(z => z.id === nid)) (q.contatos = q.contatos || []).unshift({ id: nid, nome: t, status: 'Chamar' }); }, 'Contato novo em ' + p.nome)) pinta(); else ok.disabled = false; };
+        form.onsubmit = async e => { e.preventDefault(); const t = inp.value.trim(); if (!t) return; ok.disabled = true; const nid = id + '-c' + cidNovo(); if (await salva(d => { const q = achou(d.projetos.find(x => x.id === id)); if (q && !(q.contatos || []).some(z => z.id === nid)) (q.contatos = q.contatos || []).unshift({ id: nid, nome: t, status: 'Chamar' }); }, 'Contato novo em ' + p.nome)) pinta(); else ok.disabled = false; };
         form.append(inp, ok); fz.append(form);
         const ul = elD('ul', 'pjm-falta');
         cs.forEach(ct => { const li = elD('li'), st = elD('button', 'pjm-cst', ct.status || 'Chamar'); st.type = 'button'; if ((ct.status || 'Chamar') === 'Comprou') { st.style.background = k.destaque; st.style.color = k.sobreDestaque; }
-          st.onclick = async () => { const prox = ST[(ST.indexOf(ct.status || 'Chamar') + 1) % ST.length]; st.disabled = true; if (await salva(d => { const q = d.projetos.find(x => x.id === id), y = q && (q.contatos || []).find(z => z.id === ct.id); if (y) y.status = prox; }, 'Contato ' + ct.nome + ': ' + prox)) pinta(); else st.disabled = false; };
-          li.append(elD('span', 'pjm-tx', ct.nome), st, edMini('pen', 'Editar', () => edFormulario({ titulo: 'Editar contato', campos: [{ nome: 'nome', rotulo: 'Nome', obrigatorio: true }], v: { nome: ct.nome }, aoSalvar: async v => { if (await salva(d => { const q = d.projetos.find(x => x.id === id), y = q && (q.contatos || []).find(z => z.id === ct.id); if (y) y.nome = v.nome.trim(); }, 'Contato editado')) pinta(); }, apagarForte: 'Apagar contato', aoApagar: () => apagaGuarda('contatos', ct, 'Contato') })));
+          st.onclick = async () => { const prox = ST[(ST.indexOf(ct.status || 'Chamar') + 1) % ST.length]; st.disabled = true; if (await salva(d => { const q = achou(d.projetos.find(x => x.id === id)), y = achou((q.contatos || []).find(z => z.id === ct.id)); if (y) y.status = prox; }, 'Contato ' + ct.nome + ': ' + prox)) pinta(); else st.disabled = false; };
+          li.append(elD('span', 'pjm-tx', ct.nome), st, edMini('pen', 'Editar', () => edFormulario({ titulo: 'Editar contato', campos: [{ nome: 'nome', rotulo: 'Nome', obrigatorio: true }], v: { nome: ct.nome }, aoSalvar: async v => { if (noForm(await salva(d => { const q = achou(d.projetos.find(x => x.id === id)), y = achou((q.contatos || []).find(z => z.id === ct.id)); if (y) y.nome = v.nome.trim(); }, 'Contato editado'))) pinta(); }, apagarForte: 'Apagar contato', aoApagar: () => apagaGuarda('contatos', ct, 'Contato') })));
           ul.append(li); });
         if (!ul.children.length) fz.append(elD('p', 'pjm-vazio', 'Ninguém na lista ainda. Escreve um nome e toca em Guardar.')); else fz.append(ul);
         corpo.append(fz);
@@ -11519,13 +11535,13 @@ function abreProjetosMay(m) {
       if (aba === 'textos') {   // textos prontos pra copiar e mandar no WhatsApp
         const tz = elD('section', 'pjm-bloco'), cb = elD('div', 'pjm-cab'); cb.append(elD('small', 'pjm-rot', 'Textos prontos'));
         const CT = [{ nome: 'titulo', rotulo: 'Para quê', obrigatorio: true }, { nome: 'texto', rotulo: 'Texto', obrigatorio: true, tipo: 'texto_longo' }];
-        const nt = elD('button', 'pjm-add', '+ Adicionar'); nt.type = 'button'; nt.onclick = () => edFormulario({ titulo: 'Texto novo', campos: CT, aoSalvar: async v => { if (await salva(d => { const q = d.projetos.find(x => x.id === id); if (q) (q.textos = q.textos || []).push({ id: id + '-t' + Date.now().toString(36), titulo: v.titulo.trim(), texto: v.texto.trim() }); }, 'Texto novo em ' + p.nome)) pinta(); } });
+        const nt = elD('button', 'pjm-add', '+ Adicionar'); nt.type = 'button'; nt.onclick = () => edFormulario({ titulo: 'Texto novo', campos: CT, aoSalvar: async v => { if (noForm(await salva(d => { const q = achou(d.projetos.find(x => x.id === id)); if (q) (q.textos = q.textos || []).push({ id: id + '-t' + Date.now().toString(36), titulo: v.titulo.trim(), texto: v.texto.trim() }); }, 'Texto novo em ' + p.nome))) pinta(); } });
         cb.append(nt); tz.append(cb);
         (p.textos || []).forEach(t => {
           const cd = elD('div', 'pjm-texto'), topo2 = elD('div', 'pjm-cab'); topo2.append(elD('b', '', t.titulo));
           const cp = elD('button', 'pjm-copia', 'Copiar'); cp.type = 'button'; cp.style.background = k.destaque; cp.style.color = k.sobreDestaque;
           cp.onclick = async () => { try { await navigator.clipboard.writeText(t.texto); cp.textContent = 'Copiado'; setTimeout(() => { cp.textContent = 'Copiar'; }, 1500); } catch (e) { showNote('Não copiou: segura o texto e copia na mão.', true); } };
-          topo2.append(cp, edMini('pen', 'Editar texto', () => edFormulario({ titulo: 'Editar texto', campos: CT, v: { titulo: t.titulo, texto: t.texto }, aoSalvar: async v => { if (await salva(d => { const q = d.projetos.find(x => x.id === id), y = q && (q.textos || []).find(z => z.id === t.id); if (y) { y.titulo = v.titulo.trim(); y.texto = v.texto.trim(); } }, 'Texto editado em ' + p.nome)) pinta(); }, apagarForte: 'Apagar texto', aoApagar: () => apagaGuarda('textos', t, 'Texto') })));
+          topo2.append(cp, edMini('pen', 'Editar texto', () => edFormulario({ titulo: 'Editar texto', campos: CT, v: { titulo: t.titulo, texto: t.texto }, aoSalvar: async v => { if (noForm(await salva(d => { const q = achou(d.projetos.find(x => x.id === id)), y = achou((q.textos || []).find(z => z.id === t.id)); if (y) { y.titulo = v.titulo.trim(); y.texto = v.texto.trim(); } }, 'Texto editado em ' + p.nome))) pinta(); }, apagarForte: 'Apagar texto', aoApagar: () => apagaGuarda('textos', t, 'Texto') })));
           cd.append(topo2, elD('p', '', t.texto)); tz.append(cd);
         });
         corpo.append(tz);
@@ -11546,7 +11562,7 @@ function abreProjetosMay(m) {
       b.append(ic, tx); b.onclick = () => { if (p.abre) { location.href = p.abre + (p.abre.includes('?') ? '&' : '?') + 'v=' + encodeURIComponent(VERSAO); return; } detalhe(p.id); }; lista.append(b); cartoes.push([b, ab]);   // projeto que É o documento (House Bridge = o manual, May 11:26): o cartão abre direto
     });
     const novo = elD('button', 'pjm-add grande', '+ Novo projeto'); novo.type = 'button';
-    novo.onclick = () => edFormulario({ titulo: 'Novo projeto', campos: PJM_CAMPOS, aoSalvar: async v => { const id = (v.nome || 'projeto').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') + '-' + Date.now().toString(36).slice(-4); if (await salva(d => { const p = { id, icone: 'doc', pedidos: [], botoes: [], cores: { fundo: '#334155', destaque: '#38BDF8', texto: '#FFFFFF' } }; praProjeto(p, v); (d.projetos = d.projetos || []).push(p); }, 'Projeto novo pelo app: ' + v.nome)) detalhe(id); } });
+    novo.onclick = () => edFormulario({ titulo: 'Novo projeto', campos: PJM_CAMPOS, aoSalvar: async v => { const id = (v.nome || 'projeto').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') + '-' + Date.now().toString(36).slice(-4); if (noForm(await salva(d => { const p = { id, icone: 'doc', pedidos: [], botoes: [], cores: { fundo: '#334155', destaque: '#38BDF8', texto: '#FFFFFF' } }; praProjeto(p, v); (d.projetos = d.projetos || []).push(p); }, 'Projeto novo pelo app: ' + v.nome))) detalhe(id); } });
     // v844: com vários projetos, "Com pedido aberto (N)" mostra só os que esperam algo dela, sem rolar a lista toda (só exibição)
     const comPedido = cartoes.filter(x => x[1]).length, filtroPj = elD('div', 'pjm-filtro');
     if (comPedido && comPedido < cartoes.length) {
