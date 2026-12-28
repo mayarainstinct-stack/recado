@@ -217,7 +217,7 @@ if (!window.ESCADA_GRAVACAO) { window.ESCADA_GRAVACAO = [600, 1200, 2500, 5000, 
     ov.className = 'sc-comp'; if (cor) ov.style.setProperty('--sc-cor', cor); f.className = 'sc-folha'; t.textContent = o.titulo || 'Escrever sobre ' + tela; ta.placeholder = 'Escreve aqui, vai ' + (quem.length ? 'pra Geral' : art(robo) + robo); ta.maxLength = 600;
     msg.className = 'sc-msg'; bts.className = 'sc-bts'; x.type = ok.type = 'button'; x.className = 'sc-x'; ok.className = 'sc-ok'; x.textContent = 'Fechar'; ok.textContent = rotOk(); ok.disabled = true;
     let saindo = false, voo = false; const fecha = () => { if (saindo) return; saindo = true; removeEventListener('keydown', esc, true); try { const an = f.animate([{ transform: getComputedStyle(f).transform === 'none' ? 'none' : getComputedStyle(f).transform }, { transform: 'translateY(100%)' }], { duration: 200, easing: 'cubic-bezier(.5,0,.8,.4)', fill: 'forwards' }); an.onfinish = () => ov.remove(); } catch (e) { ov.remove(); } }, esc = e => { if (e.key === 'Escape') { e.stopPropagation(); fecha(); } };
-    x.onclick = fecha; ov.onclick = e => { if (e.target === ov) fecha(); }; ta.oninput = () => { ok.disabled = !ta.value.trim(); }; addEventListener('keydown', esc, true);
+    x.onclick = fecha; ov.onclick = e => { if (e.target === ov && !ta.value.trim()) fecha(); }; ta.oninput = () => { ok.disabled = !ta.value.trim(); }; addEventListener('keydown', esc, true);
     ok.onclick = async () => {
       if (voo) return; const txt = ta.value.trim(); if (!txt) return; voo = true; ok.disabled = true; ok.textContent = 'Mandando…'; msg.textContent = '';
       const arrob = o.semArroba ? '' : pra().map(n => '@' + n).join(' ') + ' ', linha = '- [' + stamp(new Date()) + '] ' + (tela ? '📝 ' + tela + ': ' : '') + arrob + (o.sobre ? o.sobre + ' ' : '') + txt.replace(/\s*\n+\s*/g, ' ');
@@ -226,9 +226,9 @@ if (!window.ESCADA_GRAVACAO) { window.ESCADA_GRAVACAO = [600, 1200, 2500, 5000, 
       ok.disabled = false; ok.textContent = rotOk(); msg.textContent = /demorou/.test(motivo) ? 'A internet demorou demais e o recado não saiu. O texto continua aí, toca para tentar de novo.' : 'Não foi: ' + (motivo || 'não consegui gravar') + '. O texto continua aí, toca de novo.';
     };
     const qd = document.createElement('div'); qd.className = 'sc-quem'; qd.append(...quem);
-    let puxa = null; t.addEventListener('pointerdown', e => { puxa = { y: e.clientY, d: 0 }; t.setPointerCapture(e.pointerId); });   // puxar a folha pra baixo fecha, igual ao popup antigo
+    let puxa = null; t.addEventListener('pointerdown', e => { puxa = { y: e.clientY, d: 0 }; t.setPointerCapture(e.pointerId); });   // puxar a folha pra baixo fecha, igual ao popup antigo; com texto ela volta pro lugar (D1, 28/12)
     t.addEventListener('pointermove', e => { if (!puxa) return; puxa.d = Math.max(0, e.clientY - puxa.y); f.style.transform = puxa.d ? 'translateY(' + puxa.d + 'px)' : ''; });
-    const solta = () => { if (!puxa) return; const d = puxa.d; puxa = null; if (d > 90) fecha(); else { try { f.animate([{ transform: 'translateY(' + d + 'px)' }, { transform: 'none' }], { duration: 160, easing: 'cubic-bezier(.2,.8,.2,1)' }); } catch (e) {} f.style.transform = ''; } };
+    const solta = () => { if (!puxa) return; const d = puxa.d; puxa = null; if (d > 90 && !ta.value.trim()) fecha(); else { try { f.animate([{ transform: 'translateY(' + d + 'px)' }, { transform: 'none' }], { duration: 160, easing: 'cubic-bezier(.2,.8,.2,1)' }); } catch (e) {} f.style.transform = ''; } };
     t.addEventListener('pointerup', solta); t.addEventListener('pointercancel', solta);
     bts.append(x, ok); f.append(t, ...(quem.length ? [qd] : []), ta, msg, bts); ov.append(f); document.body.append(ov); setTimeout(() => ta.focus(), 60);
     try { f.animate([{ transform: 'translateY(100%)' }, { transform: 'none' }], { duration: 220, easing: 'cubic-bezier(.2,.8,.2,1)' }); } catch (e) {}   // sobe de baixo; se a animação não rodar, a folha já tá no lugar
