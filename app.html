@@ -895,6 +895,7 @@ async function copiaTexto(texto) {
     } catch (e2) { ok = false; }
   }
   showNote(ok ? 'Copiado!' : 'Não foi possível copiar. Segura o dedo no texto pra selecionar.', !ok);
+  return ok;   // P5-29 (28/12): quem chama sabe se copiou (o "Copiar prompt" da Obra mostrava "Copiado" junto com o aviso de que não copiou)
 }
 // Menu de opções da mensagem (igual WhatsApp: toca a setinha, abre "Copiar"). Um popup só, reaproveitado,
 // reposicionado perto do botão tocado — mais leve que ter um popup por mensagem.
@@ -7269,6 +7270,7 @@ function abreObra(m) {
     painel.style.setProperty('--c', '#F97316'); c.classList.add('ob-tela');
     const nota = elD('p', 'p-nota', 'Carregando o mural…'); c.append(nota);
     let d; try { d = objetoDe(JSON.parse(await lerArquivo(m.arq || 'casa/obra-mural.json'))); } catch (e) { nota.textContent = msgErro(e, 'abrir o mural'); return; }
+    (d.abas || []).forEach(a => { if (!a.fonte && !a.renders && !a.cartoes) a.cartoes = []; });   // P5-27: aba de cartões que veio sem a lista ganha uma vazia (sem ela o "Novo cartão" quebrava dentro do formulário e o cartão gravado não voltava ao abrir de novo)
     nota.remove();
     // Edição pelo app (May, 09/11/2026): cartão editado/apagado/novo mora em casa/edicoes/obra.json (chave = id ou arq), somado por cima do mural
     // P5-10 (28/12): o arquivo de edições que não abriu fica com o motivo guardado (oErro), aparece numa linha no alto do mural com "Abrir de novo" e é tentado de novo na hora de guardar ou apagar. Abrindo tarde, as edições entram nos cartões que já estão na tela NO LUGAR (Object.assign): o formulário aberto segura o objeto do cartão.
@@ -7293,7 +7295,7 @@ function abreObra(m) {
     const rs = v => 'R$ ' + Math.round(v).toLocaleString('pt-BR');
     const fonte = f => elD('small', 'ob-fonte', f ? 'fonte: ' + f : '');
     const cartao = (x, k, fotos) => {
-      const el = elD('div', 'ob-c ob-' + x.tipo + (x.destaque ? ' ob-destaque' : '')); const gr = x.tipo === 'maicon' ? 0 : GIRO[k % GIRO.length]; el.dataset.r = gr; el.style.setProperty('--r', gr + 'deg');
+      const el = elD('div', 'ob-c ob-' + x.tipo + (x.destaque ? ' ob-destaque' : '')); const gr = x.tipo === 'maicon' ? 0 : GIRO[k % GIRO.length]; el.dataset.r = gr; if (x.comprado || x.criado) el.dataset.ref = x.comprado || x.criado; el.style.setProperty('--r', gr + 'deg');
       if (x.tipo === 'nota') { el.style.setProperty('--p', PAPEL[x.cor] || PAPEL.amarelo); const ul = elD('ul'); (x.linhas || []).forEach(l => ul.append(elD('li', '', l))); el.append(elD('b', 'ob-tit', x.titulo || ''), ul, fonte(x.fonte)); }
       else if (x.tipo === 'valor') {
         el.append(elD('span', 'ob-furo'), elD('small', 'ob-tit', x.titulo || ''), elD('b', 'ob-num', x.valor || ''), elD('p', 'ob-sub', x.sub || ''));
@@ -7306,8 +7308,8 @@ function abreObra(m) {
         if (x.preco) el.append(elD('p', 'ob-sub', x.preco));
         if (x.estado) el.append(elD('span', 'ob-chip' + (/escolhid|comprad/.test(x.estado) ? ' ok' : ''), x.comprado ? 'comprado ' + x.comprado.slice(0, 5) + ' às ' + x.comprado.slice(11, 16) + (x.valor_comprado ? ' · ' + x.valor_comprado : '') : x.estado));
         if (O) { const cb = elD('button', 'ob-anotar ob-comprei', x.comprado ? 'Desfazer comprado' : 'Marcar comprado'); cb.type = 'button';   // Compras: marcar comprado com dia e hora (Sigma #151, 12/11/2026); desfazer volta o estado de antes
-          const grava = async v => { const antes = { estado: x.estado, comprado: x.comprado, estado_antes: x.estado_antes, valor_comprado: x.valor_comprado }; Object.assign(x, v); pinta(0); O.aoMudar = () => { Object.assign(x, antes); pinta(0); }; await O.op({ tipo: 'edita', id: chaveC(x), v, quando: edAgora() }, x.comprado ? 'Obra: ' + (x.titulo || 'peça') + ' marcada comprada pelo app' : 'Obra: comprado desfeito pelo app'); };
-          cb.onclick = ev => { ev.stopPropagation(); if (x.comprado) return grava({ comprado: '', estado: x.estado_antes || 'escolhido', estado_antes: '', valor_comprado: '' });   // feito = dia e hora automáticos + valor opcional (regra da casa, Sigma #151 rodada 2)
+          const grava = async v => { const antes = { estado: x.estado, comprado: x.comprado, estado_antes: x.estado_antes, valor_comprado: x.valor_comprado }; Object.assign(x, v); pinta(0); const des = O.desC || (O.desC = []), volta = () => Object.assign(x, antes); des.push(volta); O.aoMudar = () => { des.splice(0).reverse().forEach(f => f()); pinta(0); }; const p = O.op({ tipo: 'edita', id: chaveC(x), v, quando: edAgora() }, x.comprado ? 'Obra: ' + (x.titulo || 'peça') + ' marcada comprada pelo app' : 'Obra: comprado desfeito pelo app'); O.enviando.then(() => { const i = des.indexOf(volta); if (i >= 0) des.splice(i, 1); if (!des.length) O.aoMudar = null; }); await p; };   // P5-12 (28/12): o "voltar" de cada comprado só vale enquanto o envio DELE está na fila. Antes ficava para sempre (a falha de qualquer gravação posterior da Obra desmarcava na tela uma peça já gravada) e só o último toque voltava
+          cb.onclick = ev => { ev.stopPropagation(); if (x.comprado) return grava({ comprado: '', estado: x.estado_antes != null ? x.estado_antes : 'escolhido', estado_antes: '', valor_comprado: '' });   // P5-29 (28/12): estado_antes vazio = a peça não tinha estado e volta sem (antes virava "escolhido" e entrava em "Falta comprar"); sem o campo (comprado marcado por robô) continua "escolhido"     // feito = dia e hora automáticos + valor opcional (regra da casa, Sigma #151 rodada 2)
             edFormulario({ titulo: 'Comprado · ' + (x.titulo || 'peça'), campos: [{ nome: 'valor_comprado', rotulo: 'Quanto pagou (opcional)', tipo: 'valor' }], aoSalvar: async f => grava({ comprado: edAgora(), estado_antes: x.estado || '', estado: 'comprado', valor_comprado: String(f.valor_comprado || '').trim() }) }); };
           el.append(cb); }
         el.append(fonte(x.fonte));
@@ -7318,7 +7320,7 @@ function abreObra(m) {
         const ds = vivo.dias || [], veio = ds.filter(z => z.veio).length;
         el.append(elD('p', 'ob-sub', ds.length ? veio + ' dia' + (veio === 1 ? '' : 's') + ' de obra em ' + ds.length + ' sábado' + (ds.length === 1 ? '' : 's') : 'Carregando os dias…'));
         const ul = elD('ul', 'ob-dias');
-        ds.slice().reverse().forEach(z => { const li = elD('li', z.veio ? 'veio' : 'faltou'); li.append(elD('b', '', z.data.slice(0, 5)), elD('span', '', z.veio ? [z.chegou && z.saiu ? z.chegou + ' às ' + z.saiu : z.chegou ? 'desde ' + z.chegou : '', z.fez || ''].filter(Boolean).join(' · ') : 'não veio')); ul.append(li); });
+        ds.slice().reverse().forEach(z => { const li = elD('li', z.veio ? 'veio' : 'faltou'); li.dataset.ref = z.data; li.append(elD('b', '', z.data.slice(0, 5)), elD('span', '', z.veio ? [z.chegou && z.saiu ? z.chegou + ' às ' + z.saiu : z.chegou ? 'desde ' + z.chegou : '', z.fez || ''].filter(Boolean).join(' · ') : 'não veio')); ul.append(li); });
         if (vivo.pago) { const b = elD('div', 'ob-barra trilho-prog'), f = elD('i'); f.style.width = Math.min(100, vivo.pago.pago * 100 / (vivo.pago.total || 1)) + '%'; b.append(f); el.append(b, elD('small', 'ob-sub ob-pagofalta', 'Pago ' + rs(vivo.pago.pago) + ' · falta ' + rs(vivo.pago.falta) + ' de ' + rs(vivo.pago.total))); }   // quanto já pagou e quanto falta (May 18:37), das Pendências
         el.append(ul, fonte(x.fonte));
       }
@@ -7330,6 +7332,7 @@ function abreObra(m) {
       abas.forEach((a, ia) => { const b = elD('button', a.id === aba ? 'on' : '', (ia + 1) + ' · ' + a.nome); b.type = 'button'; b.onclick = () => { if (a.id === aba) return; const i0 = abas.findIndex(z => z.id === aba), i1 = abas.indexOf(a); aba = a.id; pinta(i1 > i0 ? 1 : -1); }; nav.append(b); });
       requestAnimationFrame(() => { const on = nav.querySelector('.on'); if (on) nav.scrollTo({ left: on.offsetLeft - (nav.clientWidth - on.offsetWidth) / 2, behavior: dir ? 'smooth' : 'auto' }); });   // a aba escolhida nunca fica cortada na borda
       const a = abas.find(z => z.id === aba) || abas[0]; if (!a) return;
+      { const bn = c.querySelector('.nv-mais'); if (bn) bn.style.display = a.renders ? 'none' : ''; }   // P5-27 (28/12): a aba das imagens da Polly só desenha o polly-renders.json; o "Novo cartão" ali gravava um cartão que nunca aparecia (nem dava pra apagar). Nessa aba o botão não existe
       if (a.renders) {   // v851 Polly (May 17/12/2026): um cartão por imagem 3D (título, foto, Salvar foto à esquerda, Copiar prompt à direita); tudo vem de casa/polly-renders.json, trocar imagem ou prompt = mudar só o JSON
         parede.classList.remove('ob-pc'); const g = elD('div', 'ob-polly'); parede.append(g);
         const monta = R => {
@@ -7346,7 +7349,7 @@ function abreObra(m) {
             };
             bCopia.onclick = async () => {
               const t = String(x.prompt || '').trim(); if (!t) { showNote('Esta imagem ainda não tem prompt.', true); return; }
-              await copiaTexto(t); bCopia.classList.add('ok'); bCopia.innerHTML = icone('check') + ' Copiado'; setTimeout(() => { bCopia.classList.remove('ok'); bCopia.innerHTML = icone('clipboard') + ' Copiar prompt'; }, 1800);
+              if (!(await copiaTexto(t))) return; bCopia.classList.add('ok'); bCopia.innerHTML = icone('check') + ' Copiado'; setTimeout(() => { bCopia.classList.remove('ok'); bCopia.innerHTML = icone('clipboard') + ' Copiar prompt'; }, 1800);
             };
             bs.append(bSalva, bCopia); cd.append(elD('h3', 'ob-pl-tit', x.titulo || ''), im, bs); g.append(cd);
           });
@@ -7362,8 +7365,10 @@ function abreObra(m) {
         const anota = (dd, dia, sobre, rot) => {   // dia null = ela escolhe a data (lançar um dia que passou)   // o popup padrão do app, na cor da Obra: escreve e prega a anotação embaixo da coisa
           const ov = elD('div', 'fixa-pop'), card = elD('div', 'pp-card ob-pop'), x = elD('button', 'pp-x'), ta = elD('textarea'), b = elD('button', 'pp-op rec', 'Anotar'); card.style.setProperty('--quem', '#F97316');
           x.type = b.type = 'button'; x.innerHTML = icone('close'); ta.rows = 3; ta.placeholder = dia ? 'Escreve aqui…' : 'O que teve nesse dia (quem veio, o que fez, o que comprou)…';
-          const dtIn = elD('input', 'ob-data-in'), sem = elD('small', 'ob-data-sem'); dtIn.type = 'date'; dtIn.max = new Date().toISOString().slice(0, 10); dtIn.value = dtIn.max; const mostraSem = () => { const v = dtIn.value; sem.textContent = v ? ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'][new Date(v + 'T12:00').getDay()] : ''; }; dtIn.oninput = mostraSem; mostraSem();
-          const fecha = () => ov.remove(); x.onclick = fecha; ov.onclick = e => { if (e.target === ov) fecha(); };
+          const dtIn = elD('input', 'ob-data-in'), sem = elD('small', 'ob-data-sem'); dtIn.type = 'date'; dtIn.max = diaLocal(); dtIn.value = dtIn.max;   /* P5-28 (28/12): o dia é o do relógio dela; toISOString é a hora de Londres e, das 21h em diante, já vinha o dia de amanhã (e o máximo deixava escolher amanhã) */ const mostraSem = () => { const v = dtIn.value; sem.textContent = v ? ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'][new Date(v + 'T12:00').getDay()] : ''; }; dtIn.oninput = mostraSem; mostraSem();
+          const fecha = () => ov.remove(); let certo = false; const tem = () => !!ta.value.trim();   // P5-12 (28/12): com texto escrito, o toque fora e o puxar pra baixo não fecham mais (esbarrão perdia o texto); o X fecha, pedindo o 2º toque (igual ao formulário, M5)
+          x.onclick = () => { if (tem() && !certo) { certo = true; showNote('O que você escreveu não foi anotado. Toca no X de novo pra descartar.', true); return; } if (certo) showNote(''); fecha(); };
+          ov.onclick = e => { if (e.target !== ov) return; if (!tem()) return fecha(); certo = false; showNote('Pra sair sem anotar, toca no X.', true); };
           b.onclick = async () => {
             const t = ta.value.trim().replace(/\s+/g, ' '); if (!t) { ta.focus(); return; }
             const dt = new Date(), quando = String(dt.getDate()).padStart(2, '0') + '/' + String(dt.getMonth() + 1).padStart(2, '0') + '/' + dt.getFullYear() + ' ' + String(dt.getHours()).padStart(2, '0') + ':' + String(dt.getMinutes()).padStart(2, '0');
@@ -7374,21 +7379,21 @@ function abreObra(m) {
             if (!ok) { b.disabled = false; b.textContent = 'Anotar'; showNote(msgGrava('anotar'), true); return; }
             cacheFonte[a.fonte] = ok; fecha(); monta(ok); showNote('Anotado no dia ' + data.slice(0, 5) + ': o Orfeu passa a limpo');
           };
-          card.append(x, elD('div', 'pp-perg', dia ? 'Anotar sobre ' + (rot.length > 60 ? rot.slice(0, 58) + '…' : rot) : 'Lançar um dia da obra'), ...(dia ? [] : [dtIn, sem]), ta, b); ov.append(card); document.body.append(ov); fechaPuxando(ov, fecha, () => card, () => card); ta.focus();
+          card.append(x, elD('div', 'pp-perg', dia ? 'Anotar sobre ' + (rot.length > 60 ? rot.slice(0, 58) + '…' : rot) : 'Lançar um dia da obra'), ...(dia ? [] : [dtIn, sem]), ta, b); ov.append(card); document.body.append(ov); fechaPuxando(ov, fecha, () => tem() ? { scrollTop: 1 } : card, () => card); ta.focus();
         };
         const obVisto = new Set(), obAbertos = new Set();   // v807: quais dias já viram cartão e quais estão abertos (sobrevive ao refazer a tela depois de anotar)
         const monta = dd => {
           g.replaceChildren();
           const veio = (dd.dias || []).filter(dia => dia.maicon || (dia.feito || []).length), ds = (dd.dias || []).map(x => x.data).sort((a, b) => a.split('/').reverse().join('') < b.split('/').reverse().join('') ? -1 : 1);
-          const cont = elD('div', 'ob-contador'); cont.append(elD('b', '', String(veio.length)), elD('span', '', 'dia' + (veio.length === 1 ? '' : 's') + ' de obra do Maicon' + (ds.length ? ' · de ' + ds[0].slice(0, 5) + ' a ' + ds[ds.length - 1].slice(0, 5) : ''))); g.append(cont);
+          const cont = elD('div', 'ob-contador'), contTxt = elD('span', '', 'dia' + (veio.length === 1 ? '' : 's') + ' de obra do Maicon'), contDia = t => { const e = elD('time', '', t.slice(0, 5)); e.dataset.ref = t; return e; }; if (ds.length) contTxt.append(' · de ', contDia(ds[0]), ' a ', contDia(ds[ds.length - 1])); cont.append(elD('b', '', String(veio.length)), contTxt); g.append(cont);
           const lanca = elD('button', 'ob-anotar ob-lanca'); lanca.type = 'button'; lanca.innerHTML = icone('calendar'); lanca.append(' Lançar um dia (pode ser passado)'); lanca.onclick = () => anota(dd, null, '', 'um dia da obra'); g.append(lanca);   // lançar retroativo (May 18:36)   // o que importa é quantos dias ele veio (May 15:33)
           const mostra = (dd.dias || []).filter(dia => dia.maicon || ['feito', 'depois', 'decidido', 'fotos', 'notas'].some(c => (dia[c] || []).length));   // dia só com combinado ou foto também aparece; o contador segue contando só os dias de obra
           mostra.forEach((dia, k) => {
-            const f = elD('div', 'ob-c ob-folha'), gr = GIRO[k % GIRO.length] / 2; f.dataset.r = gr; f.style.setProperty('--r', gr + 'deg');
+            const f = elD('div', 'ob-c ob-folha'), gr = GIRO[k % GIRO.length] / 2; f.dataset.r = gr; f.dataset.ref = dia.data; f.style.setProperty('--r', gr + 'deg');
             const cab = elD('div', 'ob-folha-cab'); cab.append(elD('b', 'ob-folha-data', dia.data.slice(0, 5)), elD('span', 'ob-tit', dia.titulo || '')); if (dia.maicon) cab.append(elD('span', 'ob-chip ok', 'Maicon ' + dia.maicon)); else if (!['feito', 'decidido', 'fotos'].some(c => (dia[c] || []).length)) cab.append(elD('span', 'ob-chip', 'Não veio')); f.append(cab);   // só diz que não veio quando não tem nada do dia (não inventa)
-            const mudaNota = async (n, fn, msg) => { const ok = await gravaJson(a.fonte, x2 => { const di = (x2.dias || []).find(z => z.data === dia.data), nn = di && (di.notas || []).find(y => y.quando === n.quando && y.texto === n.texto); if (nn) fn(nn); }, msg); if (!ok) { showNote(msgGrava('guardar'), true); return false; } cacheFonte[a.fonte] = ok; monta(ok); return true; };   // Diário: a anotação dela também edita e apaga (Sigma #151, 12/11/2026); apagar só marca
+            const mudaNota = async (n, fn, msg, tNovo) => { let visto = null; const ok = await gravaJson(a.fonte, x2 => { const di = (x2.dias || []).find(z => z.data === dia.data), nn = di && (di.notas || []).find(y => y.quando === n.quando && (y.texto === n.texto || (tNovo != null && y.texto === tNovo))); if (!nn) { visto = x2; throw { sumiu: true }; } fn(nn); }, msg); if (ok) { cacheFonte[a.fonte] = ok; monta(ok); return true; } const sumiu = !!((ultimaFalhaGrava || {}).sumiu && visto), aviso = sumiu ? 'Essa anotação já mudou no arquivo (um robô passou a limpo ou ela foi mudada em outro aparelho). A tela já mostra como ficou.' : msgGrava('guardar'); if (sumiu) { cacheFonte[a.fonte] = visto; monta(visto); } if (tNovo != null) throw { avisa: aviso + ' O que você escreveu continua aqui.' }; showNote(aviso, true); return false; };   // P5-11 (28/12): anotação não achada no arquivo relido NÃO conta como gravada (antes o arquivo ficava igual e a tela dizia que guardou): a tela é refeita com o arquivo de agora e o aviso diz o que houve. tNovo = texto novo do editar: acha a anotação também quando a 1ª gravação chegou e só a resposta se perdeu; e, no editar, a falha vai pro formulário (throw avisa), que fica aberto com o texto   // Diário: a anotação dela também edita e apaga (Sigma #151, 12/11/2026); apagar só marca
             const editaNota = n => edFormulario({ titulo: 'Editar anotação · ' + dia.data.slice(0, 5), campos: [{ nome: 'texto', rotulo: 'Anotação', tipo: 'texto_longo', obrigatorio: true }], v: { texto: n.texto },
-              aoSalvar: async f => { const t = String(f.texto || '').trim().replace(/\s+/g, ' '); if (t) await mudaNota(n, nn => { nn.texto = t; nn.editado = edAgora(); }, 'Diário da obra: anotação editada pela May em ' + dia.data); },
+              aoSalvar: async f => { const t = String(f.texto || '').trim().replace(/\s+/g, ' '); if (t) await mudaNota(n, nn => { nn.texto = t; nn.editado = edAgora(); }, 'Diário da obra: anotação editada pela May em ' + dia.data, t); },
               apagarForte: 'Apagar anotação', aoApagar: async () => { const q = edAgora(); if (await mudaNota(n, nn => { nn.apagado = q; }, 'Diário da obra: anotação apagada pela May (fica guardada)')) edFaixaDesfazer('Anotação apagada', () => mudaNota(Object.assign({}, n), nn => { delete nn.apagado; }, 'Apagado desfeito pela May')); } });
             const notasDe = sobre => (dia.notas || []).filter(n => n.sobre === sobre && !n.apagado).map(n => { const e = elD('p', 'ob-anot', n.texto); e.title = n.quando || ''; e.append(elD('small', 'ob-anot-esp', 'O Orfeu passa a limpo'), edMini('note', 'Editar anotação', () => editaNota(n))); return e; });   // a anotação dela fica até um robô passar pro texto do dia (May 18:35)
             const lapis = (sobre, rot) => { const b = elD('button', 'ob-lapis'); b.type = 'button'; b.innerHTML = icone('pen'); b.setAttribute('aria-label', 'Anotar sobre ' + rot); b.onclick = ev => { ev.stopPropagation(); anota(dd, dia, sobre, rot); }; return b; };   // um botão em cada coisa pra ela anotar (May 17:56)
@@ -7444,7 +7449,7 @@ function abreObra(m) {
           opc.forEach(([id, t, n]) => { const b = elD('button', id === filtroOb ? 'on' : ''); b.type = 'button'; b.append(elD('b', '', String(n)), elD('span', '', t)); b.onclick = () => { filtroOb = id; pinta(0); }; barra.append(b); });
           parede.append(barra);
         }
-        const vis = filtroOb === 'falta' ? cs.filter(falta) : filtroOb === 'comprado' ? cs.filter(feita) : cs;
+        const usa = nF + nC >= 4 ? filtroOb : 'tudo', vis = usa === 'falta' ? cs.filter(falta) : usa === 'comprado' ? cs.filter(feita) : cs;   // P5-26 (28/12): o filtro só vale na aba que mostra a barra dele (4 peças ou mais). Antes "Falta comprar" tocado em Compras esvaziava Agora, Orçamento e Medidas, sem barra e sem aviso
         g = vis.length || nF + nC < 4 ? grade(vis) : elD('p', 'p-nota', 'Nenhuma peça nesta lista.');
       }
       parede.append(g);
@@ -7452,10 +7457,13 @@ function abreObra(m) {
       if (dir !== 0 && !matchMedia('(prefers-reduced-motion: reduce)').matches) [...g.children].forEach((el, k) => { if (el.animate) el.animate([{ transform: 'translateY(-26px) rotate(' + (el.dataset.r * 4) + 'deg)', opacity: 0 }, { transform: 'translateY(3px) rotate(' + el.dataset.r + 'deg)', opacity: 1, offset: .7 }, { transform: 'rotate(' + el.dataset.r + 'deg)', opacity: 1 }], { duration: 380, delay: k * 45, easing: 'cubic-bezier(.3,.7,.3,1)', fill: 'backwards' }); });   // cada papel é pregado na parede, um depois do outro
     };
     const SEM = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'], RE_DT = /(^|[^\d\/])(\d{2})\/(\d{2})(?:\/(\d{4}))?(?![\d\/])/g;
+    // P5-25 (28/12): data sem ano nunca usa ano fixo (era 2026 escrito à mão: em 2027 todo dia da semana saía errado). O ano é o que deixa a data mais perto do dia de referência: o dia da folha do diário, do sábado do Maicon, do "comprado" ou da criação do cartão (data-ref, sempre com o ano) e, sem referência, hoje. Anotação de 2026 continua em 2026 depois da virada; "02/01" escrito em dezembro já é o de 2027
+    const anoPerto = (dd, mm, ref) => { let ano = null, perto = Infinity; for (let y = ref.getFullYear() - 1; y <= ref.getFullYear() + 1; y++) { const dt = new Date(y, mm - 1, dd, 12), dist = Math.abs(dt - ref); if (dt.getDate() === dd && dist < perto) { perto = dist; ano = y; } } return ano; };
+    const refDe = n => { const el = n.parentElement.closest('[data-ref]'), r = el && /^(\d{2})\/(\d{2})\/(\d{4})/.exec(el.dataset.ref || ''), d = r ? new Date(+r[3], +r[2] - 1, +r[1], 12) : new Date(); d.setHours(12, 0, 0, 0); return d; };
     const diaSemana = raiz => {   // toda data da Obra ganha o dia da semana na frente (May 18:36: "pra me localizar e lançar retroativo")
       const w = document.createTreeWalker(raiz, NodeFilter.SHOW_TEXT, { acceptNode: n => n.parentElement && !n.parentElement.closest('textarea, input, script, style, .ob-fonte') ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT }), lst = [];
       while (w.nextNode()) lst.push(w.currentNode);
-      lst.forEach(n => { const t = n.data, novo = t.replace(RE_DT, (m, a, dd, mm, aa, i) => { if (+mm < 1 || +mm > 12 || +dd < 1 || +dd > 31 || /(dom|seg|ter|qua|qui|sex|sáb)\.? ?$/i.test(t.slice(0, i + a.length))) return m; const dt = new Date(+(aa || 2026), +mm - 1, +dd); return dt.getDate() === +dd ? a + SEM[dt.getDay()] + ' ' + dd + '/' + mm + (aa ? '/' + aa : '') : m; }); if (novo !== t) n.data = novo; });
+      lst.forEach(n => { let ref = null; const t = n.data, novo = t.replace(RE_DT, (m, a, dd, mm, aa, i) => { if (+mm < 1 || +mm > 12 || +dd < 1 || +dd > 31 || /(dom|seg|ter|qua|qui|sex|sáb)\.? ?$/i.test(t.slice(0, i + a.length))) return m; const ano = aa ? +aa : anoPerto(+dd, +mm, ref = ref || refDe(n)); if (ano === null) return m; const dt = new Date(ano, +mm - 1, +dd); return dt.getDate() === +dd ? a + SEM[dt.getDay()] + ' ' + dd + '/' + mm + (aa ? '/' + aa : '') : m; }); if (novo !== t) n.data = novo; });
     };
     new MutationObserver(() => diaSemana(parede)).observe(parede, { childList: true, subtree: true });
     pinta(); arrastaAbas(parede, () => abas.findIndex(z => z.id === aba), i => { aba = abas[i].id; pinta(); }, abas.length);
