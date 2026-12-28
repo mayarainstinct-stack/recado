@@ -12057,10 +12057,24 @@ let poll = null;
 const ocupadaNaConversa = () => Date.now() - pushEm < 60000 || !!respondendo || !!box.value.trim() || anexos.length > 0 || !!gravador;
 // Um treino só (May, 09/11/2026): o abrir sozinho abre a MESMA tela Treino do Menu (mesma fonte, menu/treino.json), com o treino do dia por cima; voltar cai na tela Treino
 function abreTreinoTela(v, l) { trAba = 'treino'; abreViagens({ nome: 'Treino', arq: 'menu/treino.json' }); if (v && l) abreChecklist(v, l); }
+// TR1 (28/12): a decisão esperava a leitura do menu/treino.json pela rede (até 20 s) e aí trocava a tela por cima do que ela já estava lendo, ouvindo ou rolando.
+// Agora decide na hora, pela cópia do aparelho (a rede só renova a cópia pra próxima abertura). Sem cópia (1ª abertura) ainda espera a rede, mas se ela já tocou na tela
+// depois de abrir o app a tela NÃO troca: aparece a faixa "Treino de hoje · Abrir" por 10 s e ela decide.
+let trMexeu = false;
+function trFaixa(v, l) {
+  document.querySelector('.ed-faixa')?.remove();
+  const f = elD('div', 'ed-faixa'), b = elD('button', '', 'Abrir'); b.type = 'button'; f.style.bottom = 'auto'; f.style.top = 'calc(64px + env(safe-area-inset-top, 0px))';   // em cima, pra não cobrir a caixa de escrever
+  const fim = setTimeout(() => f.remove(), 10000); b.onclick = () => { clearTimeout(fim); f.remove(); if (painel.hidden) { menu.hidden = true; painel.hidden = false; pilha = []; } abreTreinoTela(v, l); };
+  f.append(elD('span', '', 'Treino de hoje'), b); document.body.append(f);
+}
 async function abreTreinoSeHora() {
   if (CFG.treinoAbrirSozinho === false) return;
   if (ocupadaNaConversa()) return;
-  let d; try { d = JSON.parse(await lerArquivo('menu/treino.json')); } catch (e) { return; }
+  trMexeu = false; if (!abreTreinoSeHora.ouve) { abreTreinoSeHora.ouve = true; ['pointerdown', 'touchstart', 'keydown', 'wheel'].forEach(n => addEventListener(n, () => { trMexeu = true; }, { capture: true, passive: true })); }   // toque, tecla ou roda depois do start() = ela já está usando (rolagem sozinha não conta: a conversa rola pro fim ao abrir)
+  const abre = (v, l) => { if (trMexeu) { trFaixa(v, l); return; } menu.hidden = true; painel.hidden = false; pilha = []; abreTreinoTela(v, l); };
+  let d = null; const cp = await dadoLe('menu/treino.json'); if (cp && String(cp.t).trim()) { try { d = JSON.parse(cp.t); } catch (e) { d = null; } }   // cópia ilegível = decide pela rede, como antes
+  if (d && typeof d === 'object') lerArquivoCacheavel('menu/treino.json').catch(() => {});   // só renova a cópia; a falha já fica no Diagnóstico por lá e a cópia boa continua
+  else { try { d = JSON.parse(await lerArquivo('menu/treino.json')); } catch (e) { return; } }
   if (ocupadaNaConversa()) return;   // o push pode ter chegado enquanto lia o treino.json
   if (!d || typeof d !== 'object' || !Array.isArray(d.viagens)) { registraErro('treino.json', 'o arquivo do treino veio sem a lista de treinos (viagens); o treino não abre sozinho agora', 'formato'); return; }   // v820: sem a lista o app segue com a conversa e o caso fica no anel (antes: forEach de undefined derrubava no carregamento)
   d.viagens = d.viagens.filter(x => x && typeof x === 'object'); d.viagens.forEach(x => { x._arq = 'menu/treino.json'; if (!Array.isArray(x.listas)) x.listas = []; });
@@ -12072,7 +12086,7 @@ async function abreTreinoSeHora() {
   let ativo = null; try { ativo = JSON.parse(store.get('treino-ativo') || 'null'); } catch (e) {}
   if (ativo && ativo.dia === hoje && painel.hidden) {
     const va = d.viagens.find(x => x.id === ativo.v), la = va && va.listas.find(x => x.id === ativo.l);
-    if (la && marcados(va, la).size < totalItens(la)) { menu.hidden = true; painel.hidden = false; pilha = []; abreTreinoTela(va, la); return; }
+    if (la && marcados(va, la).size < totalItens(la)) { abre(va, la); return; }
     store.set('treino-ativo', '');
   }
   const a = d.abrir; if (!a) return;
@@ -12085,7 +12099,7 @@ async function abreTreinoSeHora() {
   if (marcados(v, l).size >= totalItens(l)) { store.set('treino-feito', hoje); return; }   // tudo marcado = terminou
   if (store.get('treino-auto') === hoje) return;   // pelo horário abre sozinho só 1x por dia; fechou = o Treino continua no Menu (05/11/2026)
   store.set('treino-auto', hoje);
-  menu.hidden = true; painel.hidden = false; pilha = []; abreTreinoTela(v, l);
+  abre(v, l);
 }
 // ===== Contas da viagem (May, 09/11 22:09 e 10/11/2026): toca em "Geral" (no topo do Menu ou nos Dados do grupo); sem fim, contas geradas na hora
 // (nada escrito antes), nível Fácil/Médio/Difícil, resultado sempre inteiro; teclado próprio na tela; acertos e erros por dia no localStorage; sem internet
