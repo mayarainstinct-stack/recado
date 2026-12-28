@@ -693,12 +693,14 @@ window.abreGaragem = function (m) {
     cabecalho({ icone: 'car', sub: 'Oficina da May' });
     const portao = elD('div', 'gr-portao'), pl = elD('div', 'gr-portao-placa', 'Garagem'); portao.append(pl, elD('span', 'gr-portao-puxa')); c.append(portao);
     const t0 = Date.now(); let d;
-    try { d = JSON.parse(await lerArquivo(arq)); } catch (e) { d = null; }
-    let lanc = ''; try { lanc = await lerArquivo(ARQ_LANC); } catch (e) { lanc = ''; }
+    let erroD = null, erroL = null;   // P5-9: a causa de não abrir fica guardada e vira aviso (antes: qualquer falha era "confere a internet", e os lançamentos sumiam calados)
+    try { d = JSON.parse(await lerArquivo(arq)); } catch (e) { d = null; erroD = e; }
+    let lanc = ''; try { lanc = await lerArquivo(ARQ_LANC); } catch (e) { lanc = ''; if (!(e && e.status === 404)) erroL = e || {}; }   // 404 = ainda não existe lançamento: sem aviso
     if (!c.isConnected) return;
     const vs = d && Array.isArray(d.veiculos) ? d.veiculos : [];
     if (vs.length) somaLancamentos(vs, lanc);
-    if (!vs.length) { c.prepend(elD('p', 'gr-msg', d ? 'A garagem tá vazia.' : 'Não foi possível abrir a garagem. Confere a internet.')); }
+    if (d && erroL) showNote(msgErro(erroL, 'abrir os lançamentos dos robôs') + ' Pode faltar abastecimento, óleo ou manutenção aqui; abre a Garagem de novo.', true);
+    if (!vs.length) { const de = elD('button', 'tela-erro-bt', 'Abrir de novo'); de.type = 'button'; de.style.cssText = 'align-self:flex-start;margin:0 16px'; de.onclick = () => desenhaTela(); c.prepend(elD('p', 'gr-msg', d ? 'A garagem tá vazia.' : msgErro(erroD || {}, 'abrir a garagem')), ...(d ? [] : [de])); }
     else {
       cabecalho({ icone: 'car', sub: vs.length + (vs.length === 1 ? ' veículo' : ' veículos') + ' na oficina' });
       const pager = elD('div', 'gr-pager'), pts = elD('div', 'gr-pontos'), pgs = vs.map((v, i) => pagina(v, i, vs.length, c));
