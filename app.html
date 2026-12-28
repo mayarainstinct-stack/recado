@@ -3271,7 +3271,7 @@ function mostraProximoLembrete() {
     if (gravando) return; sim.disabled = true; sim.textContent = 'Marcando…';
     if (h.get('t') === 'fin') {
       const lado = h.get('lado') || 'pagar', cid = h.get('conta') || (lado + '-' + finSlug(h.get('quem'))), vv = finNum(String(h.get('valor') || '').replace(',', '.')), q0 = edAgora();   // grava no contas/financas.json (o LANCAMENTOS.md antigo só é lido)
-      if (await gravaJson(FIN_ARQ, d => { d.pagamentos = d.pagamentos || []; edAplica(d.pagamentos, { tipo: 'lanca', item: { id: edNovoId(cid), conta: cid, mes: h.get('mes') || finChave(new Date()), feito: q0, valor_feito: vv, nota: 'marcado no lembrete', criado: q0 } }); }, 'Pagamento marcado no lembrete', FIN_MOLDE)) { if (await resolvido('Sim', sim)) showNote('Marcado como pago: ' + h.get('quem')); } else { sim.disabled = false; sim.textContent = 'Sim'; showNote('Não marquei (' + lemMotivo() + '). Toca de novo.', true); }
+      if (await gravaJson(FIN_ARQ, d => { d.pagamentos = d.pagamentos || []; edAplica(d.pagamentos, { tipo: 'lanca', item: { id: edNovoId(cid), conta: cid, mes: h.get('mes') || finChave(new Date()), ...(h.get('venc') ? { data: h.get('venc') } : {}), feito: q0, valor_feito: vv, nota: 'marcado no lembrete', criado: q0 } }); }, 'Pagamento marcado no lembrete', FIN_MOLDE)) { if (await resolvido('Sim', sim)) showNote('Marcado como pago: ' + h.get('quem')); } else { sim.disabled = false; sim.textContent = 'Sim'; showNote('Não marquei (' + lemMotivo() + '). Toca de novo.', true); }
     } else { const idc = h.get('id'), q = edAgora(); if (await gravaJson(conv === TRAB.arq ? 'menu/edicoes/checklist-trabalho.json' : 'menu/edicoes/checklist.json', d => { d.itens = d.itens || []; edAplica(d.itens, { tipo: 'feito', id: idc, on: true, quando: q }, true); }, 'Lembrete marcado como feito pelo app', { itens: [] })) { if (await resolvido('Sim', sim)) showNote('Marcado como feito.'); } else { sim.disabled = false; sim.textContent = 'Sim'; showNote('Não marquei (' + lemMotivo() + '). Toca de novo.', true); } }
   });
   bt('Não', '', b => resolvido('Não', b)); bt('Ver', '', ver);
@@ -8354,6 +8354,12 @@ function finPedePago(titulo, sugestao, lado, forma) {
     card.append(x, elD('div', 'pp-perg', titulo), l1, l2, er, bt); ov.append(card); document.body.append(ov); setTimeout(() => inp.focus(), 50);
   });
 }
+// conta semanal (ou a cada N dias) só casa pagamento pelo vencimento: o sem pagamento mais perto da data do lembrete
+function finVencDoLembrete(c, q, pagos) {
+  if (c.repete !== 'semanal' && c.repete !== 'dias') return '';
+  const feitos = new Set(pagos.map(g => g.data)), ocs = [-1, 0, 1].flatMap(n => finVenc(c, q.getFullYear(), q.getMonth() + n)).map(finIsoD).filter(iso => !feitos.has(iso));
+  return ocs.sort((a, b) => Math.abs(finData(a) - q) - Math.abs(finData(b) - q) || b.localeCompare(a))[0] || '';
+}
 // lembrete: conta do financas.json com "lembrar em" que chegou e ainda não foi paga entra na fila do popup de lembrete (uma vez por conta e data)
 async function finLembretes() {
   if (!token || chaveVencida) return;
@@ -8364,8 +8370,8 @@ async function finLembretes() {
     const q = finData(c.lembrar_em), chave = c.id + '|' + c.lembrar_em; if (!q || q > hoje || visto[chave]) return;
     const meus = pagos.filter(g => g.conta === c.id), fixa = /^(fixa|entrada)$/.test(c.tipo);
     if (fixa ? meus.some(g => (g.mes || finChaveDe(g.feito)) === finChave(q)) : meus.reduce((n, g) => n + finNum(g.valor_feito), 0) >= (finNum(c.total) || finNum(c.valor))) return;
-    const lado = (c.tipo === 'receber' || c.tipo === 'entrada') ? 'receber' : 'pagar', valor = fixa ? finNum(c.valor) : (finNum(c.total) || finNum(c.valor));
-    const qs = new URLSearchParams({ t: 'fin', quem: c.nome, valor: String(valor), lado, conta: c.id, ...(fixa ? { mes: finChave(q) } : {}), q: (lado === 'receber' ? 'Hoje é dia de receber de ' : 'Hoje é dia de pagar ') + c.nome + '. Já ' + (lado === 'receber' ? 'recebeu?' : 'pagou?'), conv: GERAL.arq }).toString();
+    const lado = (c.tipo === 'receber' || c.tipo === 'entrada') ? 'receber' : 'pagar', valor = fixa ? finNum(c.valor) : (finNum(c.total) || finNum(c.valor)), venc = fixa ? finVencDoLembrete(c, q, meus) : '';
+    const qs = new URLSearchParams({ t: 'fin', quem: c.nome, valor: String(valor), lado, conta: c.id, ...(fixa ? { mes: venc ? venc.slice(0, 7) : finChave(q) } : {}), ...(venc ? { venc } : {}), q: (lado === 'receber' ? 'Hoje é dia de receber de ' : 'Hoje é dia de pagar ') + c.nome + '. Já ' + (lado === 'receber' ? 'recebeu?' : 'pagou?'), conv: GERAL.arq }).toString();
     const fila = lemFila(); if (!fila.includes(qs)) { fila.push(qs); lemGrava(fila); } visto[chave] = 1; novo = true;
   });
   if (novo) { store.set('fin-lembretes-vistos', JSON.stringify(visto)); mostraProximoLembrete(); }
