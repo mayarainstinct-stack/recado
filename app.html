@@ -3465,7 +3465,7 @@ function mostraProximoLembrete() {
       const lado = h.get('lado') || 'pagar', cid = h.get('conta') || (lado + '-' + finSlug(h.get('quem'))), vv = finNum(String(h.get('valor') || '').replace(',', '.'));   // grava no contas/financas.json (o LANCAMENTOS.md antigo só é lido)
       let f = lemFeito(chave); if (!f || !f.id) f = { id: edNovoId(cid), q: edAgora(), resp: 'Sim', mes: finChave(new Date()), em: Date.now() };
       lemFeitoPoe(chave, f);   // M1 (F11): o id do pagamento nasce uma vez e fica no aparelho ANTES de gravar: repetir (ou reabrir) acha o mesmo lançamento e não soma outro
-      if (!(await gravaJson(FIN_ARQ, d => { d.pagamentos = d.pagamentos || []; const ja = d.pagamentos.find(y => y.id === f.id); if (ja) delete ja.apagado; else edAplica(d.pagamentos, { tipo: 'lanca', item: { id: f.id, conta: cid, mes: f.mes, feito: f.q, valor_feito: vv, nota: 'marcado no lembrete', criado: f.q } }); }, 'Pagamento marcado no lembrete', FIN_MOLDE))) return naoMarquei();
+      if (!(await gravaJson(FIN_ARQ, d => { d.pagamentos = d.pagamentos || []; const ja = d.pagamentos.find(y => y.id === f.id); if (ja) delete ja.apagado; else edAplica(d.pagamentos, { tipo: 'lanca', item: { id: f.id, conta: cid, mes: h.get('mes') || f.mes, ...(h.get('venc') ? { data: h.get('venc') } : {}), feito: f.q, valor_feito: vv, nota: 'marcado no lembrete', criado: f.q } }); }, 'Pagamento marcado no lembrete', FIN_MOLDE))) return naoMarquei();
       f.ok = true; lemFeitoPoe(chave, f);
       if (await resolvido('Sim', sim, JA_PAGO)) showNote('Marcado como pago: ' + h.get('quem'));
     } else { const idc = h.get('id'), q = edAgora(); if (!(await gravaJson(conv === TRAB.arq ? 'menu/edicoes/checklist-trabalho.json' : 'menu/edicoes/checklist.json', d => { d.itens = d.itens || []; edAplica(d.itens, { tipo: 'feito', id: idc, on: true, quando: q }, true); }, 'Lembrete marcado como feito pelo app', { itens: [] }))) return naoMarquei(); if (await resolvido('Sim', sim, 'Já marquei como feito')) showNote('Marcado como feito.'); }
@@ -8625,7 +8625,7 @@ const FIN_CAMPOS = {   // só vale se o financas.json estiver sem "campos"
 const FIN_MOLDE = { sobre: 'Finanças da May: contas que ela lança e pagamentos que ela marca pelo app. Veja o contas/financas.json do Inst pro formato completo.', contas: [], pagamentos: [] };
 const finSlug = t => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const finChave = d => d.getFullYear() + '-' + pad(d.getMonth() + 1);
-function finData(s) { s = String(s || ''); let m = s.match(/^(\d{4})-(\d\d)-(\d\d)/); if (m) return new Date(+m[1], m[2] - 1, +m[3]); m = s.match(/^(\d\d)\/(\d\d)\/(\d{4})/); return m ? new Date(+m[3], m[2] - 1, +m[1]) : null; }
+function finData(s) { s = String(s || ''); let m = s.match(/^(\d{4})-(\d\d)(?:-(\d\d)|$)/); if (m) return new Date(+m[1], m[2] - 1, +(m[3] || 1)); m = s.match(/^(\d\d)\/(\d\d)\/(\d{4})/); return m ? new Date(+m[3], m[2] - 1, +m[1]) : null; }
 const finIso = s => { const d = finData(s); return d ? d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) : ''; };
 const finChaveDe = s => { const d = finData(s); return d ? finChave(d) : ''; };
 const finDiaMes = (ano, mes0, dia) => new Date(ano, mes0, Math.min(+dia, new Date(ano, mes0 + 1, 0).getDate()));
@@ -8653,7 +8653,7 @@ function finVenc(f, ano, mes0) {
     for (let d = new Date(ini.getFullYear(), ini.getMonth(), ini.getDate() + k * passo); d <= fim; d = new Date(ini.getFullYear(), ini.getMonth(), ini.getDate() + ++k * passo)) if (d >= comeco) out.push(d);
     return out;
   }
-  const dia = finNum(f.dia) || (ini ? ini.getDate() : 0); if (!dia) return [];
+  const dia = finNum(f.dia) || (ini && !/^\d{4}-\d\d$/.test(f.inicio) ? ini.getDate() : 0); if (!dia) return [];   // início só com o mês não inventa dia
   const d = finDiaMes(ano, mes0, dia); return ini && d < ini ? [] : [d];
 }
 const finTs = y => { const d = finData(y.data); const h = String(y.quando || '').match(/(\d\d):(\d\d)$/); return (d ? d.getTime() : 0) + (h ? (+h[1] * 60 + +h[2]) * 6e4 : 0); };
@@ -8670,8 +8670,8 @@ function finAplicaLanc(d, l) {   // o LANCAMENTOS.md antigo (o que ela lançou a
 // (cópia final em contas/backup-antes-de-unificar-24-11-2026/). Cada conta: pagar/receber/divida (com total e histórico), fixa/entrada (todo mês), anual.
 function finMonta(o) {
   const tem = v => v !== undefined && v !== null && v !== '', ok = c => c.tipo && !c.apagado, pessoas = [], fixas = [], anuais = [];
-  (o.contas || []).filter(c => ok(c) && /^(pagar|receber|divida)$/.test(c.tipo)).forEach(c => { const t = finNum(c.total) || finNum(c.valor); pessoas.push({ id: c.id, nome: c.nome, pessoa: c.pessoa || '', inicio: c.inicio || '', lado: c.tipo === 'receber' ? 'receber' : 'pagar', total: t, pago: 0, falta: t, dia: finNum(c.dia) || (finData(c.inicio) ? finData(c.inicio).getDate() : null), lembrar: c.lembrar_em || '', grupo: c.grupo || '', vp: finNum(c.valor) || (finNum(c.parcelas) && t ? Math.round(t / finNum(c.parcelas) * 100) / 100 : null), como: c.nota || '', pagamentos: [], origem: 'app', divida: c.tipo === 'divida', parcelas: finNum(c.parcelas) || null }); });
-  (o.contas || []).filter(c => ok(c) && /^(fixa|entrada)$/.test(c.tipo)).forEach(c => fixas.push({ id: c.id, nome: c.nome, tipo: c.tipo, dia: finNum(c.dia) || null, valor: finNum(c.valor), metade: c.metade === true || c.metade === 'sim', nota: c.nota || '', de: c.ultima || '', pagos: [], lembrar: c.lembrar_em || '', repete: c.repete || '', a_cada: finNum(c.a_cada) || 0, inicio: c.inicio || '', adiada: c.adiada && typeof c.adiada === 'object' ? c.adiada : {} }));
+  (o.contas || []).filter(c => ok(c) && /^(pagar|receber|divida)$/.test(c.tipo)).forEach(c => { const t = finNum(c.total) || finNum(c.valor); pessoas.push({ id: c.id, nome: c.nome, pessoa: c.pessoa || '', inicio: c.inicio || '', lado: c.tipo === 'receber' ? 'receber' : 'pagar', total: t, pago: 0, falta: t, criado: c.criado || '', dia: finNum(c.dia) || (finData(c.inicio) && !/^\d{4}-\d\d$/.test(c.inicio) ? finData(c.inicio).getDate() : null), lembrar: c.lembrar_em || '', migrada: /migrada/.test(c.origem || ''), grupo: c.grupo || '', vp: finNum(c.valor) || (finNum(c.parcelas) && t ? Math.round(t / finNum(c.parcelas) * 100) / 100 : null), como: c.nota || '', pagamentos: [], origem: 'app', divida: c.tipo === 'divida', parcelas: finNum(c.parcelas) || null }); });
+  (o.contas || []).filter(c => ok(c) && /^(fixa|entrada)$/.test(c.tipo)).forEach(c => fixas.push({ id: c.id, nome: c.nome, tipo: c.tipo, dia: finNum(c.dia) || null, valor: finNum(c.valor), metade: c.metade === true || c.metade === 'sim', nota: c.nota || '', de: c.ultima || '', pagos: [], lembrar: c.lembrar_em || '', repete: c.repete || '', migrada: /migrada/.test(c.origem || ''), a_cada: finNum(c.a_cada) || 0, inicio: c.inicio || '', criado: c.criado || '', adiada: c.adiada && typeof c.adiada === 'object' ? c.adiada : {} }));
   (o.contas || []).filter(c => ok(c) && c.tipo === 'anual').forEach(c => anuais.push({ id: c.id, nome: c.nome, mes: c.mes || '', nota: c.nota || '' }));
   const alvo = {}; pessoas.forEach(p => { alvo[p.id] = p; }); fixas.forEach(f => { alvo[f.id] = f; });
   (o.pagos || []).filter(g => !g.apagado && g.feito).forEach(g => {
@@ -8684,31 +8684,84 @@ function finMonta(o) {
   return { pessoas: fecha(pessoas), fixas: fecha(fixas), anuais: fecha(anuais) };
 }
 const finParte = f => f.tipo === 'fixa' && f.metade ? f.valor / 2 : f.valor;   // a May paga a metade dela; a outra é do Gabriel
+// pagamento p (de conta fixa) cobre o vencimento o? Com vencimento gravado vale o dia; nas mensais e anuais vale o mês dele (o dia da conta pode ter mudado)
+const finCobre = (y, o, iso, multi, outroMes) => y.venc ? y.venc === iso || (!multi && y.venc.slice(0, 7) === finChave(o)) : !multi && !outroMes && y.chave === finChave(o);
+// A1: desde quando o app tem registro da conta (o mês inteiro do cadastro, ou do 1º pagamento; o "Início" só empurra pra frente). Sem nenhum dos dois não se cobra mês passado.
+// Vale o dia exato (nada antes dele) na conta migrada em lote (o cadastro é o dia da migração) e na semanal sem cadastro (o 1º pagamento não prova as semanas anteriores)
+const finDesde = (x, pagos) => { const cad = finData(x.criado), c = cad || (pagos[0] ? finData(pagos[0].data) : null), exato = x.migrada || (!cad && (x.repete === 'semanal' || x.repete === 'dias')), m = c && (exato ? c : new Date(c.getFullYear(), c.getMonth(), 1)), i = finData(x.inicio); return m && i && i > m ? i : m; };
+// vencimentos de meses anteriores (até 12; a planilha de um ano passado pede mais) sem pagamento registrado, do mais antigo pro mais novo
+function finAtrasos(x, hoje, meses = 12) {
+  const out = [], atual = finChave(hoje), mesDe = k => new Date(hoje.getFullYear(), hoje.getMonth() - k, 1);
+  if (x.pagos) {
+    const desde = finDesde(x, x.pagos), multi = x.repete === 'semanal' || x.repete === 'dias'; if (!desde) return out;
+    for (let k = meses; k > 0; k--) finVenc(x, mesDe(k).getFullYear(), mesDe(k).getMonth()).forEach(o => {
+      const iso = finIsoD(o), nv = finData(x.adiada[iso]), q = nv || o, outroMes = !!nv && finChave(nv) !== finChave(o);
+      if (o < desde || finChave(q) >= atual || x.pagos.some(y => finCobre(y, o, iso, multi, outroMes))) return;
+      out.push({ q, iso, de: outroMes ? o : null, valor: finParte(x) });
+    });
+    return out.sort((a, b) => a.q - b.q);
+  }
+  // parcela e dívida com dia: nunca passa do que falta; o que foi pago a mais num mês abate o mês sem pagamento
+  const desde = x.dia && x.falta > 0.005 ? finDesde(x, x.pagamentos) : null; if (!desde) return out;
+  const vp = x.vp || finNum((x.pagamentos[x.pagamentos.length - 1] || {}).valor) || x.falta, doMes = k => x.pagamentos.filter(y => y.chave === finChave(mesDe(k)));
+  // os 12 meses da tela pegam o que falta primeiro; o que a planilha olha além disso fica com a sobra, pra ela bater com a tela
+  let resta = x.falta;
+  const faixa = (de, ate) => {
+    const ls = []; let sobra = 0;
+    for (let k = de; k >= ate; k--) if (finChave(mesDe(k)) >= finChave(desde)) sobra += Math.max(0, doMes(k).reduce((n, y) => n + finNum(y.valor), 0) - vp);
+    for (let k = de; k >= Math.max(ate, 1); k--) {
+      const q = finDiaMes(mesDe(k).getFullYear(), mesDe(k).getMonth(), x.dia); if (q < desde || doMes(k).length) continue;
+      const abate = Math.min(sobra, vp); sobra -= abate;
+      const valor = Math.round(Math.min(vp - abate, resta) * 100) / 100; if (valor <= 0.005) continue;
+      resta = Math.round((resta - valor) * 100) / 100; ls.push({ q, iso: '', de: null, valor });
+    }
+    return ls;
+  };
+  const recentes = faixa(Math.min(meses, 12), 0);
+  if (meses > 12) out.push(...faixa(meses, 13));
+  out.push(...recentes);
+  return out;
+}
+// pagamento lançado pela lista Devo (sem cartão): vai pro mês atrasado mais antigo. Valor que cobre as atrasadas e ainda o mês de hoje fica no mês de hoje (a sobra abate as antigas)
+function finMesDoPagamento(p, valor, hoje) {
+  const atr = finAtrasos(p, hoje); if (!atr.length) return finChave(hoje);
+  const ult = p.pagamentos[p.pagamentos.length - 1], vp = p.vp || finNum(ult && ult.valor) || p.falta;
+  return finNum(valor) >= atr.reduce((n, a) => n + a.valor, 0) + vp - 0.005 ? finChave(hoje) : finChave(atr[0].q);
+}
 // o que vence (ou foi pago) no mês M, cada item com o estado: paga, atrasada, vence hoje ou a vencer
-function finLista(S, M, hoje) {
+function finLista(S, M, hoje, meses) {
   const chave = finChave(M), atual = chave === finChave(hoje), passado = chave < finChave(hoje), its = [];
   const estadoDe = (pago, q) => pago ? 'paga' : q < hoje ? 'atrasada' : q.getTime() === hoje.getTime() ? 'hoje' : 'vencer';
+  // atrasadas de antes: no mês de hoje vêm todas; num mês passado, só as dele. "mes" é o do vencimento (é nele que o pagamento grava)
+  const antigas = (ent, base, lista) => lista.forEach((a, n) => { if (!atual && finChave(a.q) !== chave) return; its.push({ ...base, id: ent.id, ent, nome: ent.nome, quando: a.q, venc: a.iso || undefined, de: a.de, valor: a.valor, pago: null, estado: 'semreg', mes: finChave(a.q), antigo: atual, antes: n, sub: 'Sem registro de pagamento', hist: '' }); });
   S.fixas.forEach(f => {
     const multi = f.repete === 'semanal' || f.repete === 'dias', ent = f.tipo === 'entrada', ocs = [];
     finVenc(f, M.getFullYear(), M.getMonth()).forEach(o => { const iso = finIsoD(o), nv = finData(f.adiada[iso]); ocs.push({ o, iso, q: nv && finChave(nv) !== chave ? o : (nv || o), para: nv && finChave(nv) !== chave ? nv : null }); });
     Object.keys(f.adiada).forEach(iso => { const nv = finData(f.adiada[iso]), o = finData(iso); if (nv && o && finChave(nv) === chave && finChave(o) !== chave) ocs.push({ o, iso, q: nv, para: null, de: o }); });
     ocs.forEach(({ o, iso, q, para, de }) => {
-    const pago = f.pagos.filter(y => y.venc ? y.venc === iso : !multi && !de && y.chave === finChave(o)).slice(-1)[0] || null; if (passado && !pago && !para) return;
+    const pago = f.pagos.filter(y => finCobre(y, o, iso, multi, de)).slice(-1)[0] || null; if (passado && !pago && !para) return;
     its.push({ id: f.id, ent: f, tipo: 'f', cat: f.tipo, lado: ent ? 'receber' : 'pagar', nome: f.nome, quando: q, venc: iso, para, de, valor: finParte(f), pago, estado: para && !pago ? 'adiada' : estadoDe(pago, q), sub: pago ? finPagoTxt(pago, ent ? 'receber' : 'pagar', true) : (f.metade ? 'sua metade ' + reaisFin(f.valor / 2) + ' · ' : '') + (f.de ? 'última: ' + f.de : '') + (f.nota ? (f.de ? ' · ' : '') + f.nota : ''), hist: f.pagos.length > (pago ? 1 : 0) ? 'Antes: ' + f.pagos.filter(y => y !== pago).slice(-3).map(y => String(y.data).slice(0, 5)).join(', ') : '' });
     });
+    if (atual || passado) antigas(f, { tipo: 'f', cat: f.tipo, lado: ent ? 'receber' : 'pagar' }, finAtrasos(f, hoje, meses));
   });
   S.pessoas.forEach(p => {
+    const atr = finAtrasos(p, hoje, meses), resta = Math.round((p.falta - atr.reduce((n, a) => n + a.valor, 0)) * 100) / 100;
+    if (atual || passado) antigas(p, { tipo: 'p', cat: p.cat, lado: p.lado }, atr);
     const doM = p.pagamentos.filter(y => y.chave === chave), pagoM = doM.length > 1 ? { ...doM[doM.length - 1], valor: Math.round(doM.reduce((s, y) => s + finNum(y.valor), 0) * 100) / 100, varios: doM.length, ultV: finNum(doM[doM.length - 1].valor) } : doM[0] || null, ult = p.pagamentos[p.pagamentos.length - 1], lq = p.lembrar ? finData(p.lembrar) : null; let q, pago = null;
     if (p.inicio && chave < String(p.inicio).slice(0, 7) && !pagoM) return;   // dívida que só começa depois (PS5: 1ª parcela em 12/2026)
-    if (p.dia) { if (p.falta <= 0 && !pagoM) return; if (passado && !pagoM) return; q = finDiaMes(M.getFullYear(), M.getMonth(), p.dia); pago = pagoM; }
+    if (p.dia) { if ((p.falta <= 0 || (!passado && resta <= 0.005)) && !pagoM) return; if (passado && !pagoM) return; q = finDiaMes(M.getFullYear(), M.getMonth(), p.dia); pago = pagoM; }
     else if (p.falta > 0) { if (!(lq ? (finChave(lq) === chave || (atual && finChave(lq) < chave)) : atual)) return; q = lq || hoje; }
     else { if (!pagoM) return; q = lq || finData(pagoM.data); pago = pagoM; }
-    const cheio = p.vp || (ult && ult.valor) || p.falta, valor = p.dia ? Math.min(cheio, p.falta || cheio) : p.falta;
-    its.push({ id: p.id, ent: p, tipo: 'p', cat: p.cat, lado: p.lado, nome: p.nome, quando: q, valor, pago, estado: estadoDe(pago, q), sub: pago ? finPagoTxt(pago, p.lado, true) : 'Falta ' + reaisFin(p.falta) + (p.lembrar && !p.dia && lq ? ' · lembrete ' + edDataBr(finIso(p.lembrar)).slice(0, 5) : '') + (p.como && p.origem === 'app' ? ' · ' + p.como : ''), hist: '' });
+    const cheio = p.vp || (ult && ult.valor) || p.falta, valor = p.dia ? Math.min(cheio, pago || passado ? p.falta || cheio : resta) : p.falta;
+    its.push({ id: p.id, ent: p, tipo: 'p', cat: p.cat, lado: p.lado, nome: p.nome, quando: q, valor, pago, antes: passado ? 0 : atr.length, estado: estadoDe(pago, q), sub: pago ? finPagoTxt(pago, p.lado, true) : 'Falta ' + reaisFin(p.falta) + (p.lembrar && !p.dia && lq ? ' · lembrete ' + edDataBr(finIso(p.lembrar)).slice(0, 5) : '') + (p.como && p.origem === 'app' ? ' · ' + p.como : ''), hist: '' });
   });
   its.sort((a, b) => a.quando - b.quando || a.nome.localeCompare(b.nome));
   const agora = hoje.getTime() + 864e5, ja = y => finTs(y) < agora, doMes = (ls, f) => ls.reduce((n, p) => n + p.pagamentos.filter(y => y.chave === chave && ja(y)).reduce((s, y) => s + finNum(y.valor), 0), 0) + f.reduce((n, x) => n + x.pagos.filter(y => y.chave === chave && ja(y)).reduce((s, y) => s + finNum(y.valor), 0), 0);   // entrou e saiu só contam o que já aconteceu (pagamento com data futura na planilha não entra)
   const resumo = { entrou: doMes(S.pessoas.filter(p => p.lado === 'receber'), S.fixas.filter(f => f.tipo === 'entrada')), saiu: doMes(S.pessoas.filter(p => p.lado === 'pagar'), S.fixas.filter(f => f.tipo === 'fixa')), aPagar: its.filter(x => x.lado === 'pagar' && !x.pago && x.estado !== 'adiada').reduce((n, x) => n + x.valor, 0), aReceber: its.filter(x => x.lado === 'receber' && !x.pago).reduce((n, x) => n + x.valor, 0) };
+  // saiu neste mês pra quitar mês anterior: a atrasada paga sai da lista, mas o dinheiro saiu agora
+  // o que já é o "pago" de um cartão deste mês (conta adiada marcada no mês antigo) já está no Pago: não desconta de novo
+  const noMes = new Set(its.map(x => x.pago).filter(Boolean));
+  resumo.atrasoPago = [...S.pessoas.filter(p => p.lado === 'pagar').flatMap(p => p.pagamentos), ...S.fixas.filter(f => f.tipo === 'fixa').flatMap(f => f.pagos)].filter(y => !noMes.has(y) && y.chave < chave && finChaveDe(y.data) === chave && ja(y)).reduce((n, y) => n + finNum(y.valor), 0);
   return { its, resumo };
 }
 // pergunta o valor (já preenchido, dá pra mudar) e a forma (opcional) ao marcar pago
@@ -8724,6 +8777,12 @@ function finPedePago(titulo, sugestao, lado, forma) {
     setTimeout(() => inp.focus(), 50);
   });
 }
+// conta semanal (ou a cada N dias) só casa pagamento pelo vencimento: o sem pagamento mais perto da data do lembrete
+function finVencDoLembrete(c, q, pagos) {
+  if (c.repete !== 'semanal' && c.repete !== 'dias') return '';
+  const feitos = new Set(pagos.map(g => g.data)), ocs = [-1, 0, 1].flatMap(n => finVenc(c, q.getFullYear(), q.getMonth() + n)).map(finIsoD).filter(iso => !feitos.has(iso));
+  return ocs.sort((a, b) => Math.abs(finData(a) - q) - Math.abs(finData(b) - q) || a.localeCompare(b))[0] || '';
+}
 // lembrete: conta do financas.json com "lembrar em" que chegou e ainda não foi paga entra na fila do popup de lembrete (uma vez por conta e data)
 async function finLembretes() {
   if (!token || chaveVencida) return;
@@ -8734,8 +8793,8 @@ async function finLembretes() {
     const q = finData(c.lembrar_em), chave = c.id + '|' + c.lembrar_em; if (!q || q > hoje || visto[chave]) return;
     const meus = pagos.filter(g => g.conta === c.id), fixa = /^(fixa|entrada)$/.test(c.tipo);
     if (fixa ? meus.some(g => (g.mes || finChaveDe(g.feito)) === finChave(q)) : meus.reduce((n, g) => n + finNum(g.valor_feito), 0) >= (finNum(c.total) || finNum(c.valor))) return;
-    const lado = (c.tipo === 'receber' || c.tipo === 'entrada') ? 'receber' : 'pagar', valor = fixa ? finNum(c.valor) : (finNum(c.total) || finNum(c.valor));
-    const qs = new URLSearchParams({ t: 'fin', quem: c.nome, valor: String(valor), lado, conta: c.id, q: (lado === 'receber' ? 'Hoje é dia de receber de ' : 'Hoje é dia de pagar ') + c.nome + '. Já ' + (lado === 'receber' ? 'recebeu?' : 'pagou?'), conv: GERAL.arq }).toString();
+    const lado = (c.tipo === 'receber' || c.tipo === 'entrada') ? 'receber' : 'pagar', valor = fixa ? finNum(c.valor) : (finNum(c.total) || finNum(c.valor)), venc = fixa ? finVencDoLembrete(c, q, meus) : '';
+    const qs = new URLSearchParams({ t: 'fin', quem: c.nome, valor: String(valor), lado, conta: c.id, ...(fixa ? { mes: venc ? venc.slice(0, 7) : finChave(q) } : {}), ...(venc ? { venc } : {}), q: (lado === 'receber' ? 'Hoje é dia de receber de ' : 'Hoje é dia de pagar ') + c.nome + '. Já ' + (lado === 'receber' ? 'recebeu?' : 'pagou?'), conv: GERAL.arq }).toString();
     const fila = lemFila(); if (!fila.includes(qs)) { fila.push(qs); lemGrava(fila); } visto[chave] = 1; novo = true;
   });
   if (novo) { store.set('fin-lembretes-vistos', JSON.stringify(visto)); mostraProximoLembrete(); }
@@ -8773,31 +8832,38 @@ function abreFinancas(m) {
     const repinta = () => { monta(); pinta(); };
     // ---- ações (tudo grava no contas/financas.json com dia e hora)
     const marcaRapido = async it => {   // 1 toque no círculo: paga com o valor da conta; dá pra desfazer
+      if (it.pago && it.pago.varios) return detalhe(it.ent, it);   // 2 ou mais pagamentos no mês: ela escolhe qual apagar no histórico
       if (it.pago) { const id = it.pago.appId; if (!(await Ep.apaga(id, true))) return; repinta(); edFaixaDesfazer('Desmarcado', async () => { await Ep.apaga(id, false); repinta(); }); return; }
       const g = await Ep.lanca({ conta: it.id, mes: it.mes || finChave(mesAt), ...(it.venc ? { data: it.venc } : {}), feito: edAgora(), valor_feito: it.valor, forma: (Ec.itens.find(y => y.id === it.id) || {}).forma_padrao || '' }, 'Pagamento marcado pelo app');
       if (g) { repinta(); edFaixaDesfazer((it.lado === 'receber' ? 'Recebido: ' : 'Pago: ') + it.nome + ' · ' + reaisFin(it.valor), async () => { await Ep.apaga(g.id || (Ep.itens[Ep.itens.length - 1] || {}).id, true); repinta(); }); }
     };
+    const lancaGravado = async (v, msg) => { const envio = Ep.envia({ tipo: 'lanca', item: { id: edNovoId(v.conta), ...v, criado: edAgora() } }, msg); repinta(); return envio; };
     const marcarComValor = async it => {
       const r = await finPedePago(it.nome, it.valor, it.lado, (Ec.itens.find(y => y.id === it.id) || {}).forma_padrao); if (!r) return;
-      if (await Ep.lanca({ conta: it.id, mes: it.mes || finChave(mesAt), ...(it.venc ? { data: it.venc } : {}), feito: edAgora(), valor_feito: r.valor, forma: r.forma }, 'Pagamento marcado pelo app')) { repinta(); showNote((it.lado === 'receber' ? 'Recebido: ' : 'Pago: ') + it.nome); }
+      if (await lancaGravado({ conta: it.id, mes: it.mes || finChave(mesAt), ...(it.venc ? { data: it.venc } : {}), feito: edAgora(), valor_feito: r.valor, forma: r.forma }, 'Pagamento marcado pelo app')) showNote((it.lado === 'receber' ? 'Recebido: ' : 'Pago: ') + it.nome);
     };
-    const pagaPessoa = async p => {
-      const r = await finPedePago(p.nome, p.falta > 0 ? Math.min(p.vp || (p.pagamentos[p.pagamentos.length - 1] || {}).valor || p.falta, p.falta) : '', p.lado); if (!r) return;
-      if (await Ep.lanca({ conta: p.id, mes: finChave(new Date()), feito: edAgora(), valor_feito: r.valor, forma: r.forma }, 'Pagamento lançado pelo app')) { repinta(); showNote('Lançado: ' + p.nome); }
+    const pagaPessoa = async (p, atrasada) => {   // atrasada: veio do cartão de um mês anterior, grava no mês do vencimento dela
+      const velha = atrasada || finAtrasos(p, new Date(new Date().setHours(0, 0, 0, 0)))[0];
+      const r = await finPedePago(p.nome, velha ? velha.valor : p.falta > 0 ? Math.min(p.vp || (p.pagamentos[p.pagamentos.length - 1] || {}).valor || p.falta, p.falta) : '', p.lado); if (!r) return;
+      const hj = new Date(new Date().setHours(0, 0, 0, 0)), mes = atrasada ? atrasada.mes : finMesDoPagamento(p, r.valor, hj);
+      if (await lancaGravado({ conta: p.id, mes, feito: edAgora(), valor_feito: r.valor, forma: r.forma }, 'Pagamento lançado pelo app')) showNote('Lançado: ' + p.nome + (mes < finChave(hj) ? ' · na atrasada de ' + MES[+mes.slice(5) - 1] : ''));
     };
     const FIN_ABAS = ['Básico', 'Quando', 'Pagamento'], FIN_PES_T = ['pagar', 'receber', 'divida'], fixaT = v => v.tipo === 'fixa' || v.tipo === 'entrada', regraData = v => fixaT(v) && ['semanal', 'anual', 'dias'].includes(v.repete);
     const FIN_LAY = { nome: { aba: 'Básico' }, tipo: { aba: 'Básico' }, categoria: { aba: 'Básico', meia: true, se: v => v.tipo !== 'receber' && v.tipo !== 'entrada' }, valor: { aba: 'Básico', meia: true }, pessoa: { aba: 'Básico', se: v => FIN_PES_T.includes(v.tipo) }, grupo: { aba: 'Básico', se: v => v.tipo === 'pagar' || v.tipo === 'divida' }, nota: { aba: 'Básico' },
       repete: { aba: 'Quando', meia: true, se: fixaT }, a_cada: { aba: 'Quando', meia: true, se: v => fixaT(v) && v.repete === 'dias', precisa: true }, inicio: { aba: 'Quando', meia: true, se: v => regraData(v) || FIN_PES_T.includes(v.tipo), precisa: true }, dia: { aba: 'Quando', meia: true, se: v => !regraData(v) }, lembrar_em: { aba: 'Quando', meia: true },
       forma_padrao: { aba: 'Pagamento', meia: true }, metade: { aba: 'Pagamento', meia: true, se: v => v.tipo === 'fixa' }, total: { aba: 'Pagamento', meia: true, se: v => FIN_PES_T.includes(v.tipo) }, parcelas: { aba: 'Pagamento', meia: true, se: v => FIN_PES_T.includes(v.tipo) } };
     const campos = () => ((Ec.base.campos && Ec.base.campos.contas) || FIN_CAMPOS.contas).map(f => ({ ...f, ...(FIN_LAY[f.nome] || { aba: 'Básico' }) })).sort((x, y) => FIN_ABAS.indexOf(x.aba) - FIN_ABAS.indexOf(y.aba));
-    const formConta = (titulo, v, aoSalvar, aoApagar) => edFormulario({ titulo, campos: campos(), v, aoSalvar, aoApagar, rodape: true });
+    // M1: Início só é obrigatório ao criar (e quando a repetição depende dele); editar conta antiga sem Início não pede data inventada
+    const confere = v => { if (regraData(v) && !v.inicio) throw { avisa: 'Falta preencher Início.' }; const d = String(v.dia == null ? '' : v.dia).trim(); if (!regraData(v) && d && !(Number(d) >= 1 && Number(d) <= 31 && Number.isInteger(Number(d)))) throw { avisa: 'O dia do mês precisa ser um número de 1 a 31.' }; };
+    const semInicio = () => campos().map(f => f.nome === 'inicio' ? { ...f, precisa: false } : f);
+    const formConta = (titulo, v, aoSalvar, novo = true) => edFormulario({ titulo, campos: novo ? campos() : semInicio(), v, aoSalvar: async nv => { confere(nv); await aoSalvar(nv); }, rodape: true });
     const copiaDe = ent => { const s = Ec.itens.find(y => y.id === ent.id) || {}, v = {}; campos().forEach(f => { v[f.nome] = s[f.nome] != null ? (f.tipo === 'data' ? finIso(s[f.nome]) : s[f.nome]) : ''; }); return v; };
-    const duplica = ent => { const v = copiaDe(ent); v.nome = v.nome + ' (cópia)'; formConta('Duplicar conta', v, async nv => { if (await Ec.lanca(nv, 'Conta duplicada pelo app')) { repinta(); showNote('Guardado: ' + nv.nome); } }); };
-    const adia = (ent, it) => { const o = finData(it.venc), sug = finDiaMes(o.getFullYear(), o.getMonth() + 1, o.getDate()); edFormulario({ titulo: 'Passar pra outro mês', campos: [{ nome: 'novo', rotulo: 'Novo vencimento', tipo: 'data', obrigatorio: true }], v: { novo: finIsoD(sug) }, aoSalvar: async nv => { const s = Ec.itens.find(y => y.id === ent.id) || {}, antes = { ...(s.adiada || {}) }, novo = finIso(nv.novo); if (!novo) throw { avisa: 'Escolhe o novo vencimento.' }; await Ec.edita(ent.id, { adiada: { ...antes, [it.venc]: novo } }); repinta(); edFaixaDesfazer('Adiada pra ' + edDataBr(novo).slice(0, 5), async () => { await Ec.edita(ent.id, { adiada: antes }); repinta(); }); } }); };
+    const duplica = ent => { const v = copiaDe(ent); v.nome = v.nome + ' (cópia)'; formConta('Duplicar conta', v, async nv => { if (await Ec.lanca(nv, 'Conta duplicada pelo app')) { repinta(); showNote('Guardado: ' + nv.nome); } }, false); };
+    const adia = (ent, it) => { const o = finData(it.venc), prox = finDiaMes(o.getFullYear(), o.getMonth() + 1, o.getDate()), hj = new Date(new Date().setHours(0, 0, 0, 0)), deste = finDiaMes(hj.getFullYear(), hj.getMonth(), o.getDate()), sug = prox >= hj ? prox : deste >= hj ? deste : finDiaMes(hj.getFullYear(), hj.getMonth() + 1, o.getDate()); edFormulario({ titulo: 'Passar pra outro mês', campos: [{ nome: 'novo', rotulo: 'Novo vencimento', tipo: 'data', obrigatorio: true }], v: { novo: finIsoD(sug) }, aoSalvar: async nv => { const s = Ec.itens.find(y => y.id === ent.id) || {}, antes = { ...(s.adiada || {}) }, novo = finIso(nv.novo); if (!novo) throw { avisa: 'Escolhe o novo vencimento.' }; await Ec.edita(ent.id, { adiada: { ...antes, [it.venc]: novo } }); repinta(); edFaixaDesfazer('Adiada pra ' + edDataBr(novo).slice(0, 5), async () => { await Ec.edita(ent.id, { adiada: antes }); repinta(); }); } }); };
     const desfazAdia = async (ent, it) => { const s = Ec.itens.find(y => y.id === ent.id) || {}, antes = { ...(s.adiada || {}) }, agora = { ...antes }; delete agora[it.venc]; await Ec.edita(ent.id, { adiada: agora }); repinta(); edFaixaDesfazer('Voltou pro dia ' + edDataBr(it.venc).slice(0, 5), async () => { await Ec.edita(ent.id, { adiada: antes }); repinta(); }); };
     const confirmaApaga = ent => { const cp = elD('div', 'fin-conf'), bt = elD('div', 'fin-bts'), sim = elD('button', 'pp-op fin-apaga', 'Apagar'), nao = elD('button', 'pp-op', 'Cancelar'); sim.type = nao.type = 'button'; cp.append(elD('p', 'p-nota', 'Some da lista; dá pra desfazer logo depois.'), bt); bt.append(nao, sim); const fecha = pop('Apagar ' + ent.nome + '?', cp); nao.onclick = fecha; sim.onclick = () => { fecha(); apagaConta(ent); }; };
     const apagaConta = async ent => { await Ec.apaga(ent.id, true); repinta(); edFaixaDesfazer('Conta apagada', async () => { await Ec.apaga(ent.id, false); repinta(); }); };
-    const editaConta = ent => { const s = Ec.itens.find(y => y.id === ent.id) || {}; const v = copiaDe(ent); if (ent.mes != null && s.tipo === 'anual') v.mes = s.mes; edFormulario({ titulo: 'Editar', rodape: s.tipo !== 'anual', campos: s.tipo === 'anual' ? [{ nome: 'nome', rotulo: 'Nome', tipo: 'texto', obrigatorio: true }, { nome: 'mes', rotulo: 'Mês que vence', tipo: 'texto' }, { nome: 'nota', rotulo: 'Nota', tipo: 'texto_longo' }] : campos(), v, aoSalvar: async nv => { await Ec.edita(ent.id, nv); repinta(); }, aoApagar: () => confirmaApaga(ent), apagarForte: ent.lado === 'receber' || s.tipo === 'receber' || s.tipo === 'entrada' ? 'Apagar recebimento' : 'Apagar conta' }); };
+    const editaConta = ent => { const s = Ec.itens.find(y => y.id === ent.id) || {}; const v = copiaDe(ent); if (ent.mes != null && s.tipo === 'anual') v.mes = s.mes; edFormulario({ titulo: 'Editar', rodape: s.tipo !== 'anual', campos: s.tipo === 'anual' ? [{ nome: 'nome', rotulo: 'Nome', tipo: 'texto', obrigatorio: true }, { nome: 'mes', rotulo: 'Mês que vence', tipo: 'texto' }, { nome: 'nota', rotulo: 'Nota', tipo: 'texto_longo' }] : semInicio(), v, aoSalvar: async nv => { if (s.tipo !== 'anual') confere(nv); const mudou = Object.fromEntries(Object.entries(nv).filter(([k, x]) => String(x ?? '') !== String(v[k] ?? ''))); if (Object.keys(mudou).length) await Ec.edita(ent.id, mudou); repinta(); }, aoApagar: () => confirmaApaga(ent), apagarForte: ent.lado === 'receber' || s.tipo === 'receber' || s.tipo === 'entrada' ? 'Apagar recebimento' : 'Apagar conta' }); };
     const NOVO = [['fixa', 'Conta do mês', 'Luz, internet, aluguel: vence todo mês'], ['pagar', 'Devo a alguém', 'Empréstimo ou compra que eu pago aos poucos'], ['receber', 'Alguém me deve', 'Dinheiro que vão me devolver'], ['entrada', 'Entrada do mês', 'Salário ou outro dinheiro que entra todo mês']];
     const novaConta = (so, tit) => {
       const cp = elD('div', 'fu-novo');
@@ -8824,11 +8890,12 @@ function abreFinancas(m) {
       }
       else if (!(eP && lado === 'pagar')) { const ini = finData(ent.inicio), desde = ini ? ', desde ' + dataBr(ini).slice(0, 5) : ''; cp.append(elD('p', 'p-nota', (ent.repete === 'semanal' ? 'Toda semana' + desde : ent.repete === 'dias' ? 'A cada ' + (Math.round(finNum(ent.a_cada)) || 1) + ' dias' + desde : ent.dia ? 'Vence todo dia ' + ent.dia : 'Sem dia de vencimento') + (eP ? (ent.vp ? ' · ' + reaisFin(ent.vp) : '') : ' · ' + reaisFin(finParte(ent))) + (ent.metade ? ' (sua metade de ' + reaisFin(ent.valor) + ')' : ''))); }
       const obs = eP ? ent.como : ent.nota; if (obs) cp.append(elD('p', 'fu-obs', obs)); if (it && (it.para || it.de)) cp.append(elD('p', 'fin-lembra', it.para ? 'Adiada pra ' + dataBr(it.para).slice(0, 5) : 'Era dia ' + dataBr(it.de).slice(0, 5) + ', passou pra ' + dataBr(it.quando).slice(0, 5)));
+      if (it && it.estado === 'semreg') cp.append(elD('p', 'fin-lembra', 'Sem registro de pagamento do vencimento de ' + dataBr(it.quando) + '.'));
       if (ent.lembrar && finData(ent.lembrar) && (!eP || ent.falta > 0)) cp.append(elD('p', 'fin-lembra', 'Lembrete no dia ' + edDataBr(finIso(ent.lembrar)).slice(0, 5)));
       if (PS.length) cp.append(elD('p', 'fin-rot', 'Histórico')); const nRep = hs.length > 1 && hs.every(y => y.nota && y.nota === hs[0].nota) ? hs[0].nota : ''; if (nRep) cp.append(elD('p', 'fin-nrep', nRep)); const ul = elD('div', 'fin-hist'); hs.forEach(y => { const l = elD('div'); l.append(elD('span', '', y.quando ? edQuando(y.quando) : y.data), elD('b', '', y.valor !== '' ? reaisFin(y.valor) : '—'), elD('small', '', [y.forma, nRep ? '' : y.nota].filter(Boolean).join(' · '))); if (y.appId) l.append(edMini('note', 'Editar pagamento', () => { fecha(); editaPagto(y); })); ul.append(l); });
       if (!hs.length) ul.append(elD('p', 'p-nota', 'Nenhum pagamento ainda.')); cp.append(ul);
       const bts = elD('div', 'ed-acoes fin-bts'), mk = (t, cl, fn, onde) => { const b = elD('button', cl, t); b.type = 'button'; b.onclick = () => { fecha(); fn(); }; (onde || bts).append(b); };
-      if (eP) mk(lado === 'pagar' ? 'Registrar pagamento' : 'Registrar recebimento', 'pp-op rec', () => pagaPessoa(ent)); else if (it) mk(it.pago ? 'Desmarcar' : (lado === 'receber' ? 'Marcar recebido' : 'Marcar pago'), 'pp-op rec', () => it.pago ? marcaRapido(it) : marcarComValor(it));
+      if (eP) mk(lado === 'pagar' ? 'Registrar pagamento' : 'Registrar recebimento', 'pp-op rec', () => pagaPessoa(ent, it && it.estado === 'semreg' ? it : null)); else if (it) mk(it.pago ? 'Desmarcar' : (lado === 'receber' ? 'Marcar recebido' : 'Marcar pago'), 'pp-op rec', () => it.pago ? marcaRapido(it) : marcarComValor(it));
       if (it && it.tipo === 'f' && it.venc) { if (it.estado === 'adiada' || it.de) mk('Desfazer adiamento', 'pp-op larga', () => desfazAdia(ent, it)); else if (!it.pago) mk('Passar pra outro mês', 'pp-op larga', () => adia(ent, it)); }
       mk('Editar', 'pp-op', () => editaConta(ent)); mk('Duplicar', 'pp-op', () => duplica(ent)); const ap = elD('div', 'fin-apagar'); mk(lado === 'receber' ? 'Apagar recebimento' : 'Apagar conta', 'pp-op fin-apaga', () => confirmaApaga(ent), ap); cp.append(bts, ap);
       const fecha = pop(ent.nome, cp);
@@ -8846,16 +8913,16 @@ function abreFinancas(m) {
     const icoDe = (ent, pessoa) => { const cat = (Ec.itens.find(y => y.id === ent.id) || {}).categoria || '', n = (cat + ' ' + ent.nome); return FN_ICO.find(x => cat && x[0] === cat.toLowerCase()) || FN_ICO.find(x => x[1].test(n)) || (pessoa ? FN_PES : FN_MOE); };
     const icone2 = ic => { const s = elD('span', 'fn-ico'); s.style.setProperty('--ic', ic[2]); s.innerHTML = '<svg viewBox="0 0 24 24">' + ic[3] + '</svg>'; return s; };
     const dataBr = d => pad(d.getDate()) + '/' + pad(d.getMonth() + 1) + '/' + d.getFullYear();
-    const selo = it => { const dd = Math.round((it.quando - hoje) / 864e5); if (it.pago) return it.lado === 'receber' && it.tipo === 'p' && it.ent.vp && finNum(it.pago.valor) + 0.005 < it.ent.vp ? ['perto', 'Parcial'] : ['pago', it.lado === 'receber' ? 'Recebido' : 'Pago']; if (it.lado === 'receber') return it.estado === 'atrasada' ? ['atrasada', 'Atrasado'] : ['vencer', 'A receber']; if (it.estado === 'adiada') return ['vencer', 'Adiada pra ' + dataBr(it.para).slice(0, 5)]; if (it.estado === 'atrasada' || it.estado === 'semreg') return ['atrasada', 'Atrasada']; if (dd <= 3) return ['perto', dd <= 0 ? 'Vence hoje' : dd === 1 ? 'Vence amanhã' : 'Vence em ' + dd + ' dias']; return ['vencer', 'A vencer']; };
+    const selo = it => { const dd = Math.round((it.quando - hoje) / 864e5); if (it.pago) return it.lado === 'receber' && it.tipo === 'p' && it.ent.vp && finNum(it.pago.valor) + 0.005 < it.ent.vp ? ['perto', 'Parcial'] : ['pago', it.lado === 'receber' ? 'Recebido' : 'Pago']; if (it.lado === 'receber') return it.estado === 'atrasada' || it.estado === 'semreg' ? ['atrasada', 'Atrasado'] : ['vencer', 'A receber']; if (it.estado === 'adiada') return ['vencer', 'Adiada pra ' + dataBr(it.para).slice(0, 5)]; if (it.estado === 'atrasada' || it.estado === 'semreg') return ['atrasada', 'Atrasada']; if (dd <= 3) return ['perto', dd <= 0 ? 'Vence hoje' : dd === 1 ? 'Vence amanhã' : 'Vence em ' + dd + ' dias']; return ['vencer', 'A vencer']; };
     // linha de planilha (#435): círculo, ícone, nome com uma linha de situação, valor alinhado à direita; a situação (cor + palavra) aparece uma vez só
     const finR = v => 'R$ ' + Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const ddmm = d => pad(d.getDate()) + '/' + pad(d.getMonth() + 1);
     const cartao = (it, carne) => {   // carne = aba Contas (#318 5/5): cada conta é um canhoto com o vencimento em destaque
       const l = elD('div', 'fn-lin' + (it.lado === 'receber' ? ' rec' : '')), ck = elD('button', 'fu-ck' + (it.pago ? ' on' : '')), meio = elD('div', 'fn-cmeio'), [sc, st] = selo(it), ent = it.ent, rec = it.lado === 'receber';
       ck.type = 'button'; ck.setAttribute('aria-label', it.pago ? 'Desmarcar' : rec ? 'Marcar recebido' : 'Marcar pago'); ck.innerHTML = '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 6.5"/></svg>'; ck.onclick = e => { e.stopPropagation(); marcaRapido(it); };
-      const parc = ent.parcelas && ent.vp ? ' · ' + Math.min(ent.parcelas, Math.round(ent.pago / ent.vp) + (it.pago ? 0 : 1)) + '\u00a0de\u00a0' + ent.parcelas : '';
+      const parc = ent.parcelas && ent.vp ? ' · ' + Math.min(ent.parcelas, Math.round(ent.pago / ent.vp) + (it.pago ? 0 : 1 + (it.antes || 0))) + '\u00a0de\u00a0' + ent.parcelas : '';
       const situ = elD('small', ''), pd = it.pago && finData(it.pago.data), w = elD('span', 'fn-st s-' + sc, it.pago ? (finFuturo(it.pago) ? (rec ? 'Vai receber ' : 'Vai pagar ') : rec ? 'Recebido ' : 'Pago ') + (pd ? ddmm(pd) : '') + (it.pago.forma ? ' · ' + it.pago.forma : '') : st);
-      situ.append(w, (it.pago ? '' : ' · ' + (it.de ? 'era ' + ddmm(it.de) + ', agora ' : '') + ddmm(it.quando)) + parc + (it.cat === 'fixa' && ent.metade ? ' · sua metade' : ''));
+      situ.append(w, (it.pago ? '' : ' · ' + (it.de ? 'era ' + ddmm(it.de) + ', agora ' : '') + ddmm(it.quando)) + (it.estado === 'semreg' ? ' · sem registro' : '') + parc + (it.cat === 'fixa' && ent.metade ? ' · sua metade' : ''));
       meio.append(elD('strong', '', it.nome), situ);
       const ic = icone2(rec && it.tipo === 'p' ? FN_REC : icoDe(ent, it.tipo === 'p')), val = elD('div', 'fn-val', (rec ? '+ ' : '') + finR(it.pago && it.pago.valor !== '' ? it.pago.valor : it.valor));
       if (carne) { const vd = elD('div', 'fn-vd'); vd.append(ic, elD('b', '', String(it.quando.getDate())), elD('small', '', MES[it.quando.getMonth()].slice(0, 3))); l.classList.add('carne', 's-' + sc); l.append(vd, ck, meio, val); } else l.append(ck, ic, meio, val);
@@ -8943,7 +9010,10 @@ function abreFinancas(m) {
     const baixa = (nome, txt, tipo) => { const u = URL.createObjectURL(new Blob([txt], { type: tipo })), a = elD('a'); a.href = u; a.download = nome; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); };
     const backup = async () => { const d = new Date(); try { baixa('financas-' + pad(d.getDate()) + '-' + pad(d.getMonth() + 1) + '-' + d.getFullYear() + '.json', await lerArquivo(FIN_ARQ), 'application/json'); showNote('Cópia baixada.'); } catch (e) { showNote(msgCatch('finanças: baixar cópia', e, 'baixar a cópia'), true); } };
     const csvDe = meses => { const num = v => String(Math.round(finNum(v) * 100) / 100).replace('.', ','), q = s => '"' + String(s == null ? '' : s).replace(/"/g, '""') + '"', L = ['Mês;Conta;Tipo;Vencimento;Valor;Pago em;Valor pago;Forma'];
-      meses.forEach(M => finLista(S, M, hoje).its.forEach(it => L.push([q(mesNome(finChave(M))), q(it.nome), it.lado === 'receber' ? 'Entrada' : 'Saída', dataBr(it.quando), num(it.valor), it.pago ? (it.pago.data || '') : '', it.pago && it.pago.valor !== '' ? num(it.pago.valor) : '', q(it.pago ? it.pago.forma : '')].join(';'))));
+      // exportando mês de mais de 12 atrás, olha até ele; conta adiada sai uma vez só (na data nova); atrasada de antes leva o nome do mês dela
+      const fundo = Math.max(12, (hoje.getFullYear() - meses[0].getFullYear()) * 12 + hoje.getMonth() - meses[0].getMonth());
+      const linhas = meses.flatMap(M => finLista(S, M, hoje, fundo).its.filter(it => meses.length === 1 || !it.antigo).map(it => ({ it, mes: it.mes || finChave(M) }))), naNova = new Set(linhas.filter(l => !l.it.para).map(l => l.it.id + '|' + l.it.venc));
+      linhas.filter(l => !(l.it.para && naNova.has(l.it.id + '|' + l.it.venc))).forEach(({ it, mes }) => L.push([q(mesNome(mes)), q(it.nome), it.lado === 'receber' ? 'Entrada' : 'Saída', dataBr(it.quando), num(it.valor), it.pago ? (it.pago.data || '') : '', it.pago && it.pago.valor !== '' ? num(it.pago.valor) : '', q(it.pago ? it.pago.forma : '')].join(';')));
       return '\ufeff' + L.join('\r\n'); };   // ; e vírgula decimal: abre certo no Excel e no Numbers em português
     const exporta = () => {
       const cp = elD('div', 'fin-det'), bts = elD('div', 'ed-acoes fin-bts'), ano = mesAt.getFullYear(), mk = (tx, fn) => { const b = elD('button', 'pp-op larga', tx); b.type = 'button'; b.onclick = () => { fecha(); fn(); }; bts.append(b); };
@@ -8961,8 +9031,8 @@ function abreFinancas(m) {
       if (ini && d < ini) d = finDiaMes(ini.getFullYear(), ini.getMonth(), x.dia); return dataBr(d);
     };
     const doMes = M => {
-      const { its, resumo } = finLista(S, M, hoje), pagar = its.filter(x => x.lado === 'pagar'), aPagar = pagar.filter(x => !x.pago && x.estado !== 'adiada'), pagas = its.filter(x => x.pago), aRec = its.filter(x => x.lado === 'receber' && !x.pago), ordem = { atrasada: 0, hoje: 1, vencer: 2, semreg: 3 };
-      its.forEach(x => { x.mes = finChave(M); }); aPagar.sort((a, b) => ordem[a.estado] - ordem[b.estado] || a.quando - b.quando);
+      const { its, resumo } = finLista(S, M, hoje), pagar = its.filter(x => x.lado === 'pagar'), aPagar = pagar.filter(x => !x.pago && x.estado !== 'adiada'), pagas = its.filter(x => x.pago), aRec = its.filter(x => x.lado === 'receber' && !x.pago), ordem = { semreg: 0, atrasada: 0, hoje: 1, vencer: 2 };
+      its.forEach(x => { x.mes = x.mes || finChave(M); }); aPagar.sort((a, b) => ordem[a.estado] - ordem[b.estado] || a.quando - b.quando);
       const pv = x => finNum(x.pago && x.pago.valor !== '' ? x.pago.valor : x.valor), conta = x => x.tipo === 'p' && x.pago && x.pago.varios ? x.pago.ultV : pv(x);   // no Início a dívida paga 2+ vezes no mês conta só a parcela (o último pagamento, como antes); o resto é adiantamento (Sigma 13:06)
       const totMes = pagar.filter(x => x.pago || x.estado !== 'adiada').reduce((n, x) => n + conta(x), 0), jaPago = pagar.filter(x => x.pago).reduce((n, x) => n + conta(x), 0), adiantou = Math.round(pagar.filter(x => x.tipo === 'p' && x.pago).reduce((n, x) => n + (x.pago.varios ? pv(x) - x.pago.ultV : 0), 0) * 100) / 100;
       return { its, resumo, pagar, aPagar, pagas, aRec, totMes, jaPago, adiantou, pct: totMes ? Math.round(jaPago / totMes * 100) : 100 };
@@ -8978,11 +9048,11 @@ function abreFinancas(m) {
       const ini = pag.inicio, her = elD('div', 'fu-heroi'), cal = elD('button', 'fn-cal'), bar = elD('div', 'fu-barra grande'), bi = elD('i');
       cal.type = 'button'; cal.setAttribute('aria-label', 'Ver as contas do mês'); cal.innerHTML = '<svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2.5"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>'; cal.onclick = () => vaiAba(1, true);
       bi.style.width = Math.min(100, I.pct) + '%'; bar.append(bi);
-      her.append(cal, elD('span', '', I.aPagar.length ? 'Falta pagar este mês' : 'Tudo pago este mês'), elD('b', '', reaisFin(I.resumo.aPagar)), elD('small', '', 'De ' + reaisFin(I.totMes) + ' no mês'), bar, elD('small', 'fu-pago', 'Pago ' + reaisFin(I.jaPago) + ' · ' + I.pct + '%'), ...(I.adiantou > 0 ? [elD('small', 'fu-adiant', 'Adiantou ' + reaisFin(I.adiantou) + ' em dívidas')] : []));
+      her.append(cal, elD('span', '', I.aPagar.length ? 'Falta pagar este mês' : 'Tudo pago este mês'), elD('b', '', reaisFin(I.resumo.aPagar)), elD('small', '', 'De ' + reaisFin(I.totMes) + ' no mês' + (I.aPagar.some(x => x.antigo) ? ' · ' + qt(I.aPagar.filter(x => x.antigo).length, 'atrasada', 'atrasadas') + ' de meses anteriores' : '')), bar, elD('small', 'fu-pago', 'Pago ' + reaisFin(I.jaPago) + ' · ' + I.pct + '%'), ...(I.adiantou > 0 ? [elD('small', 'fu-adiant', 'Adiantou ' + reaisFin(I.adiantou) + ' em dívidas')] : []));
       ini.append(her);
       const E = entraDia(), dia = elD('button', 'fu-dia fn-dia'); dia.type = 'button'; dia.append(elD('span', 'fn-diat', 'Quanto você pode gastar por dia?'));
       if (E) {
-        const livre = E.renda - I.jaPago - I.resumo.aPagar, porDia = livre / E.dias;
+        const livre = E.renda - I.jaPago - I.resumo.atrasoPago - I.resumo.aPagar, porDia = livre / E.dias;
         dia.classList.add(porDia > 30 ? 'bom' : porDia > 0 ? 'meio' : 'neg');
         dia.append(elD('b', '', porDia > 0 ? reaisFin(Math.floor(porDia * 100) / 100) + ' por dia' : 'O mês está no vermelho'), elD('small', '', 'Até ' + pad(E.quando.getDate()) + '/' + pad(E.quando.getMonth() + 1) + ', quando entra ' + E.nome + ' · ' + E.dias + (E.dias === 1 ? ' dia' : ' dias')));
         dia.onclick = () => { if (E.ents.length === 1) return editaConta(E.ents[0]); const cp = elD('div', 'fu-novo'); E.ents.forEach(f => { const b = elD('button', 'fu-op'); b.type = 'button'; b.append(elD('b', '', f.nome), elD('small', '', reaisFin(f.valor) + ' · dia ' + f.dia)); b.onclick = () => { fecha(); editaConta(f); }; cp.append(b); }); const fecha = pop('Quanto entra', cp); };
@@ -13480,7 +13550,7 @@ function abreContas() {
   const pintaNiveis = () => { niveis.replaceChildren(); CT_NIVEIS.forEach(([k, t]) => { const b = elD('button', 'ct-nv' + (k === nv ? ' on' : ''), t); b.type = 'button'; b.onclick = () => { nv = k; try { localStorage.setItem('contas-nivel', k); } catch (e) {} pintaNiveis(); pintaPlacar(); proxima(); }; niveis.append(b); }); };
   const pintaResp = () => { respEl.textContent = resp; respEl.classList.toggle('vazio', !resp); };
   const proxima = () => { conta = ctGera(nv); contaEl.textContent = conta[0] + ' ='; resp = ''; travado = false; aviso.textContent = ''; aviso.className = 'ct-aviso'; respEl.className = 'ct-resp'; pintaResp(); };
-  const conta1 = certo => { const t = ctLe(), d = ctHoje(); t[d] = t[d] || {}; t[d][nv] = t[d][nv] || { a: 0, e: 0 }; t[d][nv][certo ? 'a' : 'e']++; try { localStorage.setItem('contas-dias', JSON.stringify(t)); } catch (e) {} pintaPlacar(); };
+  const conta1 = certo => { const t = ctLe(), d = ctHoje(); t[d] = t[d] || {}; t[d][nv] = t[d][nv] || { a: 0, e: 0 }; t[d][nv][certo ? 'a' : 'e']++; try { localStorage.setItem('contas-dias', JSON.stringify(t)); } catch (e) { registraErro('contas da viagem: guardar o placar', e, 'armazenamento'); aviso.textContent += ' (o placar não guardou: aparelho sem espaço)'; } pintaPlacar(); };
   function tecla(k) {
     if (travado) return;
     if (k === 'apaga') { resp = resp.slice(0, -1); pintaResp(); return; }
