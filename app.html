@@ -203,7 +203,7 @@ let ocupado = false;   // v827: só os instantes em que o app grava o áudio no 
 const store = {
   get(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } },
   // gravação que falha (armazenamento cheio, modo privado) vai pro anel com a chave e o tamanho; o valor nunca é registrado
-  set(k, v) { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch (e) { try { const u = usoArmazenamento(); window.registraErro('armazenamento: ' + k, 'não gravou ' + emKB((k.length + String(v || '').length) * 2) + ' (' + (u ? 'em uso ' + emKB(u.total) + ' em ' + u.lista.length + ' chaves às ' + horaDe(u.em) + '; maior: ' + u.lista.slice(0, 3).map(x => x[0] + ' ' + emKB(x[1])).join(', ') : 'uso não lido') + '): ' + ((e && e.name) || e), 'armazenamento'); } catch (x) {} } }
+  set(k, v) { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); return true; } catch (e) { try { const u = usoArmazenamento(); window.registraErro('armazenamento: ' + k, 'não gravou ' + emKB((k.length + String(v || '').length) * 2) + ' (' + (u ? 'em uso ' + emKB(u.total) + ' em ' + u.lista.length + ' chaves às ' + horaDe(u.em) + '; maior: ' + u.lista.slice(0, 3).map(x => x[0] + ' ' + emKB(x[1])).join(', ') : 'uso não lido') + '): ' + ((e && e.name) || e), 'armazenamento'); } catch (x) {} return false; } }   // devolve false quando não gravou: quem guarda mensagem pendente avisa na tela
 };
 const emKB = b => b >= 1048576 ? (b / 1048576).toFixed(1).replace('.', ',') + ' MB' : Math.ceil(b / 1024) + ' KB';
 // uso do armazenamento pequeno por chave, em bytes (2 por caractere), maior primeiro; só nomes e tamanhos
@@ -387,7 +387,7 @@ const diaSeguinte = d => { const m = String(d || '').match(/^(\d\d)\/(\d\d)\/(\d
 const RE_MAY = /^- \[(\d\d\/\d\d\/\d{4}) (\d\d:\d\d)\] (.*)$/, RE_LIDA = /\s\{lida\}\s*$/, RE_CIT = /\s*⟪re: ([^:⟫]+): ([^⟫]*)⟫\s*$/;   // citando: "⟪re: Nome: trecho⟫"
 // "📎 recados-arquivos/x.zip [nome original · tamanho] legenda": zip/pdf mandado pela conversa (May, 12/11/2026 18:15)
 const RE_ARQ = /^📎 (\S+)(?: \[([^\]]*)\])?\s*([\s\S]*)$/;
-const RE_SOLTA = /^(?:🎤 [^\s\/]+\/\S+\s*$|(?:📷|📎) [^\s\/]+\/\S)/;   // mídia sem nome na frente: só com caminho de arquivo ("📷 olha isso" continua texto)
+const RE_SOLTA = /^(?:🎤 [^\s\/]+\/\S+\s*$|(?:📷|📎) [^\s\/]+\/\S*\.\w{2,5}(?:\s|$))/;   // mídia sem nome na frente: só com caminho de arquivo ("📷 olha isso" e "📷 e/ou depois" continuam texto: o caminho precisa terminar em extensão)
 const RE_AUDIO = /^🎤 (\S+)\s*$/, RE_FOTO = /^📷 (\S+)\s*([\s\S]*)$/, RE_TRANSCR = /^\s+↳ transcrição: (.*)$/;   // "🎤 recados-audios/x.m4a", "📷 recados-fotos/x.jpg legenda"
 // Linhas da caixa: "- [DD/MM/AAAA HH:MM] texto" (dela) e "  ↳ Lyra: texto" (resposta).
 function parse(md, arq) {
@@ -1335,6 +1335,15 @@ function montaQuem(g, chave) {
   nome.style.cursor = 'pointer'; nome.addEventListener('click', e => { e.stopPropagation(); abreCracha(g === EU ? 'may' : chave); });
   return nome;
 }
+// Baixar tudo do álbum: o que dizer quando nem todas as fotos estão prontas ('' = todas prontas)
+function avisoAlbum(prontas, total, apagadas, falharam) {
+  if (prontas >= total) return '';
+  const esperando = total - prontas - apagadas - falharam, partes = [];
+  if (falharam) partes.push(falharam + (falharam === 1 ? ' não carregou (toca nela para tentar de novo)' : ' não carregaram (toca nelas para tentar de novo)'));
+  if (apagadas) partes.push(apagadas + (apagadas === 1 ? ' foi apagada' : ' foram apagadas'));
+  if (esperando > 0) partes.push(esperando + (esperando === 1 ? ' ainda está carregando (espera um pouco e toca de novo)' : ' ainda estão carregando (espera um pouco e toca de novo)'));
+  return (prontas ? 'Vou salvar ' + prontas + ' de ' + total + ' fotos: ' : 'Nenhuma das ' + total + ' fotos está pronta: ') + partes.join('; ') + '.';
+}
 function render(items, manterPosicao) {
   // May 26/11 00:02 (#491): no iPhone, tirar o vídeo da página e pôr de volta pausa e sai da tela cheia; vídeo tocando ou em tela cheia = o redesenho ESPERA
   // (a mensagem nova aparece quando ela pausa, termina ou sai da tela cheia); o vídeo nunca é mexido enquanto ela assiste
@@ -1427,23 +1436,26 @@ function render(items, manterPosicao) {
       // Álbum: "📷 a.png,b.png,c.png legenda" = uma mensagem com grade de miniaturas + Baixar tudo
       const alb = document.createElement('div'); alb.className = 'album';
       const grade = document.createElement('div'); grade.className = 'grade';
-      const prontos = {};   // caminho -> File já pronto (o share do iOS precisa sair logo do toque)
+      const prontos = {}, faltas = {};   // caminho -> File já pronto (o share do iOS precisa sair logo do toque); faltas: caminho -> 'apagada' (404) ou 'falhou'
       it.fotos.forEach(fp => {
         const im = document.createElement('img'); im.className = 'foto mini esq'; im.alt = 'Foto do álbum'; im.loading = 'lazy'; im.decoding = 'async'; im.addEventListener('load', () => im.classList.remove('esq'), { once: true });
         im.addEventListener('click', e => { e.stopPropagation(); if (im.src) abreZoom(im.src, fp); });
-        fotoUrl(fp).then(u => { im.src = u; return fetch(u).then(r => r.blob()).then(bl => { prontos[fp] = new File([bl], fp.split('/').pop(), { type: bl.type || tipoDe(fp) }); }); })
-          .catch(e => { const x = document.createElement('div'); x.className = 'foto-x mini'; x.innerHTML = icone('cam') + ' apagada'; im.replaceWith(x); });
-        grade.append(im);
+        // "Apagada" só quando o GitHub disse que o arquivo não existe (404); outro erro (sem internet, GitHub fora) = "Não carregou", e o toque tenta de novo (revisão 28/12)
+        const carrega = () => fotoUrl(fp).then(u => { im.src = u; return fetch(u).then(r => r.blob()).then(bl => { prontos[fp] = new File([bl], fp.split('/').pop(), { type: bl.type || tipoDe(fp) }); delete faltas[fp]; }); })
+          .catch(e => { const sumiu = !!e && e.status === 404, x = document.createElement(sumiu ? 'div' : 'button'); faltas[fp] = sumiu ? 'apagada' : 'falhou'; x.className = 'foto-x mini'; x.innerHTML = icone('cam') + (sumiu ? ' Apagada' : ' Não carregou, toca'); if (!sumiu) { if (navigator.onLine !== false) registraErro('álbum: carregar ' + fp, e, e && e.status); x.type = 'button'; x.style.cssText = 'border:0;color:inherit;font:inherit;font-size:12px;width:100%;cursor:pointer'; x.addEventListener('click', ev => { ev.stopPropagation(); delete faltas[fp]; x.replaceWith(im); carrega(); }); } im.replaceWith(x); });
+        carrega(); grade.append(im);
       });
       const bt = document.createElement('button'); bt.type = 'button'; bt.className = 'baixar-tudo'; bt.innerHTML = icone('download') + ' Baixar tudo (' + it.fotos.length + ')';
       bt.addEventListener('click', async e => {
         e.stopPropagation();
         const arqs = it.fotos.map(fp => prontos[fp]).filter(Boolean);
-        if (!arqs.length) { showNote('As fotos ainda estão carregando.', true); return; }
+        const av = avisoAlbum(arqs.length, it.fotos.length, Object.values(faltas).filter(x => x === 'apagada').length, Object.values(faltas).filter(x => x === 'falhou').length);
+        if (!arqs.length) { showNote(av, true); return; }
+        if (av) showNote(av, true);   // avisa ANTES de abrir o Compartilhar: ela não salva 3 achando que salvou 5
         try {
           if (navigator.canShare && navigator.canShare({ files: arqs })) { await navigator.share({ files: arqs }); return; }   // iOS: "Salvar N imagens"
           for (const f of arqs) { baixaArquivo(f, f.name); await new Promise(r => setTimeout(r, 350)); }
-        } catch (err) { if (err && err.name !== 'AbortError') showNote('Não foi possível baixar as fotos.', true); }
+        } catch (err) { if (err && err.name !== 'AbortError') showNote(msgCatch('álbum: baixar tudo', err, 'baixar as fotos'), true); }
       });
       alb.append(grade, bt); el.append(alb);
     } else if (it.foto && /\.(mp4|mov|webm)$/i.test(it.foto) && vidVivos[it.foto + '@' + it.day + ' ' + it.time + (it.quem || it.from)]) {
@@ -1573,8 +1585,8 @@ const PEND_KEY = 'pendentes';
 function lerPendentes() { try { const l = JSON.parse(store.get(PEND_KEY) || '[]'); return Array.isArray(l) ? l : []; } catch (e) { return []; } }
 // v828: foto/vídeo/arquivo que ainda não subiu também fica no aparelho (o arquivo no IndexedDB, chave <id>/f<k>; aqui só os dados pra montar de novo). Já subiu = só o caminho, como antes.
 const fotoParaGuardar = x => x.nome ? (x.rot !== undefined ? { nome: x.nome, rot: x.rot } : x.nome) : { gid: x.gid, ext: x.ext || 'jpg', ...(x.rot !== undefined ? { rot: x.rot } : {}), ...(x.video ? { video: true, titulo: x.titulo || '', tam: x.tam || 0, reduzido: !!x.reduzido } : {}), ...(x.tirada ? { tirada: x.tirada } : {}), ...(x.dest ? { dest: x.dest } : {}), ...(x.tentou ? { tentou: true } : {}) };
-const paraGuardar = p => ({ id: p.id, arq: p.arq, text: p.text, re: p.re, fotos: p.fotos.filter(x => x.nome || x.guardou).map(fotoParaGuardar), perdidas: (p.perdidas || 0) + p.fotos.filter(x => !x.nome && !x.guardou).length, gtem: !!p.gtem, audio: p.audio ? { nome: p.audio.nome, subiu: !!p.audio.subiu, tentou: !!p.audio.tentou } : null, linhas: p.linhas || null, em: p.em, falha: p.falha || null });
-function guardaPendente(p) { store.set(PEND_KEY, JSON.stringify([...lerPendentes().filter(x => x.id !== p.id), paraGuardar(p)])); }
+const paraGuardar = p => ({ id: p.id, arq: p.arq, text: p.text, re: p.re, fotos: p.fotos.filter(x => x.nome || x.guardou).map(fotoParaGuardar), perdidas: (p.perdidas || 0) + p.fotos.filter(x => !x.nome && !x.guardou).length, gtem: !!p.gtem, audio: p.audio ? { nome: p.audio.nome, subiu: !!p.audio.subiu, tentou: !!p.audio.tentou } : null, linhas: p.linhas || null, ...(p.linhasAntes && p.linhasAntes.length ? { linhasAntes: p.linhasAntes } : {}), em: p.em, falha: p.falha || null });
+function guardaPendente(p) { if (p.descartado) return true; return store.set(PEND_KEY, JSON.stringify([...lerPendentes().filter(x => x.id !== p.id), paraGuardar(p)])); }
 function tiraPendente(id) { const t = lerPendentes(), l = t.filter(x => x.id !== id); if (t.some(x => x.id === id && x.audio)) tiraAudio(id); if (t.some(x => x.id === id && x.gtem) || (pendentes[id] && pendentes[id].p.gtem)) tiraFotos(id); store.set(PEND_KEY, l.length ? JSON.stringify(l) : ''); }
 // Áudio do pendente no IndexedDB (localStorage não aguenta binário): { buf, tipo } por id. Falhou = fica só na memória (perde no reload).
 function idbAudios(modo, fn, ms) {
@@ -1643,6 +1655,9 @@ function jaGravado(md, linhas, ultimas) {
   const l = md.split(/\r?\n/).map(x => x.replace(/\s\{lida\}\s*$/, '').trimEnd()), fim = ultimas ? l.slice(-ultimas) : l;
   return linhas.every(x => fim.includes(x));
 }
+// A linha é refeita com a hora nova a cada tentativa; a de uma tentativa anterior pode ter gravado sem a resposta chegar. Confere TODAS as já tentadas, não só a última.
+function jaGravadoAlgum(md, p) { return [p.linhas, ...(p.linhasAntes || [])].some(l => jaGravado(md, l)); }
+function trocaLinhas(p, novas) { if (p.linhas && p.linhas.length && p.linhas.join('\n') !== novas.join('\n')) p.linhasAntes = [...(p.linhasAntes || []), p.linhas].slice(-6); p.linhas = novas; }
 function rotuloPend(p) {
   if (/^🎤 /.test(p.text)) return ['Áudio', 'mic'];
   const docs = p.fotos.filter(x => x.rot !== undefined);
@@ -1755,13 +1770,13 @@ async function relataFalhas() {
   } catch (e) { registraErro('relataFalhas: subir o relato', e); } finally { relatandoFalhas = false; }   // a entrada não se perde: fica no anel e sobe na próxima
 }
 function novoPendente(text, fotos, arq, extra) {
-  if (respondendo && respondendo.nome !== 'Você' && !document.body.classList.contains('modo-trab') && !(fotos && fotos.length) && !/^🎤 /.test(text || '')) {   // respondeu a mensagem de alguém: já marca o @ de quem mandou, pro vigia dele pegar (May via Lyra, 06/11/2026 08:43)
+  if (respondendo && respondendo.nome !== 'Você' && respondendo.nome !== SEM_NOME.nome && !document.body.classList.contains('modo-trab') && !(fotos && fotos.length) && !/^🎤 /.test(text || '')) {   // respondeu a mensagem de alguém: já marca o @ de quem mandou, pro vigia dele pegar (May via Lyra, 06/11/2026 08:43)
     const alvo = String(respondendo.nome).replace(/\s*\(PC\d\)\s*$/i, '').split(/\s+/)[0];
     if (alvo && !new RegExp('@' + alvo + '(?![\\wÀ-ÿ])', 'i').test(text || '')) text = '@' + alvo + ' ' + (text || '');
   }
   const p = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), arq, text, re: respondendo ? { nome: respondendo.nome, trecho: respondendo.trecho } : null, fotos, audio: null, linhas: null, em: Date.now(), ...extra };
   const x = pendentes[p.id] = { p, el: bolhaPendente(p) };
-  guardaPendente(p);   // já no aparelho: o iOS pode matar o app no meio do envio (antes só guardava depois de falhar)
+  if (guardaPendente(p) === false) { const av = 'O aparelho não deixou guardar esta mensagem (armazenamento cheio ou aba privada). Não feche o app até ela sair.'; p.avisoGuarda = av; poeAvisoGuarda(x.el, av); showNote(av, true); }   // já no aparelho: o iOS pode matar o app no meio do envio (antes só guardava depois de falhar); não guardou = ela fica sabendo
   if (FILE === arq) { const vazio = feed.querySelector('.empty'); if (vazio) vazio.remove(); poePendentes([x]); irProFim(); }
   return x;
 }
@@ -1776,7 +1791,14 @@ function recolocaPendentes() {
   const vazio = feed.querySelector('.empty'); if (vazio) vazio.remove();
   poePendentes(ps);
 }
-function largaPendente(id) { const x = pendentes[id]; if (!x) return; apagaDaFila(x.p); delete pendentes[id]; tiraPendente(id); x.el.remove(); feed.querySelectorAll('.day[data-pend="' + id + '"]').forEach(d => d.remove()); }
+// Descartar (revisão 28/12): cancela de verdade. 'livre' = nada foi gravado, some e o envio em andamento é cortado; 'gravando' = a linha está indo agora, não dá mais (não diz que descartou);
+// 'conferir' = uma tentativa anterior chegou a mandar a linha: some e confere na conversa se ela gravou, para não dizer que descartou o que está lá
+function estadoDescarte(p) { return p.pondoLinha ? 'gravando' : p.linhas && p.linhas.length ? 'conferir' : 'livre'; }
+async function confereDescartado(p) {
+  try { const md = conteudoSeguro(await (await apiOk(apiDe(p.arq))).json()); if (jaGravadoAlgum(md, p)) showNote('Esta mensagem já tinha sido gravada na conversa antes do descarte. Para tirar, use Excluir nela.', true); }
+  catch (e) { registraErro('descartar: conferir se a linha já estava gravada', e, e && e.status); showNote('Não deu para conferir se esta mensagem já tinha sido gravada. Se ela aparecer na conversa, use Excluir nela.', true); }
+}
+function largaPendente(id) { const x = pendentes[id]; if (!x) return; const est = estadoDescarte(x.p); if (est === 'gravando') { showNote('Esta mensagem já está sendo gravada na conversa, não dá mais para descartar. Quando ela aparecer, use Excluir nela.', true); return; } x.p.descartado = true; if (x.p.corta) x.p.corta.abort(); if (est === 'conferir') confereDescartado(x.p); apagaDaFila(x.p); delete pendentes[id]; tiraPendente(id); x.el.remove(); feed.querySelectorAll('.day[data-pend="' + id + '"]').forEach(d => d.remove()); }
 async function reenviar(id) {   // tocou numa que não foi: reenvia TODAS as que não foram, na ordem em que ela escreveu (May, 06/11/2026 20:4x)
   if (!pendentes[id]) return;
   const fila = Object.values(pendentes).filter(x => !x.p.naFila && (x.p.id === id || x.el.classList.contains('falhou'))).sort((a, b) => a.p.em - b.p.em);
@@ -1838,36 +1860,39 @@ function enfileira(p, el) {
 async function enviar(p, el) {
   sending = true; syncBtn(); if (!p.avisoGuarda) showNote(''); marcaPend(el, p, false);   // v828: o aviso de "não coube no aparelho" fica na tela enquanto sobe
   const url = apiDe(p.arq);
+  p.corta = new AbortController(); const corta = p.corta.signal, largou = () => { if (p.descartado) throw Object.assign(new Error('descartado'), { descartado: true }); };   // Descartar no meio: corta a subida em andamento e nada mais é gravado
   let ok = null, erro = null;   // ok = itens da caixa depois de gravar
   try {
     for (let tentativa = 0; tentativa < TENTATIVAS; tentativa++) {
       let pus = false;
       try {
+        largou();
         // 0) áudio: sobe o arquivo antes da linha, sempre com o mesmo nome; no reenvio confere antes se o PUT de antes chegou (sem órfão em dobro)
         if (p.audio && !p.audio.subiu) {
           infoPend(el, 'Subindo áudio');
           const urlA = apiDe(p.audio.nome);
           let ja = false;
-          if (p.audio.tentou) { let r = await api(urlA, { method: 'HEAD', tempo: 20000 }); if (r.status !== 200 && r.status !== 404) r = await api(urlA, RAW); if (r.status !== 404 && !r.ok) throw erroDe(r.status, { gh: r.gh }); ja = r.ok; }   // HEAD = GET sem baixar o áudio; sem suporte, cai pro GET
+          if (p.audio.tentou) { let r = await api(urlA, { method: 'HEAD', tempo: 20000, corta }); if (r.status !== 200 && r.status !== 404) r = await api(urlA, { ...RAW, corta }); if (r.status !== 404 && !r.ok) throw erroDe(r.status, { gh: r.gh }); ja = r.ok; }   // HEAD = GET sem baixar o áudio; sem suporte, cai pro GET
           if (!ja) {
             const blob = p.audio.blob || await audioGuardado(p.id);
             if (!blob) throw Object.assign(new Error('áudio perdido'), { audioPerdido: true });
             const b64 = await new Promise((ok2, erro2) => { const fr = new FileReader(); fr.onload = () => ok2(String(fr.result).split(',')[1]); fr.onerror = erro2; fr.readAsDataURL(blob); });
-            p.audio.tentou = true; guardaPendente(p);
-            await apiOk(urlA, { method: 'PUT', body: JSON.stringify({ message: 'áudio do iPhone', content: b64 }) });
+            largou(); p.audio.tentou = true; guardaPendente(p);
+            await apiOk(urlA, { method: 'PUT', body: JSON.stringify({ message: 'áudio do iPhone', content: b64 }), corta });
           }
           p.audio.subiu = true; delete p.audio.blob; tiraAudio(p.id); guardaPendente(p);
         }
         // 1) fotos (uma linha "📷 caminho" por foto; o texto vai junto da primeira); a que já subiu não sobe de novo
         for (let k = 0; k < p.fotos.length; k++) {
           const ft = p.fotos[k]; if (ft.nome || !(ft.b64 || ft.arq || ft.guardou)) continue;
+          largou();
           const doc = ft.rot !== undefined, vid = !!ft.video;   // zip/pdf (📎): vai pra recados-arquivos/, vídeo inteiro pra recados-videos/ (#221), sem reduzir; tempo cresce com o tamanho (4G fraco)
           infoPend(el, p.fotos.length > 1 ? (doc ? 'Arquivo ' : vid ? 'Vídeo ' : 'Foto ') + (k + 1) + '/' + p.fotos.length : doc ? 'Subindo arquivo' : vid ? 'Subindo vídeo' : 'Subindo foto');
           // v828: nome fixo desde a 1a tentativa (e guardado no aparelho): se o app fechou no meio do PUT, a próxima abertura confere se o arquivo já está no repositório antes de subir de novo (sem arquivo nem linha em dobro)
           if (!ft.dest) ft.dest = comTirada(nomeArq(doc ? 'recados-arquivos' : vid ? 'recados-videos' : 'recados-fotos', new Date(), k + 1, ft.ext || 'jpg'), !doc && !vid && ft.tirada);
           const nome = ft.dest;
           let ja = false;
-          if (ft.tentou) { const urlF = apiDe(nome); let r = await api(urlF, { method: 'HEAD', tempo: 20000 }); if (r.status !== 200 && r.status !== 404) r = await api(urlF, RAW); if (r.status !== 404 && !r.ok) throw erroDe(r.status, { gh: r.gh }); ja = r.ok; }
+          if (ft.tentou) { const urlF = apiDe(nome); let r = await api(urlF, { method: 'HEAD', tempo: 20000, corta }); if (r.status !== 200 && r.status !== 404) r = await api(urlF, { ...RAW, corta }); if (r.status !== 404 && !r.ok) throw erroDe(r.status, { gh: r.gh }); ja = r.ok; }
           if (!ja) {
             if (!ft.b64) {   // #445: vídeo vira base64 só aqui, um por vez (vários juntos na memória derrubavam o iPhone)
               if (ft.arq) ft.b64 = await b64DeBlob(ft.arq);
@@ -1877,37 +1902,41 @@ async function enviar(p, el) {
                 ft.b64 = g.b64 || await b64DeBlob(new Blob([g.buf], { type: g.tipo || '' }));
               }
             }
-            ft.tentou = true; guardaPendente(p);
-            await apiOk(apiDe(nome), { method: 'PUT', body: JSON.stringify({ message: doc ? 'arquivo do iPhone' : vid ? 'vídeo do iPhone' : 'foto do iPhone', content: ft.b64 }), ...(doc || vid ? { tempo: 90000 + Math.round(ft.b64.length / 25) } : {}) });
+            largou(); ft.tentou = true; guardaPendente(p);
+            await apiOk(apiDe(nome), { method: 'PUT', body: JSON.stringify({ message: doc ? 'arquivo do iPhone' : vid ? 'vídeo do iPhone' : 'foto do iPhone', content: ft.b64 }), ...(doc || vid ? { tempo: 90000 + Math.round(ft.b64.length / 25) } : {}), corta });
           }
           ft.nome = nome; delete ft.b64; delete ft.arq; guardaPendente(p);   // caminho da foto que subiu já fica no aparelho
         }
-        p.fotos = p.fotos.filter(x => x.nome);
+        largou(); p.fotos = p.fotos.filter(x => x.nome);
         if (!p.fotos.length && !p.text && !p.audio) throw Object.assign(new Error('arquivo perdido'), { arquivoPerdido: true });   // v828: tudo o que ia nessa mensagem se perdeu: nunca grava linha vazia
         infoPend(el, horaDe(p.em));
         // 2) a linha: 1a tentativa usa o último GET (sem baixar a caixa de novo); 409 = alguém gravou no meio, aí relê
-        const f = tentativa === 0 && ultimaLeitura && ultimaLeitura.arq === p.arq ? ultimaLeitura.f : await (await apiOk(url)).json();
-        let md = conteudoSeguro(f);
-        if (jaGravado(md, p.linhas)) { ok = adotaEscrita(p.arq, md, f.sha, null); break; }   // reenvio de uma que tinha ido sim
-        p.linhas = linhasDoRecado(p, stamp(new Date()));
+        const f = tentativa === 0 && ultimaLeitura && ultimaLeitura.arq === p.arq ? ultimaLeitura.f : await (await apiOk(url, { corta })).json();
+        largou(); let md = conteudoSeguro(f);
+        if (jaGravadoAlgum(md, p)) { ok = adotaEscrita(p.arq, md, f.sha, null); break; }   // reenvio de uma que tinha ido sim (em qualquer tentativa anterior)
+        largou(); trocaLinhas(p, linhasDoRecado(p, stamp(new Date())));
         guardaPendente(p);   // linhas no aparelho antes do PUT: morreu no meio, o jaGravado da próxima abertura evita a duplicata
         md = md.replace(/\n- \s*$/, '\n');
         md = md.replace(/\s*$/, '') + '\n' + p.linhas.join('\n') + '\n';
-        descartaLeituras(); pus = true;
+        descartaLeituras(); pus = true; p.pondoLinha = true;   // daqui até a resposta o Descartar não cancela mais (a linha pode já estar gravada)
         const r = await (await apiOk(url, { method: 'PUT', body: JSON.stringify({ message: 'recado do iPhone', content: b64encode(md), sha: f.sha }) })).json();
         ok = adotaEscrita(p.arq, md, r.content && r.content.sha, p.linhas);   // sha novo do próprio PUT: sem outro GET
         break;
       } catch (err) {
+        p.pondoLinha = false;
         // sem resposta ou GitHub 5xx depois do PUT: confere se gravou antes de repetir ou de dizer que não foi (evita mensagem em dobro)
         if (pus && !err.inseguro && err.status !== 409 && (!err.status || err.status >= 500)) {
           try { const f2 = await (await apiOk(url)).json(), md2 = conteudoSeguro(f2); if (jaGravado(md2, p.linhas, 15)) { ok = adotaEscrita(p.arq, md2, f2.sha, p.linhas); break; } } catch (e2) {}
         }
+        if (p.descartado) { erro = err; break; }   // descartou no meio: não repete nem avisa falha
         if (repete(err) && tentativa < TENTATIVAS - 1) { ultimaLeitura = null; marcaTentando(el, err, tentativa + 1); await espera(tentativa); continue; }   // v825: 409, 5xx, rede e demora repetem na escada única; chave recusada (401/403), 404 e 422 param aqui
         erro = err; break;
       }
     }
   } finally {
+    p.pondoLinha = false; p.corta = null;
     if (ok) { apagaDaFila(p); delete pendentes[p.id]; tiraPendente(p.id); el.remove(); desenhaEscrita(p.arq, ok); Som.foi(); relataFalhas(); if (p.arq === GERAL.arq && FILE === GERAL.arq) mostraJuntando(); if (seloFalhou) { seloFalhou = false; checaStatus(true); } }   // v854: o GitHub acabou de aceitar a mensagem: se o selo do topo ainda mostra falha, relê agora e mostra a resposta de verdade   // v853: "Juntando" só depois que o GitHub aceitou a mensagem (envio normal, áudio e reenvio); falhou = só o balão "não foi: motivo" e o aviso com o motivo
+    else if (p.descartado) { p.fotos.forEach(f => { delete f.b64; }); }   // descartado: calado, sem balão "não foi" nem registro de falha; solta a memória do arquivo
     else { registraFalha(p, erro); guardaPendente(p); marcaPend(el, p, true); if (FILE === p.arq && !el.isConnected) recolocaPendentes(); if (FILE === p.arq) showNote(erro && erro.audioPerdido ? 'O áudio não ficou guardado no aparelho. Descarta e grava de novo.' : erro && erro.arquivoPerdido ? 'A foto ou o vídeo não ficou guardado no aparelho e se perdeu. Descarta este balão e escolhe de novo.' : msgErro(erro || {}, p.audio && !p.audio.subiu ? 'mandar o áudio' : 'salvar'), true); }   // v827: o aviso só aparece na conversa do item (o balão dele já mostra o motivo)
     sending = false; syncBtn(); if (FILE === p.arq) irProFim();
   }
@@ -1916,7 +1945,7 @@ async function enviar(p, el) {
 // os que não foram em outra abertura do app voltam como balão "não foi"
 lerPendentes().forEach(r => {
   if (!r || !r.id || !r.arq || pendentes[r.id]) return;
-  const p = { id: r.id, arq: r.arq, text: r.text || '', re: r.re || null, fotos: (r.fotos || []).map(n => typeof n === 'string' ? { nome: n } : n.gid ? { gid: n.gid, guardou: true, ext: n.ext || 'jpg', ...(n.rot !== undefined ? { rot: n.rot } : {}), ...(n.video ? { video: true, titulo: n.titulo || '', tam: n.tam || 0, reduzido: !!n.reduzido } : {}), ...(n.tirada ? { tirada: n.tirada } : {}), dest: n.dest || '', tentou: !!n.tentou } : { nome: n.nome, rot: n.rot || '' }), perdidas: r.perdidas || 0, gtem: !!r.gtem, audio: r.audio && r.audio.nome ? { nome: r.audio.nome, subiu: !!r.audio.subiu, tentou: !!r.audio.tentou, guardou: true } : null, linhas: r.linhas || null, em: r.em || Date.now(), falha: r.falha && r.falha.motivo ? r.falha : null };   // áudio: o arquivo volta do IndexedDB no reenvio
+  const p = { id: r.id, arq: r.arq, text: r.text || '', re: r.re || null, fotos: (r.fotos || []).map(n => typeof n === 'string' ? { nome: n } : n.gid ? { gid: n.gid, guardou: true, ext: n.ext || 'jpg', ...(n.rot !== undefined ? { rot: n.rot } : {}), ...(n.video ? { video: true, titulo: n.titulo || '', tam: n.tam || 0, reduzido: !!n.reduzido } : {}), ...(n.tirada ? { tirada: n.tirada } : {}), dest: n.dest || '', tentou: !!n.tentou } : { nome: n.nome, rot: n.rot || '' }), perdidas: r.perdidas || 0, gtem: !!r.gtem, audio: r.audio && r.audio.nome ? { nome: r.audio.nome, subiu: !!r.audio.subiu, tentou: !!r.audio.tentou, guardou: true } : null, linhas: r.linhas || null, linhasAntes: Array.isArray(r.linhasAntes) ? r.linhasAntes : [], em: r.em || Date.now(), falha: r.falha && r.falha.motivo ? r.falha : null };   // áudio: o arquivo volta do IndexedDB no reenvio
   const el = bolhaPendente(p); pendentes[p.id] = { p, el };
   if (p.fotos.some(f => !f.nome && f.guardou)) { marcaPend(el, p, false); infoPend(el, navigator.onLine === false ? 'Esperando a internet' : 'Na fila'); }   // v828: tem arquivo guardado pra subir: sai sozinho (retomaGuardados)
   else marcaPend(el, p, true);
@@ -2273,7 +2302,7 @@ async function hdBaixa(j, daFila) {
   try {
     sinal();
     const r = await api(apiDe(j.caminho), { ...RAW, cache: 'no-store', tempo: 3600000, corta: corta.signal });   // raw: até 100 MB, sem base64
-    if (!r.ok) throw erroDe(r.status);
+    if (!r.ok) throw erroDe(r.status, { gh: r.gh });
     const cl = +r.headers.get('content-length') || 0;
     let esperado = cl;
     if (!esperado) { try { const f = await fichaArq(j.caminho); esperado = (f && f.tam) || 0; } catch (e) {} }   // sem tamanho nenhum: mostra só os MB
