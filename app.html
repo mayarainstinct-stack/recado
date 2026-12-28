@@ -8534,6 +8534,7 @@ const dataFeito = q => { const m = String(q || '').match(/^(\d\d)\/(\d\d)\/(\d{4
 const marcados = (v, l) => { if (v._json) { const s = new Set(), pre = v.id + ':' + l.id + ':', seg = v._semana ? segundaDe() : ''; Object.keys(v._feitos || {}).forEach(k => { if (k.startsWith(pre) && (!seg || dataFeito(v._feitos[k]) >= seg)) s.add(k.slice(pre.length)); }); return s; }   // Treino (Sigma #151, 12/11/2026): também no JSON, e só conta o feito desta semana (zera na segunda sozinho)   // Pós-cirurgia: o feito mora no JSON (feitos: viagem:lista:item = DD/MM/AAAA HH:MM)
   try { return new Set(JSON.parse(store.get('viagem:' + v.id + ':' + l.id) || '[]')); } catch (e) { return new Set(); } };
 const diaLocal = () => new Date().toLocaleDateString('sv');   // AAAA-MM-DD no fuso dela (toISOString virava o dia às 21h)
+const filaMarcas = {}, vezMarca = {}; let nMarca = 0;
 const guardaMarcados = (v, l, s) => {
   if (v._json) {
     const pre = v.id + ':' + l.id + ':', antes = marcados(v, l), agora = edAgora(), mud = [];
@@ -8541,11 +8542,13 @@ const guardaMarcados = (v, l, s) => {
     if (!mud.length) return;
     const velhos = mud.map(([id]) => [id, v._feitos[pre + id]]);
     mud.forEach(([id, q]) => { if (q) v._feitos[pre + id] = q; else delete v._feitos[pre + id]; });
-    gravaJson(v._arq, d => { d.feitos = d.feitos || {}; mud.forEach(([id, q]) => { if (q) d.feitos[pre + id] = q; else delete d.feitos[pre + id]; }); }, 'Marcado pelo app', null).then(ok => {
+    const telaM = pilha[pilha.length - 1], arqM = v._arq, vez = ++nMarca; mud.forEach(([id]) => { vezMarca[arqM + '|' + pre + id] = vez; });   // P5-21c: uma gravação por vez em cada arquivo (dois toques rápidos gravavam juntos e a ordem de chegada decidia o que ficava)
+    filaMarcas[arqM] = (filaMarcas[arqM] || Promise.resolve()).then(() => gravaJson(arqM, d => { d.feitos = d.feitos || {}; mud.forEach(([id, q]) => { if (q) d.feitos[pre + id] = q; else delete d.feitos[pre + id]; }); }, 'Marcado pelo app', null)).then(ok => {
       if (ok) return;
-      velhos.forEach(([id, q]) => { if (q) v._feitos[pre + id] = q; else delete v._feitos[pre + id]; }); mud.forEach(([id, q]) => q ? s.delete(id) : s.add(id));   // falhou: a tela volta como estava (Sigma #151), igual o Planos
-      showNote(msgGrava('guardar') + ' Voltou como estava.', true); if (pilha.length) desenhaTela();
-    });
+      const volta = mud.map(([id, q], k) => [id, q, velhos[k][1]]).filter(([id]) => vezMarca[arqM + '|' + pre + id] === vez);   // só volta a caixinha que ainda está como ESTE toque deixou; a que ela já tocou de novo fica com o toque mais novo (que grava em seguida)
+      volta.forEach(([id, q, era]) => { if (era) v._feitos[pre + id] = era; else delete v._feitos[pre + id]; if (q) s.delete(id); else s.add(id); });   // falhou: a tela volta como estava (Sigma #151), igual o Planos
+      showNote(msgGrava('guardar') + ' Voltou como estava.', true); if (pilha.length && pilha[pilha.length - 1] === telaM) desenhaTela();   // só redesenha a tela onde o toque foi dado (antes redesenhava a que estivesse aberta)
+    }).catch(e => { registraErro('viagens: marcar ' + arqM, e); });
   } else store.set('viagem:' + v.id + ':' + l.id, s.size ? JSON.stringify([...s]) : '');
   if (v._arq !== 'menu/treino.json') return;
   if (s.size) { const m = diasMarcados(); m[diaLocal()] = l.nome; store.set('treino-dias', JSON.stringify(m)); }
@@ -9166,7 +9169,7 @@ function abrePlanos(m) {   // Planos desenhado (#211, May 11/11 e 12/11 22:07-22
     cabecalho({ icone: 'pin', sub: 'Viagens e passeios' });
     const cena = elD('div', 'pl2-cena'), ci = elD('img'); ci.alt = ''; cena.append(ci);
     const nav = elD('nav', 'pl2-abas'), corpo = elD('div', 'pl2-corpo'); c.append(cena, nav, corpo);
-    let E, V; try { [E, V] = await Promise.all([edAbre({ arq: m.arq }), lerArquivo(m.viagens || 'menu/viagens.json').then(t => JSON.parse(t)).catch(() => ({ viagens: [] }))]); } catch (e) { corpo.append(elD('p', 'p-nota', msgCatch('viagens: abrir', e, 'abrir a tela'))); return; }
+    const telaV = pilha[pilha.length - 1]; let E, V; try { [E, V] = await Promise.all([edAbre({ arq: m.arq }), lerArquivo(m.viagens || 'menu/viagens.json').then(t => JSON.parse(t)).catch(e => ({ viagens: [], _erro: msgCatch('viagens: ler ' + (m.viagens || 'menu/viagens.json'), e, 'abrir as viagens') }))]); } catch (e) { corpo.append(elD('p', 'p-nota', msgCatch('viagens: abrir', e, 'abrir a tela'))); return; }
     ci.src = (E.base.cena || 'arte/planos/planos.svg') + '?v=' + encodeURIComponent(VERSAO);   // a cena do topo é a do plano em destaque (planos.json: cena)
     const VARQ = m.viagens || 'menu/viagens.json'; V.feitos = V.feitos || {}; const novos = {};
     (V.viagens || []).forEach(v => { v._arq = VARQ; if (!V.feito_no_json) return; v._json = true; v._feitos = V.feitos; v.listas.forEach(l => { const ant = store.get('viagem:' + v.id + ':' + l.id); if (!ant) return; try { JSON.parse(ant).forEach(id => { const k = v.id + ':' + l.id + ':' + id; if (!V.feitos[k]) { V.feitos[k] = edAgora(); novos[k] = V.feitos[k]; } }); } catch (e) {} }); });
@@ -9218,10 +9221,11 @@ function abrePlanos(m) {   // Planos desenhado (#211, May 11/11 e 12/11 22:07-22
       const outra = f.cidade === 'outra', lugar = outra ? (f.cidade_outra || f.nome) : f.cidade; let mapa = null;
       if (outra || (f.cidade && f.ponto === 'mapa')) { mapa = await mapaEscolhe(lugar, (v && v.mapa) || (MAPA_CIDADES[f.cidade] ? MAPA_PROJ(...MAPA_CIDADES[f.cidade]) : null)); if (!mapa && v && v.mapa) mapa = v.mapa; if (!mapa) showNote('Ficou sem ponto no mapa: dá pra marcar depois pelo lápis da viagem.'); }
       const dados = { nome: f.nome, sub: f.sub, com: f.com, fim: f.fim, cidade: lugar, ano: dt.escrita ? dt.ida.getFullYear() : '' }, poe = x => { Object.entries(dados).forEach(([k, val]) => { if (val) x[k] = val; else delete x[k]; }); if (mapa) x.mapa = { x: mapa.x, y: mapa.y }; else delete x.mapa; };
-      if (v) { await mudaV(l => { const x = l.find(y => y.id === v.id); if (x) { poe(x); x.atualizado = edAgora(); } }, 'Viagem editada pelo app'); return; }
+      const naoGravou = () => { throw { avisa: msgGrava('guardar') + ' O que você escreveu continua aqui.' }; };   // P5-21b: não gravou = o formulário fica aberto com o motivo
+      if (v) { const q = edAgora(); if (!(await mudaV(l => { const x = achou(l.find(y => y.id === v.id)); poe(x); x.atualizado = q; }, 'Viagem editada pelo app'))) naoGravou(); return; }
       const nova = { id: edNovoId(f.nome), icone: '📍', criado: edAgora() }; poe(nova);
-      await mudaV(l => { if (l.some(y => y.id === nova.id)) return; const x = { ...nova, listas: [] }; if (l === V.viagens) Object.assign(x, { _arq: VARQ, _json: !!V.feito_no_json, _feitos: V.feitos }); l.unshift(x); }, 'Viagem nova pelo app');
-    }, apagarForte: 'Apagar viagem', aoApagar: v ? async () => { const q = edAgora(); if (await mudaV(l => { const x = l.find(y => y.id === v.id); if (x) x.apagado = q; }, 'Viagem apagada pelo app (fica guardada)')) edFaixaDesfazer(v.nome + ' apagada', () => mudaV(l => { const x = l.find(y => y.id === v.id); if (x) delete x.apagado; }, 'Apagado desfeito pelo app')); } : null });
+      if (!(await mudaV(l => { if (l.some(y => y.id === nova.id)) return; const x = { ...nova, listas: [] }; if (l === V.viagens) Object.assign(x, { _arq: VARQ, _json: !!V.feito_no_json, _feitos: V.feitos }); l.unshift(x); }, 'Viagem nova pelo app'))) naoGravou();
+    }, apagarForte: 'Apagar viagem', aoApagar: v ? async () => { const q = edAgora(); if (await mudaV(l => { achou(l.find(y => y.id === v.id)).apagado = q; }, 'Viagem apagada pelo app (fica guardada)')) edFaixaDesfazer(v.nome + ' apagada', () => mudaV(l => { const x = l.find(y => y.id === v.id); if (x) delete x.apagado; }, 'Apagado desfeito pelo app')); } : null });
     const lugaresV = () => { const m = new Map(); ordenadas().forEach(v => { const p = mapaPonto(v); if (!p) return; const k = v.mapa ? 'xy:' + p.x + ',' + p.y : 'c:' + v.cidade; if (Math.hypot(p.x - MAPA_CASA.x, p.y - MAPA_CASA.y) < .6) { p.x += 1.4; p.y -= .8; } if (!m.has(k)) m.set(k, { k, x: p.x, y: p.y, nome: v.mapa ? String(v.nome || v.cidade).replace(/\s*\(.*\)\s*$/, '') : v.cidade, vs: [] }); m.get(k).vs.push(v); });   // um pino por lugar (BH duas vezes = um pino com o 2)
       return [...m.values()].map(l => Object.assign(l, { n: l.vs.length, foi: l.vs.every(passou), misto: l.vs.some(passou) && !l.vs.every(passou), aoTocar: () => l.vs.length === 1 ? abreV(l.vs[0]) : edEscolhe(l.nome + ': qual viagem?', l.vs.map(v => [v.id, v.nome + ' · ' + (passou(v) ? 'foi ' + quandoV(v) : quandoV(v) || 'sem data')])).then(id => { const v = l.vs.find(x => x.id === id); if (v) abreV(v); }) })); };
     const vistaMapa = {};
@@ -9234,6 +9238,7 @@ function abrePlanos(m) {   // Planos desenhado (#211, May 11/11 e 12/11 22:07-22
     const pinta = () => {
       nav.replaceChildren(...Object.entries(ABAS).map(([k, t]) => { const b = elD('button', k === aba ? 'on' : '', t); b.type = 'button'; b.onclick = () => { aba = k; pinta(); }; return b; }));
       corpo.replaceChildren();
+      if (V._erro) { c.classList.remove('pl2-no-mapa'); const cx = elD('div', 'tela-erro'), bt = elD('button', 'tela-erro-bt', 'Abrir de novo'); bt.type = 'button'; bt.onclick = () => { if (pilha[pilha.length - 1] === telaV) desenhaTela(); }; cx.append(elD('p', 'tela-erro-txt', 'As viagens não carregaram. ' + V._erro), bt); corpo.append(cx); return; }   // P5-21a: sem a lista não mostra "Nenhuma viagem" nem o mapa vazio nem o "+ Viagem"
       c.classList.toggle('pl2-no-mapa', aba === 'mapa');
       if (aba === 'mapa') {   // aba Mapa (May 16/11): o Brasil por estado, casa em Paraíso e um pino por lugar
         const caixa = elD('div', 'mp-mapa'), leg = elD('div', 'mp-legenda'), semPonto = ordenadas().filter(v => !mapaPonto(v));
