@@ -2589,7 +2589,7 @@ async function encolheVideo(file, aviso, parou) {
     const st = c.captureStream(30), Ctx = window.AudioContext || window.webkitAudioContext;
     try { ac = new Ctx(); const src = ac.createMediaElementSource(v), dst = ac.createMediaStreamDestination(); src.connect(dst); dst.stream.getAudioTracks().forEach(t => st.addTrack(t)); } catch (e) {}
     const tipo = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp8,opus', 'video/webm'].find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || '';
-    rec = new MediaRecorder(st, Object.assign({ videoBitsPerSecond: 2000000, audioBitsPerSecond: 96000 }, tipo ? { mimeType: tipo } : {})), partes = [];
+    rec = new MediaRecorder(st, Object.assign({ videoBitsPerSecond: 2000000, audioBitsPerSecond: 96000 }, tipo ? { mimeType: tipo } : {})); const partes = [];
     rec.ondataavailable = e => { if (e.data && e.data.size) partes.push(e.data); };
     const fim = new Promise(ok => { rec.onstop = ok; });
     const pinta = () => { if (!vivo) return; cx.drawImage(v, 0, 0, c.width, c.height); if (v.duration) aviso && aviso(Math.min(99, Math.round(v.currentTime / v.duration * 100))); requestAnimationFrame(pinta); };
@@ -4016,7 +4016,7 @@ async function pedeReligar(pc, robo) {
   store.set('religar-id-' + pc, id); return id;
 }
 function esperaReligar(pc, id, robo, msg, reenvia, fim) {   // v726 04/12/2026: o vigia recusa o 1º pedido com o robô vivo; o app lê resultado-<PC>.txt a cada 15 s por até 3 min e pergunta antes de forçar
-  const vez = msg._religar = id; let n = 0, erroL = null; msg.classList.remove('err');   // P5-16: erroL = por que a última leitura da resposta falhou (404 = o PC ainda não escreveu) msg.textContent = 'Enviado, esperando o PC...';
+  const vez = msg._religar = id; let n = 0, erroL = null; msg.classList.remove('err'); msg.textContent = 'Enviado, esperando o PC...';   // P5-16: erroL = por que a última leitura da resposta falhou (404 = o PC ainda não escreveu)
   const acaba = (t, err) => { msg.textContent = t; msg.classList.toggle('err', !!err); if (fim) fim(); };
   const olha = async () => {
     if (msg._religar !== vez) return;
@@ -7320,7 +7320,7 @@ function abreObra(m) {
         const ds = vivo.dias || [], veio = ds.filter(z => z.veio).length;
         el.append(elD('p', 'ob-sub', ds.length ? veio + ' dia' + (veio === 1 ? '' : 's') + ' de obra em ' + ds.length + ' sábado' + (ds.length === 1 ? '' : 's') : vivo.erroDias ? 'Os dias não carregaram.' : vivo.dias ? 'Nenhum dia anotado ainda.' : 'Carregando os dias…'));
         if (vivo.erroPago) el.append(elD('small', 'ob-sub', 'O quanto já foi pago não carregou.'));
-        if (vivo.erroDias || vivo.erroPago) { const bt = elD('button', 'tela-erro-bt', 'Abrir de novo'); bt.type = 'button'; bt.onclick = ev => { ev.stopPropagation(); bt.disabled = true; bt.textContent = 'Abrindo…'; leVivo(); }; el.append(bt); }
+        if (vivo.erroDias || vivo.erroPago) { const bt = elD('button', 'tela-erro-bt', 'Abrir de novo'); bt.type = 'button'; bt.onclick = ev => { ev.stopPropagation(); bt.disabled = true; bt.textContent = 'Abrindo…'; leVivo().then(() => { if (bt.isConnected) pinta(0); }); }; el.append(bt); }
         const ul = elD('ul', 'ob-dias');
         ds.slice().reverse().forEach(z => { const li = elD('li', z.veio ? 'veio' : 'faltou'); li.dataset.ref = z.data; li.append(elD('b', '', z.data.slice(0, 5)), elD('span', '', z.veio ? [z.chegou && z.saiu ? z.chegou + ' às ' + z.saiu : z.chegou ? 'desde ' + z.chegou : '', z.fez || ''].filter(Boolean).join(' · ') : 'não veio')); ul.append(li); });
         if (vivo.pago) { const b = elD('div', 'ob-barra trilho-prog'), f = elD('i'); f.style.width = Math.min(100, vivo.pago.pago * 100 / (vivo.pago.total || 1)) + '%'; b.append(f); el.append(b, elD('small', 'ob-sub ob-pagofalta', 'Pago ' + rs(vivo.pago.pago) + ' · falta ' + rs(vivo.pago.falta) + ' de ' + rs(vivo.pago.total))); }   // quanto já pagou e quanto falta (May 18:37), das Pendências
@@ -9148,13 +9148,14 @@ function abrePlanos(m) {   // Planos desenhado (#211, May 11/11 e 12/11 22:07-22
     const fimV = v => v.fim ? new Date(v.fim + 'T12:00') : null;   // fim: aaaa-mm-dd da volta (viagens de outros anos, May 13/11 13:50)
     // P5-20 e P5-22 (28/12): UMA conta de data pro "já foi" e pra ordem. Ano escrito manda; depois o "Dia da volta"; depois o ano guardado na viagem (ano = o da ida, gravado ao lançar e ao mudar o "quando"); depois a 1ª vez que a data chega a partir de "criado". Nunca mais o ano de hoje (a viagem trocava de lado na virada do ano), salvo viagem sem nenhuma dessas pistas
     const datasV = v => {
-      const cru = [...quandoV(v).matchAll(/(\d{1,2})\/(\d{1,2})(?:\/(\d{4}|\d{2})(?!\d))?/g)].map(u => ({ d: +u[1], m: +u[2], a: u[3] ? (u[3].length === 2 ? 2000 + +u[3] : +u[3]) : 0, tx: u[0] })), ds = cru.filter(u => u.m >= 1 && u.m <= 12 && u.d >= 1 && u.d <= new Date(2024, u.m, 0).getDate()), ruim = (cru.find(u => !ds.includes(u)) || {}).tx || '';
+      const cru = [...quandoV(v).matchAll(/(\d{1,2})\/(\d{1,2})(?!\d)(?:\/(\d{4}|\d{2})(?!\d))?/g)].map(u => ({ d: +u[1], m: +u[2], a: u[3] ? (u[3].length === 2 ? 2000 + +u[3] : +u[3]) : 0, tx: u[0] })), ds = cru.filter(u => u.m >= 1 && u.m <= 12 && u.d >= 1 && u.d <= new Date(2024, u.m, 0).getDate()), ruim = (cru.find(u => !ds.includes(u)) || {}).tx || '';
       const f = fimV(v), fd = f ? new Date(f.getFullYear(), f.getMonth(), f.getDate()) : null; if (!ds.length) return { ida: fd, volta: fd, escrita: false, ruim };
       const em = (u, a) => new Date(a, u.m - 1, u.d), i = ds[0], u = ds[ds.length - 1];
       const aPartir = (x, de) => { const t = em(x, de.getFullYear()); return t < de ? em(x, de.getFullYear() + 1) : t; }, ate = (x, lim) => { const t = em(x, lim.getFullYear()); return t > lim ? em(x, lim.getFullYear() - 1) : t; };
       const q = String(v.criado || v.atualizado || '').match(/^(\d\d)\/(\d\d)\/(\d{4})/);
       const volta = fd || (u.a ? em(u, u.a) : i.a ? aPartir(u, em(i, i.a)) : +v.ano ? aPartir(u, em(i, +v.ano)) : aPartir(u, q ? new Date(+q[3], +q[2] - 1, +q[1]) : new Date(hoje().getFullYear(), 0, 1)));
-      return { ida: i.a ? em(i, i.a) : ate(i, volta), volta, escrita: true, ruim };
+      const ida = i.a ? em(i, i.a) : ate(i, volta), foge = ida.getDate() !== i.d ? i : !fd && volta.getDate() !== u.d ? u : null;   // 29/02 em ano que não é bissexto virava 01/03 calado
+      return { ida, volta, escrita: true, ruim: ruim || (foge ? foge.tx : '') };
     };
     const passou = v => { const t = datasV(v).volta; return !!t && t < hoje(); };
     const itensV = v => v.listas.reduce((s, l) => s + (l.grupos || []).reduce((t, g) => t + (g.itens || []).length, 0), 0);
