@@ -3870,7 +3870,7 @@ function tela(titulo, montar) { if (pilha.length) pilha[pilha.length - 1][2] = p
 // Cabeçalho próprio de cada sistema (Sigma 12:19 item 1): ícone da tela, subtítulo com o estado dela e a ação dela no lugar dos 3 pontinhos; cada tela chama no montar
 const pTopo = document.querySelector('#painel .p-topo'), pMais = document.getElementById('p-mais');
 const pTits = document.createElement('div'), pSub = document.createElement('small'); pTits.className = 'p-tits'; pSub.className = 'p-sub'; pSub.hidden = true; pTit.replaceWith(pTits); pTits.append(pTit, pSub);
-const subTx = t => maiusc(t).split(' · ').map(x => x.replace(/ /g, ' ')).join(' · ');   // subtítulo da barra só quebra entre os pedaços, nunca dentro de "22 na revisão" (Sigma #344)
+const subTx = t => maiusc(t).split(' · ').map(x => x.length > 24 ? x : x.replace(/ /g, ' ')).join(' · ');   // subtítulo da barra só quebra entre os pedaços, nunca dentro de "22 na revisão" (Sigma #344)
 let iconeTela = '', iconeTelaHtml = '';
 function icDoMenu(nome) {   // o desenho que o azulejo do Menu usa pra esse nome (o mesmo do vesteBotao/botaoGrade)
   const k = (BOTAO_DE.find(([re]) => re.test(nome)) || [])[1];
@@ -10543,7 +10543,8 @@ function abreAgenda(m) {
       const sub = l.match(/^\s{2,}[-*] (.*)$/);
       if (sub && ult) { let ul = ult.querySelector('ul'); if (!ul) { ul = document.createElement('ul'); ult.querySelector('.cx').append(ul); } const li = document.createElement('li'); neg(li, sub[1]); ul.append(li); return; }
       const it = l.match(/^\s*[-*] (.*)$/);
-      if (!it) { if (/^Atualizada/i.test(l) && FONTE) return; if (/^Atualizada/i.test(l)) { const n = document.createElement('p'); n.className = 'p-nota'; n.textContent = l; c.append(n); api('https://api.github.com/repos/' + REPO + '/commits?path=' + encodeURIComponent(m.arq) + '&per_page=1').then(r => r.ok ? r.json() : []).then(j => { const q = j && j[0] && new Date(j[0].commit.committer.date); if (q && isFinite(q)) n.textContent = 'Última mudança: ' + q.toLocaleDateString('pt-BR') + ' às ' + q.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); }).catch(() => {}); return; } const n = document.createElement('p'); n.className = 'p-nota'; neg(n, l.replace(/^>\s?/, '')); c.append(n); ult = null; return; }
+      if (!it) { if (/^Atualizada/i.test(l) && FONTE) return; if (/^Atualizada/i.test(l)) { const n = document.createElement('p'); n.className = 'p-nota'; n.textContent = l; c.append(n); api('https://api.github.com/repos/' + REPO + '/commits?path=' + encodeURIComponent(m.arq) + '&per_page=1').then(r => r.ok ? r.json() : []).then(j => { const q = j && j[0] && new Date(j[0].commit.committer.date); if (q && isFinite(q)) n.textContent = 'Última mudança: ' + q.toLocaleDateString('pt-BR') + ' às ' + q.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); }).catch(() => {}); return; } const n = document.createElement('p'); n.className = 'p-nota'; const doc = l.match(/^(.*?):?\s*`([^`]+\.md)`\s*$/);   // caminho de arquivo nunca aparece: vira o botão que abre o texto
+        if (doc) { const b = elD('button', 'ag-doc', doc[1].replace(/\*\*/g, '')); b.type = 'button'; b.onclick = () => abreTexto({ nome: doc[1].replace(/^[^\p{L}]+/u, ''), arq: doc[2] }); n.append(b); } else neg(n, l.replace(/^>\s?/, '')); c.append(n); ult = null; return; }
       let txt = it[1], foto = '';
       const fotos = [...txt.matchAll(/📷\s*(\S+)/g)].map(f => f[1]); foto = fotos[0] || ''; txt = txt.replace(/📷\s*\S+/g, '').trim();
       const rot = (txt.match(/^\*\*([^*]+?):?\*\*:?\s*/) || [])[1] || '';
@@ -11855,11 +11856,17 @@ function abreVisual(m) {
       tabela: b => { const w = elD('section', 'vs-bloco vs-cx'); tit(b, w); const cab = b.cab || [], nc = Math.max(cab.length, ...(b.linhas || []).map(l => l.length), 1);   // linha da tabela editável no app (Sigma #223): toque na linha = editar ou apagar; + linha no fim
         const base = (b.linhas || []).map(l => { const o = { chave: l.slice(0, 2).join(' ') }; for (let i = 0; i < nc; i++) o['c' + i] = String(l[i] == null ? '' : l[i]); return o; });
         return blocoEd(b, w, base, Array.from({ length: nc }, (_, i) => ({ nome: 'c' + i, rotulo: cab[i] || 'Coluna ' + (i + 1), tipo: 'texto' })), (its, marca, edita) => {
-          const t = elD('table', 'md-tab'); const tr = elD('tr'); cab.forEach(h => tr.append(tx('th', '', h))); t.append(tr);
-          its.forEach(x => { const r = elD('tr', 'vs-ed-tx'); r.onclick = () => edita(x); for (let i = 0; i < nc; i++) { const cel = String(x['c' + i] || ''); r.append(tx('td', /^[▲▼]/.test(cel) ? 'vs-td-fora' : /^✓/.test(cel) ? 'vs-td-ok' : '', cel)); } t.append(r); });
+          const cart = nc >= 4 && its.some(x => Array.from({ length: nc }, (_, i) => String(x['c' + i] || '')).some(s => s.length > 30));
+          const t = elD('table', 'md-tab' + (cart ? ' vs-tab-cart' : '')); const tr = elD('tr'); cab.forEach(h => tr.append(tx('th', '', h))); t.append(tr);
+          its.forEach(x => { const r = elD('tr', 'vs-ed-tx'); r.onclick = () => edita(x); for (let i = 0; i < nc; i++) { const cel = String(x['c' + i] || ''), td = tx('td', /^[▲▼]/.test(cel) ? 'vs-td-fora' : /^✓/.test(cel) ? 'vs-td-ok' : '', cel); if (cart) td.dataset.rot = cab[i] || ''; r.append(td); } t.append(r); });
           const sw = elD('div', 'md-tab-w'); sw.append(t); return sw; }, 'linha'); },
       ligar: b => { const w = elD('section', 'vs-bloco vs-ligar'); tit(b, w); (b.itens || []).forEach(x => { const l = elD('div', 'vs-lig'), n = String(x.numero || ''), a = elD('a', 'vs-lig-tel'); a.href = 'tel:' + n.replace(/[^\d+]/g, ''); a.setAttribute('aria-label', 'Ligar para ' + x.nome); a.append(ic('phone', 'vs-ic-p')); const t = elD('span', 'vs-lig-tx'); t.append(tx('b', '', x.nome), tx('small', '', n)); a.append(t, tx('span', 'vs-lig-go', 'Ligar')); l.append(a); if (x.whatsapp) { const z = elD('a', 'vs-lig-wa', 'WhatsApp'); z.href = x.whatsapp; z.target = '_blank'; z.rel = 'noopener'; z.setAttribute('aria-label', 'Abrir o WhatsApp de ' + x.nome); l.append(z); } w.append(l); }); return w; },   // botões de ligar: um toque liga (tel:); números vêm do JSON (May, 11/11/2026)
-      contatos: b => { const w = elD('section', 'vs-bloco vs-cx'); tit(b, w); (b.itens || []).forEach(x => { const l = elD('div', 'vs-cont'); l.append(ic(x.icone || 'phone', 'vs-ic-p')); const cx = elD('div'); cx.append(tx('b', '', x.nome)); const i = String(x.info || ''); let mp = null; if (x.lat != null && x.lon != null) { mp = elD('button', 'vs-mapa', x.mapaRotulo || 'Ver no mapa'); mp.type = 'button'; mp.setAttribute('aria-label', (x.mapaRotulo || 'Ver no mapa') + ': abrir o mapa'); mp.onclick = () => abreMapa(x); } else if (x.mapa) { mp = elD('a', 'vs-mapa', x.mapaRotulo || 'Ir a pé'); mp.href = paraGoogleMaps(x.mapa); mp.target = '_blank'; mp.rel = 'noopener'; mp.setAttribute('aria-label', (x.mapaRotulo || 'Ir a pé') + ': abrir o trajeto no mapa'); } if (/^https?:\/\//.test(i)) { const a = elD('a', '', i.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '')); a.href = paraGoogleMaps(i); a.target = '_blank'; a.rel = 'noopener'; cx.append(a); } else cx.append(tx('span', '', i.replace(/\(\d{2}\) ?\d{4,5}-\d{4}|0800 ?\d{3} ?\d{4}/g, t => t.replace(/ /g, ' ').replace('-', '‑')))); if (mp) cx.append(mp); l.append(cx); w.append(l); }); return w; },   // telefone nunca quebra no meio (Sigma #397)
+      contatos: b => { const w = elD('section', 'vs-bloco vs-cx'); tit(b, w); (b.itens || []).forEach(x => { const l = elD('div', 'vs-cont'); l.append(ic(x.icone || 'phone', 'vs-ic-p')); const cx = elD('div'); cx.append(tx('b', '', x.nome)); const i = String(x.info || ''); let mp = null; if (x.lat != null && x.lon != null) { mp = elD('button', 'vs-mapa', x.mapaRotulo || 'Ver no mapa'); mp.type = 'button'; mp.setAttribute('aria-label', (x.mapaRotulo || 'Ver no mapa') + ': abrir o mapa'); mp.onclick = () => abreMapa(x); } else if (x.mapa) { mp = elD('a', 'vs-mapa', x.mapaRotulo || 'Ir a pé'); mp.href = paraGoogleMaps(x.mapa); mp.target = '_blank'; mp.rel = 'noopener'; mp.setAttribute('aria-label', (x.mapaRotulo || 'Ir a pé') + ': abrir o trajeto no mapa'); } const fone = t => t.replace(/\(\d{2}\) ?\d{4,5}-\d{4}|0800 ?\d{3} ?\d{4}/g, f => f.replace(/ /g, '\u00a0').replace('-', '\u2011'));
+          const sp = elD('span'); i.split(/(https?:\/\/\S+|(?<![\w@.\/-])(?:[\w-]+\.)+(?:br|com|org)(?![\w@-]|\.\w)(?:\/[\w\-.\/?=&%#]*)?)/).forEach((p, n) => {   // ímpar = endereço (e-mail fica de fora)
+            if (!(n % 2)) { if (p) sp.append(fone(p)); return; }
+            const u = p.replace(/[.,;:)]+$/, ''), curto = u.replace(/^https?:\/\/(www\d*\.)?/, '').replace(/\/$/, ''), rot = curto.length <= 26 ? curto : curto.split('/')[0];
+            const a = elD('a', 'sem-maiusc', u === i.trim() ? 'Abrir no site ' + rot : rot); a.href = paraGoogleMaps(/^https?:/.test(u) ? u : 'https://' + u); a.target = '_blank'; a.rel = 'noopener'; sp.append(a, p.slice(u.length)); });
+          cx.append(sp); if (mp) cx.append(mp); l.append(cx); w.append(l); }); return w; },   // telefone nunca quebra no meio (Sigma #397)
       duas: b => { const w = elD('section', 'vs-bloco'); tit(b, w); const g = elD('div', 'vs-duas'); ['a', 'b'].forEach(k => { const x = b[k] || {}; const l = elD('div', 'vs-lado ' + k); const h = elD('h4'); h.append(ic(x.icone || (k === 'a' ? 'check' : 'warn'), 'vs-ic-p')); mdInline(h, x.titulo || ''); const ul = elD('ul', 'vs-lista'); (x.itens || []).forEach(s => ul.append(tx('li', '', s))); l.append(h, ul); g.append(l); }); w.append(g); return w; },
       passagens: b => cartoesPassagens(b, tit, tx),
       perguntasdia: b => blocoPerguntasDia(b, tit, tx),   // pasta Consulta: as perguntas do arquivo Perguntas pro médico, com "perguntada"
@@ -11910,11 +11917,13 @@ function abreVisual(m) {
       ant.type = prox.type = 'button'; ant.setAttribute('aria-label', 'Anterior'); prox.setAttribute('aria-label', 'Próximo');
       itens.forEach(([nome, el]) => { const s = elD('div', 'vs-slide'); s.append(elD('span', 'vs-sl-aba', nome), el); trilho.append(s); });
       let atual = 0; try { atual = Math.min(+(store.get('vs-slide:' + m.arq) || 0), itens.length - 1); } catch (e) {}
-      const mostra = () => { info.textContent = (atual + 1) + ' de ' + itens.length + ' · ' + (itens[atual] || [''])[0]; ant.disabled = atual === 0; prox.disabled = atual >= itens.length - 1; try { store.set('vs-slide:' + m.arq, String(atual)); } catch (e) {} };
+      const mostra = () => { info.textContent = (atual + 1) + ' de ' + itens.length + ' · ' + (itens[atual] || [''])[0]; ant.disabled = atual === 0; prox.disabled = atual >= itens.length - 1; try { store.set('vs-slide:' + m.arq, String(atual)); } catch (e) {} mede(); };
+      const mede = () => requestAnimationFrame(() => { const h = trilho.children[atual] && trilho.children[atual].offsetHeight; if (h) trilho.style.height = h + 'px'; });   // altura do relato à vista, não do mais alto dos 33
+      const olho = typeof ResizeObserver === 'function' ? new ResizeObserver(mede) : null;
       const vai = i => { atual = Math.max(0, Math.min(itens.length - 1, i)); trilho.scrollTo({ left: trilho.children[atual].offsetLeft - trilho.offsetLeft, behavior: 'smooth' }); mostra(); };
       ant.onclick = () => vai(atual - 1); prox.onclick = () => vai(atual + 1);
       let t0; trilho.addEventListener('scroll', () => { clearTimeout(t0); t0 = setTimeout(() => { const i = Math.round(trilho.scrollLeft / trilho.clientWidth); if (i !== atual) { atual = i; mostra(); } }, 90); }, { passive: true });
-      cont.append(ant, info, prox); c.append(cont, trilho); mostra();
+      cont.append(ant, info, prox); c.append(cont, trilho); mostra(); if (olho) [...trilho.children].forEach(s => olho.observe(s));
       requestAnimationFrame(() => { trilho.scrollLeft = atual * trilho.clientWidth; });
       return;
     }
@@ -11922,7 +11931,7 @@ function abreVisual(m) {
     const abasEl = elD('div', 'sl-abas vs-abas'); abasEl.setAttribute('role', 'tablist'); const w = elD('div', 'vs-corpo');
     let busca = null, q = '';
     if (d.busca) {   // Pasta cinza (May, 10/11/2026: "resumo do que tem lá com botão de procurar"): procura em todas as abas de uma vez
-      busca = elD('input', 'vs-busca'); busca.type = 'search'; busca.placeholder = 'Procurar na pasta (ex.: Unimed, SUS, 2021)';
+      busca = elD('input', 'vs-busca'); busca.type = 'search'; busca.placeholder = 'Procurar na pasta';
       busca.oninput = () => { q = busca.value.trim(); pinta(); };
       c.append(busca);
     }
