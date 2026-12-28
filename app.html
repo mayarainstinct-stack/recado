@@ -2615,6 +2615,9 @@ document.addEventListener('paste', e => {
 document.getElementById('foto').onclick = () => { if (!ocupado) arquivo.click(); };
 // Fotos ficam numa bandeja em cima da caixa (igual WhatsApp): dá pra pôr várias, escrever o texto e só vai ao tocar em Enviar.
 const emPreparo = new Set(); let esperandoFotos = false, ordemAnexo = 0;   // fotos e arquivos escolhidos que ainda não entraram na bandeja (vídeo tem o cartão dele)
+// M1 (28/12): o que não entrou na bandeja nesta leva. Enviar tocado antes do fim não sai pela metade: diz o que faltou e o próximo toque manda o que ficou
+let faltouAnexo = [], cobraFaltou = false;
+const anotaFalta = (f, ordem, aviso) => faltouAnexo.push({ aviso, nome: (ehImagem(f) ? 'a foto ' : ehVideo(f) ? 'o vídeo ' : 'o arquivo ') + (ordem.n > 1 ? ordem.get(f) - ordem.base + ' de ' + ordem.n + ' escolhidos ' : '') + '(' + String(f.name || 'sem nome').replace(/[\r\n]/g, ' ') + ')' });
 let anexos = [];   // { b64, url }; vídeo: { arq, url, video, nome, tam }, com espera (preparando) ou recusa (não coube) não vai no envio (#445)
 const b64DeBlob = b => new Promise((ok, erro) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1] || ''); fr.onerror = erro; fr.readAsDataURL(b); });
 const anexoPronto = a => !a.espera && !a.recusa && !a.tirado;
@@ -2776,10 +2779,11 @@ const ehVideo = f => /^video\//.test(f.type) || /\.(mov|mp4|m4v|webm)$/i.test(f.
 arquivo.addEventListener('change', () => {
   const files = [...arquivo.files]; arquivo.value = ''; if (!files.length) return;   // B4: escolhido enquanto o app guardava um áudio era jogado fora calado; a bandeja aceita, quem espera é o envio
   const cartoes = new Map(files.filter(f => ehVideo(f) && !ehDocEnvio(f)).map(f => [f, { video: true, nome: (f.name || 'vídeo').replace(/[\[\]\r\n]/g, ' ').trim(), tam: f.size, espera: 'Na fila' }]));
-  const ordem = new Map(files.map(f => [f, ++ordemAnexo]));   // B5: a ordem final é a da seleção, mesmo o cartão do vídeo entrando antes das fotos
+  if (!emPreparo.size && !(cobraFaltou && (box.value.trim() || anexos.length))) { faltouAnexo = []; cobraFaltou = false; }   // leva nova
+  const base = ordemAnexo, ordem = new Map(files.map(f => [f, ++ordemAnexo])); ordem.base = base; ordem.n = files.length;   // B5: a ordem final é a da seleção, mesmo o cartão do vídeo entrando antes das fotos
   cartoes.forEach((c, f) => { c.ord = ordem.get(f); anexos.push(c); }); files.filter(f => !cartoes.has(f)).forEach(f => emPreparo.add(f)); desenhaBandeja();
   filaArq = filaArq.then(() => trataArquivos(files, cartoes, ordem)).catch(e => {   // erro que ninguém previu: o cartão não fica "Na fila" pra sempre
-    registraErro('preparar anexos da conversa', e); cartoes.forEach(c => { if (c.espera && !c.tirado) { c.espera = ''; c.recusa = 'Não foi'; } }); desenhaBandeja();
+    registraErro('preparar anexos da conversa', e); files.filter(f => emPreparo.has(f) || (cartoes.get(f) || {}).espera && !cartoes.get(f).tirado).forEach(f => anotaFalta(f, ordem, 'Escolha de novo.')); cartoes.forEach(c => { if (c.espera && !c.tirado) { c.espera = ''; c.recusa = 'Não foi'; } }); desenhaBandeja();
     showNote('Os arquivos escolhidos não ficaram prontos. Escolhe eles de novo.', true);
   }).finally(() => { files.forEach(f => emPreparo.delete(f)); anexos.sort((a, b) => (a.ord || 0) - (b.ord || 0)); desenhaBandeja(); });
 });
@@ -2787,10 +2791,10 @@ async function trataArquivos(files, cartoes, ordem) {
   const pronto = f => { if (emPreparo.delete(f)) desenhaBandeja(); };
   for (const f of files) {
     if (ehDocEnvio(f)) {   // zip/pdf pela conversa (May, 12/11/2026 18:15): sobe inteiro em recados-arquivos/
-      if (f.size > LIMITE_ARQ) { pronto(f); showNote(f.name + ' tem ' + tamanhoLegivel(f.size) + '; o limite é ' + tamanhoLegivel(LIMITE_ARQ) + '. Divide em partes menores e manda de novo.', true); continue; }
+      if (f.size > LIMITE_ARQ) { const av = f.name + ' tem ' + tamanhoLegivel(f.size) + '; o limite é ' + tamanhoLegivel(LIMITE_ARQ) + '. Divide em partes menores e manda de novo.'; anotaFalta(f, ordem, av); pronto(f); showNote(av, true); continue; }
       showNote('Preparando ' + f.name + '…');
       try { const b64 = await new Promise((ok, erro) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1] || ''); fr.onerror = erro; fr.readAsDataURL(f); }); anexos.push({ ord: ordem.get(f), b64, ext: (f.name.match(/\.(zip|pdf|mp3|m4a|wav|aac|ogg|flac)$/i) || [0, /pdf/i.test(f.type) ? 'pdf' : /^audio\//i.test(f.type) ? ((f.type.split('/')[1] || 'mp3').replace(/^mpeg$/, 'mp3').replace(/^(x-)?m4a$|^mp4$/, 'm4a')) : 'zip'])[1].toLowerCase(), url: '', rot: f.name.replace(/[\[\]·\r\n]/g, ' ').trim() + ' · ' + tamanhoLegivel(f.size) }); showNote(''); }
-      catch (e) { showNote(msgFalha('abrir arquivo', e, 'abrir ' + f.name, 'O arquivo ' + f.name + ' não abriu aqui. Toca de novo.'), true); }
+      catch (e) { const av = msgFalha('abrir arquivo', e, 'abrir ' + f.name, 'O arquivo ' + f.name + ' não abriu aqui. Toca de novo.'); anotaFalta(f, ordem, av); showNote(av, true); }
       pronto(f); continue;
     }
     if (cartoes.has(f)) {   // vídeo sobe INTEIRO em recados-videos/ (Sigma #221, May 13/11 13:07); cada um tem o seu cartão parado na bandeja com o estado (#445), recusado fica até ela tirar
@@ -2799,7 +2803,7 @@ async function trataArquivos(files, cartoes, ordem) {
       let vid = f, motivo = '';
       if (f.size > LIMITE_ARQ) { marca('Diminuindo · deixa o app aberto'); showNote('Diminuindo o vídeo pra 720p, 2 Mbps: fica mais leve e um pouco pior. Deixa o app aberto.'); try { vid = await encolheVideo(f, pc => marca('Diminuindo ' + pc + '% · deixa o app aberto'), () => c.tirado); c.reduzido = true; } catch (e) { vid = null; motivo = (e && e.motivo) || 'erro'; if (motivo !== 'tirado') registraErro('diminuir vídeo da conversa', 'motivo ' + motivo + ' · ' + tamanhoLegivel(f.size) + ' · ' + (f.type || 'sem tipo') + (e && e.motivo ? ' · parou em ' + e.em + ' s de ' + e.de + ' s · ' + e.naTela + ' s na tela · ' + e.semAndar + ' s sem andar' + (e.pausado ? ' · pausado' : '') : ' · ' + ((e && (e.message || e.name)) || 'vídeo não abriu ou não tocou'))); } }
       if (c.tirado) continue;
-      if (!vid || vid.size > LIMITE_ARQ) { c.espera = ''; c.recusa = 'Não foi: ' + tamanhoLegivel(f.size); showNote(recusaVideo(f.size, vid ? 'grande' : motivo), true); desenhaBandeja(); continue; }
+      if (!vid || vid.size > LIMITE_ARQ) { c.espera = ''; c.recusa = 'Não foi: ' + tamanhoLegivel(f.size); const av = recusaVideo(f.size, vid ? 'grande' : motivo); anotaFalta(f, ordem, av); showNote(av, true); desenhaBandeja(); continue; }
       const ext = /quicktime/i.test(vid.type) || /\.mov$/i.test(vid.name || f.name || '') ? 'mov' : /webm/i.test(vid.type) ? 'webm' : 'mp4';
       Object.assign(c, { espera: '', arq: vid, ext, url: URL.createObjectURL(vid), tam: vid.size }); showNote(''); desenhaBandeja();
       let qs = []; try { qs = await quadrosDoVideo(f, 8); } catch (e) { registraErro('quadros do vídeo anexado não saíram (' + (f.type || 'sem tipo') + ', ' + tamanhoLegivel(f.size) + '): o vídeo vai sem as prévias', e || 'falhou'); }   // P5-16: só registro; o vídeo segue
@@ -2807,7 +2811,7 @@ async function trataArquivos(files, cartoes, ordem) {
       if (qs.length) desenhaBandeja(); continue;
     }
     try { const rd = await reduzir(f); anexos.push({ ord: ordem.get(f), b64: rd.b64, ext: rd.ext, url: URL.createObjectURL(f), tirada: await horaTirada(f), orig: f }); }
-    catch (e) { showNote(avisoNaoAbriu(f), true); }
+    catch (e) { anotaFalta(f, ordem, avisoNaoAbriu(f)); showNote(avisoNaoAbriu(f), true); }
     pronto(f);
   }
   desenhaBandeja(); box.focus();
@@ -3639,14 +3643,18 @@ form.addEventListener('submit', async e => {
   e.preventDefault();
   if (gravador) { paraGravador(); return; }
   if (typeof esperandoFotos !== 'undefined' && esperandoFotos) return;
-  if (typeof emPreparo !== 'undefined' && emPreparo.size && !ocupado) {   // M7: espera o lote inteiro, o álbum não sai pela metade
+  if (typeof emPreparo !== 'undefined' && (emPreparo.size || cobraFaltou) && !ocupado) {   // M7: espera o lote inteiro, o álbum não sai pela metade
     const de = FILE; esperandoFotos = true; syncBtn();
-    showNote('Preparando ' + qt(emPreparo.size, 'foto ou arquivo', 'fotos ou arquivos') + '. Envio assim que ficar pronto.');
+    if (emPreparo.size) showNote('Preparando ' + qt(emPreparo.size, 'foto ou arquivo', 'fotos ou arquivos') + '. Envio assim que ficar pronto.');
     let restam = emPreparo.size, parado = Date.now();
     while (emPreparo.size && Date.now() - parado < 60000) { await new Promise(r => setTimeout(r, 100)); if (emPreparo.size !== restam) { restam = emPreparo.size; parado = Date.now(); } }
-    esperandoFotos = false; syncBtn();
+    esperandoFotos = false; syncBtn(); cobraFaltou = !!emPreparo.size || FILE !== de;
     if (emPreparo.size) { showNote('As fotos ainda estão sendo preparadas e nada foi enviado. Toque em enviar de novo quando elas aparecerem na bandeja.', true); return; }
     if (FILE !== de) { showNote('Nada foi enviado porque a conversa mudou enquanto as fotos ficavam prontas. Volte nela e toque em enviar.', true); return; }
+    if (faltouAnexo.length) {   // M1: faltou algum = nada sai; texto e o que entrou ficam
+      const sobrou = box.value.trim() || anexos.some(anexoPronto), falta = faltouAnexo.splice(0);
+      showNote('Nada foi enviado: não entrou ' + falta.map(x => x.nome).join(', ') + '. ' + [...new Set(falta.map(x => x.aviso))].join(' ') + (sobrou ? ' Para mandar só o que ficou, toque em enviar.' : ''), true); return;
+    }
     showNote('');
   }
   const text = box.value.trim(); if ((!text && !anexos.some(anexoPronto)) || ocupado) return;
