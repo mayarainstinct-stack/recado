@@ -3337,6 +3337,20 @@ async function dadoLe(arq) {   // { t, q }: o texto guardado e a hora em que foi
   try { const r = await (await caches.open(CACHE_DADOS)).match(chaveDado(arq)); if (r) return { t: await r.text(), q: +r.headers.get('x-quando') || 1 }; } catch (e) { registraErro('ler cópia ' + arq, e); }
   try { const t = localStorage.getItem('dado:' + arq); return t === null ? null : { t, q: +localStorage.getItem('dadoq:' + arq) || 1 }; } catch (e) { registraErro('ler cópia ' + arq, e); return null; }
 }
+// C3 (28/12): arquivo que saiu do repositório (robô apagou ou trocou de nome) continuava abrindo pra sempre pela cópia, com selo "Sem conexão" mesmo com internet.
+// A cópia só é apagada com PROVA: a pasta do arquivo (ou a mais próxima que ainda existe) foi lida agora e ele não está lá. 404 sem essa prova (chave sem acesso ao repositório responde 404 em tudo, rede caiu no meio) mantém a cópia como antes.
+async function dadoApaga(arq) {
+  try { localStorage.removeItem('dado:' + arq); localStorage.removeItem('dadoq:' + arq); } catch (e) { registraErro('apagar cópia ' + arq, e); }
+  try { await (await caches.open(CACHE_DADOS)).delete(chaveDado(arq)); } catch (e) { registraErro('apagar cópia ' + arq, e); }
+}
+async function sumiuDoRepo(arq) {
+  const p = arq.split('/');
+  for (let n = p.length - 1; n >= 0; n--) {
+    let l; try { const r = await api(apiDe(p.slice(0, n).join('/'))); if (!r.ok) { if (r.status === 404) continue; return false; } l = await r.json(); } catch (e) { return false; }
+    return Array.isArray(l) && !l.some(x => x && x.name === p[n]);
+  }
+  return false;
+}
 // Selo de dado velho (v823): um só mecanismo. Quem desenha pergunta aqui; some sozinho quando a leitura fresca chega.
 const horaSelo = q => { if (!(q > 1)) return 'a última guardada neste aparelho'; const d = new Date(q), hj = new Date(); return 'a versão de ' + (d.toDateString() === hj.toDateString() ? '' : pad(d.getDate()) + '/' + pad(d.getMonth() + 1) + ' ') + horaDe(q); };
 function pintaSelo(el, q) { if (!q) { el.hidden = true; el.textContent = ''; return; } el.textContent = 'Sem conexão: mostrando ' + horaSelo(q); el.hidden = false; }
@@ -3360,6 +3374,11 @@ async function lerArquivoCacheavel(arq) {
   const velho = await dadoLe(arq), temBoa = velho !== null && String(velho.t).trim() !== '';
   if (!erro) { if (!temBoa) return t; erro = Object.assign(new Error('leitura vazia (corpo sem texto)'), { vazio: true }); }   // vazio sem cópia boa: arquivo novo de verdade, devolve como veio
   const causa = erro instanceof SyntaxError ? new Error('JSON inválido: ' + String(erro.message).slice(0, 80)) : erro;
+  if (temBoa && erro.status === 404 && await sumiuDoRepo(arq)) {   // C3: saiu do repositório de verdade = some daqui também e quem chamou recebe o 404 ("não existe"), igual a quem nunca teve cópia
+    delete dadosAntigos[arq]; await dadoApaga(arq);
+    registraErro('ler ' + arq + ' (tela ' + telaNome() + '): o arquivo não está mais no repositório (conferido na pasta dele); apagada a cópia deste aparelho, que era de ' + horaDe(velho.q > 1 ? velho.q : Date.now()), causa, 404);
+    throw erro;
+  }
   if (temBoa) {
     dadosAntigos[arq] = velho.q;
     registraErro('ler ' + arq + ' (tela ' + telaNome() + '): mantida a cópia de ' + horaDe(velho.q > 1 ? velho.q : Date.now()), causa, erro.status);
