@@ -102,7 +102,7 @@ const CSS = `
 /* pontos: cada um fica com metade do vão (sem sobrepor o vizinho); os das pontas crescem pra fora até 44 px */
 .gr-tela .gr-ponto:first-child::before { left: auto; width: 44px; } .gr-tela .gr-ponto:last-child::before { right: auto; width: 44px; }
 .gr-tela :where(.gr-olho) { position: relative; } .gr-tela .gr-olho::after { content: ''; position: absolute; inset: -8px -4px; }
-.gr-tela .gr-form .gr-fases { display: grid; grid-template-columns: 1fr 1fr; } .gr-tela .gr-form .gr-fases .gr-chip { min-height: 44px; }   /* lançar: os 4 tipos em 2 colunas, nome inteiro */
+.gr-tela .gr-form .gr-fases { display: grid; grid-template-columns: 1fr 1fr; } .gr-tela .gr-form .gr-fases .gr-chip { width: auto; height: auto; min-height: 44px; }   /* lançar: os 4 tipos em 2 colunas, nome inteiro */
 .gr-tela .gr-nome { flex: none; position: relative; padding: 12px 16px 12px; background: #1E1F23; border-top: 3px solid var(--v); box-shadow: 0 -6px 0 #141518 inset; }
 .gr-tela .gr-nome h3 { margin: 0; font: 700 40px/.9 var(--gr-imp); font-synthesis: none; text-transform: uppercase; letter-spacing: .03em; color: #F7F7F5; -webkit-mask-image: linear-gradient(to bottom, #000 47%, transparent 47%, transparent 53%, #000 53%); mask-image: linear-gradient(to bottom, #000 47%, transparent 47%, transparent 53%, #000 53%); }
 .gr-tela .gr-modelo { margin-top: 6px; font: 600 12px/1.25 var(--gr-mono); color: #C9CCD2; letter-spacing: .02em; }
