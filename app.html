@@ -6101,8 +6101,19 @@ const cidNovo = () => Date.now().toString(36) + Math.random().toString(36).slice
 const achou = x => { if (!x) throw { sumiu: true }; return x; };   // M4 (28/12): dentro da muda do gravaJson: o item que ia mudar tem de estar no arquivo relido
 // M4 (28/12): a muda que não acha o item que ia mudar lança { sumiu: true }. Antes ela saía calada, o arquivo ficava igual e isso contava como "já gravado" (v831): a tela mostrava feito e nada tinha sido gravado.
 // Relê uma vez antes de desistir (leitura atrasada do GitHub logo depois de outra gravação); continuou sem o item = falha com mensagem própria (msgErro), sem gravar.
-async function gravaJson(arq, muda, msg, inicial) {   // lê o JSON mais novo com o sha, aplica a mudança e grava; 409 = alguém gravou junto, refaz em cima do novo
-  gravandoN++; try {
+// M3 (28/12): uma fila por arquivo. Duas gravações seguidas no mesmo arquivo chegam na ordem dos toques (antes a 2ª lia o arquivo sem a 1ª e a tela ficava diferente dele).
+// A falha de uma não segura nem derruba a seguinte; uma presa só segura a seguinte por ESPERA_FILA, e depois ela segue sem esperar (o 409 refaz, como antes).
+const filaArq = new Map(); let ESPERA_FILA = 30000;
+async function gravaJson(arq, muda, msg, inicial) {
+  const anterior = filaArq.get(arq); let solta; const minha = new Promise(r => { solta = r; }); filaArq.set(arq, minha);
+  gravandoN++;   // na fila já conta como gravando: a atualização automática e a saída pra outra página esperam
+  try {
+    // setTimeout 0: quem pediu a anterior lê o motivo da falha dela (msgGrava) antes de esta começar e limpar
+    if (anterior) await new Promise(r => { const t = setTimeout(r, ESPERA_FILA); anterior.then(() => { clearTimeout(t); setTimeout(r, 0); }); });
+    return await gravaJsonJa(arq, muda, msg, inicial);
+  } finally { gravandoN--; solta(); if (filaArq.get(arq) === minha) filaArq.delete(arq); }
+}
+async function gravaJsonJa(arq, muda, msg, inicial) {   // lê o JSON mais novo com o sha, aplica a mudança e grava; 409 = alguém gravou junto, refaz em cima do novo
   ultimaFalhaGrava = null;
   let mandado = null;   // S5/MU3 (28/12): o conteúdo do último PUT desta chamada que ficou sem resposta boa
   const copia = d => { if (DADOS_OK.test(arq)) dadoGuarda(arq, JSON.stringify(d, null, 1) + '\n'); return d; };   // C2 (28/12): o que acabou de ser gravado vira a cópia deste aparelho na hora (antes só na leitura seguinte: sem internet logo depois, a tela abria sem a última anotação). Falha ao guardar a cópia não desfaz a gravação: o dadoGuarda registra no Diagnóstico
@@ -6123,7 +6134,6 @@ async function gravaJson(arq, muda, msg, inicial) {   // lê o JSON mais novo co
     await espera(t);
   }
   return null;
-  } finally { gravandoN--; }
 }
 // v833: dois caminhos de gravação que faltavam na escada (mesma escada, mesmo "repete": só 409, 5xx, rede e demora repetem; 401/403/404 e pedido recusado param na hora).
 // criaArquivo: arquivo NOVO (foto, anexo, conversa). Repetir é seguro: se a 1ª tentativa chegou e só a resposta se perdeu, o 422 "já existe" da repetição vale como feito. Lança o último erro.
@@ -7753,9 +7763,9 @@ function abreIdeias(m) {
     const NOMEP2 = { 1: 'altíssima', 2: 'alta', 3: 'normal', 4: 'baixa', 5: 'sem pressa' };
     // B6/M1 (28/12): a ação que não gravou desfaz SÓ os cartões que ela mexeu (antes voltava a lista inteira e apagava da tela outra ação feita logo depois)
     const fotoT = ids => ids.map(id => d.postits.find(y => y.id === id)).filter(Boolean).map(x => JSON.parse(JSON.stringify(x)));
-    const voltaT = fotos => { fotos.forEach(f => { const i = d.postits.findIndex(y => y.id === f.id); if (i >= 0) d.postits[i] = f; else d.postits.push(f); }); pinta(); showNote(msgGrava('guardar') + ' Voltou como estava.', true); };
-    const grvT = async (op, msg) => { const fotos = fotoT([op.id]); edAplica(d.postits, op, false); pinta(); if (await gravaJson(arq, dd => { if (edAplica(dd.postits, op, false) === false) throw { sumiu: true }; }, msg)) return true; voltaT(fotos); return false; };   // falhou: o quadro volta como estava (Sigma #151)
-    const editaTarefa = p => edFormulario({ titulo: 'Editar tarefa #' + p.id, campos: CAMPOS_T, v: p, aoSalvar: async v => { v.prioridade = +v.prioridade || 3; v.prioridadeNome = NOMEP2[v.prioridade]; await grvT({ tipo: 'edita', id: p.id, v, quando: agoraBr() }, 'Quadro: #' + p.id + ' editado pelo app'); }, apagarForte: 'Apagar tarefa', aoApagar: () => apagaTarefa(p) });
+    const voltaT = (fotos, calado) => { fotos.forEach(f => { const i = d.postits.findIndex(y => y.id === f.id); if (i >= 0) d.postits[i] = f; else d.postits.push(f); }); pinta(); if (!calado) showNote(msgGrava('guardar') + ' Voltou como estava.', true); };
+    const grvT = async (op, msg, calado) => { const fotos = fotoT([op.id]); edAplica(d.postits, op, false); pinta(); if (await gravaJson(arq, dd => { if (edAplica(dd.postits, op, false) === false) throw { sumiu: true }; }, msg)) return true; voltaT(fotos, calado); return false; };   // falhou: o quadro volta como estava (Sigma #151)
+    const editaTarefa = p => edFormulario({ titulo: 'Editar tarefa #' + p.id, campos: CAMPOS_T, v: p, aoSalvar: async v => { v.prioridade = +v.prioridade || 3; v.prioridadeNome = NOMEP2[v.prioridade]; if (!(await grvT({ tipo: 'edita', id: p.id, v, quando: agoraBr() }, 'Quadro: #' + p.id + ' editado pelo app', true))) throw { avisa: msgGrava('guardar') + ' O que você escreveu continua aqui.' }; }, apagarForte: 'Apagar tarefa', aoApagar: () => apagaTarefa(p) });
     const apagaTarefa = async p => { if (!(await grvT({ tipo: 'apaga', id: p.id, on: true, quando: agoraBr() }, 'Quadro: #' + p.id + ' apagado pelo app (fica guardado)'))) return; edFaixaDesfazer('Tarefa apagada', () => grvT({ tipo: 'apaga', id: p.id, on: false }, 'Quadro: #' + p.id + ' voltou')); };
     const novaTarefa = () => edFormulario({ titulo: 'Nova tarefa', campos: CAMPOS_T, aoSalvar: async v => {
       const t = String(v.texto).replace(/\s+/g, ' '), cid = cidNovo(), novo = dd => { const ja = dd.postits.find(x => x.cid === cid); if (ja) return ja; const n = Math.max(0, ...dd.postits.map(x => parseInt(x.id, 10) || 0)) + 1, ord = Math.max(0, ...dd.postits.map(x => x.ordem)) + 1, pr = +v.prioridade || 3; const q = { id: String(n), texto: t, quando: agoraBr(), estado: 'esperando', dono: v.dono || '', ordem: ord, nota: v.nota || '', categoria: '', assunto: v.assunto || '', prioridade: pr, prioridadeNome: NOMEP2[pr], cid }; dd.postits.push(q); return q; };
@@ -10170,12 +10180,13 @@ function agDia(rot, data, criado) {
 }
 const TIPOS_AG = [['saude', 'Saúde', '#F43F5E', /consulta|m[ée]dic|psiquiatra|postinho|exame|guia|laudo|unimed|cirurgia|pesar|barriga|rem[ée]dio|dentista/i], ['viagem', 'Viagem', '#3B82F6', /[ôo]nibus|rodovi[áa]ria|passage|embarque|viagem|uber|voo/i], ['trabalho', 'Trabalho', '#8B5CF6', /adriano|empresa|hora extra|f[ée]rias|servi[çc]o|trabalh/i], ['dinheiro', 'Dinheiro', '#F59E0B', /pagamento|reembolso|pix|\bc6\b|vence|boleto|parcela/i], ['familia', 'Família e casa', '#10B981', /anivers[áa]rio|ch[áa] de|churrasco|festa|visita|m[ãa]e|pai\b/i]];
 const tipoAg = t => TIPOS_AG.find(x => x[3].test(t)) || ['outro', 'Outros', '#94A3B8'];   // a cor de cada compromisso (May 21:37)
-function montaCalendario(cal, c, opc) {   // opc (Agenda do Trabalho): { marcas: {AAAA-MM-DD: [cores]}, validos: [dias da semana], sel, aoEscolher(chave) } reaproveita o mesmo calendário sem filtrar cartões
+function montaCalendario(cal, c, opc, guarda) {   // guarda (Agenda): { sel, ano, mes } de quem redesenha a tela; o dia escolhido e o mês na tela continuam depois de marcar, editar ou apagar (M2 28/12)   // opc (Agenda do Trabalho): { marcas: {AAAA-MM-DD: [cores]}, validos: [dias da semana], sel, aoEscolher(chave) } reaproveita o mesmo calendário sem filtrar cartões
     // mês em grade; dia com compromisso tem ponto; tocar no dia mostra só os dele; setas trocam o mês
   const els = opc ? [] : [...c.querySelectorAll('.ag[data-dia]')], dias = new Set(opc ? Object.keys(opc.marcas) : els.map(e => e.dataset.dia)), hoje = new Date(), corDia = opc ? opc.marcas : {};
   els.forEach(e => { (corDia[e.dataset.dia] = corDia[e.dataset.dia] || []).includes(e.dataset.cor) || corDia[e.dataset.dia].push(e.dataset.cor); });
   let ano = hoje.getFullYear(), mes = hoje.getMonth(), sel = opc ? opc.sel || '' : '';
-  if (sel) { ano = +sel.slice(0, 4); mes = +sel.slice(5, 7) - 1; }
+  if (guarda && guarda.ano !== undefined) { sel = guarda.sel; ano = guarda.ano; mes = guarda.mes; }
+  else if (sel) { ano = +sel.slice(0, 4); mes = +sel.slice(5, 7) - 1; }
   let mesInteiro = !(opc && opc.compacto), ref = sel ? new Date(+sel.slice(0, 4), +sel.slice(5, 7) - 1, +sel.slice(8, 10)) : new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());   // Trabalho: só a semana na tela; o mês inteiro abre num botão (18/11/2026)
   const NOMES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
   const filtra = () => { cal.dataset.sel = sel; if (opc) return;   // sem dia escolhido: só os próximos (o que já passou some); com dia: só os dele (May 12:54)
@@ -10186,6 +10197,7 @@ function montaCalendario(cal, c, opc) {   // opc (Agenda do Trabalho): { marcas:
     const rl = c.querySelector('.ag-rola'); if (rl) rl.scrollTop = 0; };
   const proxT = opc ? null : elD('div', 'p-sec', 'Próximos'); if (proxT) { const bl = cal.nextElementSibling; (bl && bl.matches('.sw-busca-lin') ? bl : cal).after(proxT); }
   const desenhar = () => {
+    if (guarda) Object.assign(guarda, { sel, ano, mes });
     cal.replaceChildren();
     const topo = elD('div', 'ag-cal-topo'), ant = elD('button', 'ag-seta'), prox = elD('button', 'ag-seta');
     ant.type = prox.type = 'button'; ant.innerHTML = icone('back'); prox.innerHTML = icone('back'); prox.classList.add('dir'); ant.setAttribute('aria-label', 'Mês anterior'); prox.setAttribute('aria-label', 'Próximo mês');
@@ -10496,12 +10508,22 @@ function abreAgenda(m) {
     // Agenda lê a FONTE (menu/agenda.json, May 09/11/2026): sem depender do .md gerado. Lançar, editar, feito e apagar gravam no próprio JSON (editor único).
     const itensAg = () => (FONTE.secoes || []).flatMap(s => s.itens || []);
     const idDe = new Map(), linhasAg = [];
+    const agDiaTela = {};   // M2: dia escolhido e mês do calendário enquanto a Agenda está aberta
+    // M3 (28/12): agBase = o último conteúdo que se sabe estar no arquivo; agPend = o que ainda está sendo gravado. A tela é um mais o outro, então uma falha não desfaz o que veio depois dela.
+    let agBase = ''; const agPend = [];
+    const agAplica = (secoes, op) => {
+      const arr = secoes.flatMap(s => s.itens || []);
+      if (op.tipo !== 'lanca') { edAplica(arr, op, false); return; }
+      const sec = secoes.find(s => s.titulo === op.secao) || secoes[0]; sec.itens = sec.itens || []; if (!arr.some(y => y.id === op.item.id)) sec.itens.push({ ...op.item });
+    };
     const agOp = async (op, msg, calado) => {
-      const antes = JSON.stringify(FONTE.secoes || []);   // AG1: se não gravar, a tela volta ao que está no arquivo
-      if (op.tipo === 'lanca') { const sec = (FONTE.secoes || []).find(s => s.titulo === op.secao) || FONTE.secoes[0]; sec.itens = sec.itens || []; sec.itens.push({ ...op.item }); } else edAplica(itensAg(), op, false);
-      monta();
-      const ok = await gravaJson(m.arq, d => { const arr = (d.secoes || []).flatMap(s => s.itens || []); if (op.tipo === 'lanca') { const sec = (d.secoes || []).find(s => s.titulo === op.secao) || d.secoes[0]; sec.itens = sec.itens || []; if (!arr.some(y => y.id === op.item.id)) sec.itens.push({ ...op.item }); } else edAplica(arr, op, false); }, msg, null);
-      if (!ok) { FONTE.secoes = JSON.parse(antes); monta(); if (!calado) showNote(msgGrava('guardar'), true); }
+      if (!agPend.length) agBase = JSON.stringify(FONTE.secoes || []);
+      agPend.push(op); FONTE.secoes = FONTE.secoes || []; agAplica(FONTE.secoes, op); monta();
+      const ok = await gravaJson(m.arq, d => { d.secoes = d.secoes || []; agAplica(d.secoes, op); }, msg, null);
+      agPend.splice(agPend.indexOf(op), 1); if (ok) agBase = JSON.stringify(ok.secoes || []);   // AG1: se não gravar, a tela volta ao que está no arquivo
+      const secoes = JSON.parse(agBase); agPend.forEach(o => agAplica(secoes, o));
+      if (JSON.stringify(secoes) !== JSON.stringify(FONTE.secoes)) { FONTE.secoes = secoes; monta(); }
+      if (!ok && !calado) showNote(msgGrava('guardar'), true);
       return !!ok;
     };
     const agGuarda = async (op, msg) => { if (!(await agOp(op, msg, true))) throw { avisa: msgGrava('guardar') + ' O que você escreveu continua aqui.' }; };   // AG1: o formulário fica aberto com o texto
@@ -10510,7 +10532,7 @@ function abreAgenda(m) {
       aoSalvar: async v => { const { secao, ...resto } = v; await agGuarda({ tipo: 'lanca', secao, item: { id: edNovoId(resto.texto).replace(/^/, 'ag-'), ...resto, rotulo: agRotulo(resto.data, resto.hora), tipo: 'outro', fotos: [], criado: edAgora() } }, 'Compromisso novo pelo app'); } });
     const agApaga = async it => { if (!(await agOp({ tipo: 'apaga', id: it.id, on: true, quando: edAgora() }, 'Compromisso apagado pelo app (fica guardado)'))) return; edFaixaDesfazer('Compromisso apagado', () => agOp({ tipo: 'apaga', id: it.id, on: false, quando: edAgora() }, 'Apagado desfeito pelo app')); };
     const agEdita = it => edFormulario({ titulo: 'Editar compromisso', campos: agRotuloAuto(it) ? AG_CAMPOS : [{ nome: 'quando', rotulo: 'Quando, como aparece', tipo: 'texto' }, ...AG_CAMPOS], v: { ...it, quando: it.rotulo, data: /^\d{4}-\d\d-\d\d$/.test(it.data || '') ? it.data : '', hora: agHoraDe(it) }, aoSalvar: async v => { await agGuarda({ tipo: 'edita', id: it.id, v: agSalva(it, v), quando: edAgora() }, 'Compromisso editado pelo app'); }, apagarForte: 'Apagar compromisso', aoApagar: () => agApaga(it) });
-    const agMarca = async it => { await agOp({ tipo: 'feito', id: it.id, on: !it.feito, quando: edAgora() }, it.feito ? 'Desmarcado pelo app' : 'Marcado como feito pelo app'); };
+    const agMarca = async it => { const on = !it.feito; if (!(await agOp({ tipo: 'feito', id: it.id, on, quando: edAgora() }, on ? 'Marcado como feito pelo app' : 'Desmarcado pelo app')) || !on) return; edFaixaDesfazer('Marcado como feito', () => agOp({ tipo: 'feito', id: it.id, on: false, quando: edAgora() }, 'Marca de feito desfeita pelo app')); };
     const monta = () => {
     const rolou = pCorpo.scrollTop, rolouT = c.scrollTop; c.replaceChildren(); idDe.clear(); linhasAg.length = 0;
     if (FONTE) {
@@ -10529,7 +10551,7 @@ function abreAgenda(m) {
       pdf.onclick = () => { const s = (cal.dataset.sel || '').split('-'), ref = s.length === 3 ? new Date(+s[0], +s[1] - 1, +s[2]) : new Date(); swExportar(swModeloPessoal(FONTE, ref, AGASS)); };
       lin.append(bx, pdf); c.append(lin);
     }
-    setTimeout(() => montaCalendario(cal, c), 0);   // calendário do mês em cima (May, 07/11/2026 12:43 e 12:44: agenda de verdade, azul)
+    setTimeout(() => montaCalendario(cal, c, null, agDiaTela), 0);   // calendário do mês em cima (May, 07/11/2026 12:43 e 12:44: agenda de verdade, azul)
     const neg = (el, txt) => txt.split(/(\*\*[^*]+\*\*)/).forEach(parte => {
       if (/^\*\*[^*]+\*\*$/.test(parte)) { const b = document.createElement('b'); b.textContent = parte.slice(2, -2); el.append(b); }
       else if (parte) el.append(document.createTextNode(parte));
