@@ -545,7 +545,7 @@ function botaoMais(rot, fn) { const b = elD('button', 'gr-mais', '+'); b.type = 
 function observacoes(v, depois) {   // #248 (May 13/11 22:37): observação solta do carro, em texto livre; "Vira item" transforma em manutenção a fazer (pelo app, sem depender de robô)
   const l = vivos(v.observacoes).filter(x => !x.virou), k = cartao('Observações', l.length ? String(l.length) : ''), hoje = () => new Date().toLocaleDateString('pt-BR');
   k.firstChild.append(botaoMais('Anotar observação do carro', () => edFormulario({ titulo: 'Observação do carro', campos: CAMPOS_G.observacoes, v: {},
-    aoSalvar: async f => { const ok = await gravaGar(v, 'observacoes', arr => arr.push({ id: 'obs-' + Date.now().toString(36), texto: f.texto, data: hoje() }), 'Garagem: observação anotada pelo app', true); depois(); if (!ok) throw { avisa: msgGrava('guardar') + ' O que você escreveu continua aqui.' }; } })));
+    aoSalvar: async f => { const id = 'obs-' + cidNovo(), ok = await gravaGar(v, 'observacoes', arr => { if (!arr.some(y => y.id === id)) arr.push({ id, texto: f.texto, data: hoje() }); }, 'Garagem: observação anotada pelo app', true); depois(); if (!ok) throw { avisa: msgGrava('guardar') + ' O que você escreveu continua aqui.' }; } })));   // P5-8: o id nasce UMA vez (o mesmo na tela e no arquivo) e a repetição da escada não soma outra
   if (!l.length) k.append(elD('p', 'gr-vazio', 'Anota aqui o que notar no carro; um toque vira item de manutenção.'));
   const ul = elD('ul', 'gr-lista');
   l.forEach(x => {
