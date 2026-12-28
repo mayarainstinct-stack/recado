@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="pt-BR">
 <head>
-<meta charset="utf-8"><script src="socorro.js?v=18"></script>
+<meta charset="utf-8"><script src="socorro.js?v=19"></script>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Recados">
@@ -3198,10 +3198,13 @@ function lemPopupLote(k, its, trab) {
 }
 function lemTelaLote(k, its, trab) {
   const tl = elD('div', 'lote-tela'), topo = elD('div', 'lote-topo'), cont = elD('small', 'lote-cont'), fecha = elD('button', 'lote-fecha', 'Pronto'), grade = elD('div', 'lote-grade'); fecha.type = 'button';
-  const resp = {}, pend = {}; let tm = null;
+  const resp = {}, pend = {}; let tm = null, emCurso = Promise.resolve(true), voltando = false;
   const conta = () => { const n = Object.keys(resp).length; cont.textContent = n + ' de ' + its.length + ' respondidas'; };
-  const salva = () => { clearTimeout(tm); const lote = Object.assign({}, pend); if (!Object.keys(lote).length) return Promise.resolve(true); Object.keys(lote).forEach(id => delete pend[id]); const q = edAgora();
-    return gravaJson('menu/lembretes.json', d => { (d.itens || []).forEach(x => { if (lote[x.id] != null) { x.respondido = q; x.resposta = lote[x.id]; } }); }, 'Fotos respondidas pelo app (' + Object.keys(lote).length + ')', null).then(ok => { if (ok) Object.keys(lote).forEach(id => lemResp.add(id)); else { Object.assign(pend, lote); showNote('Não guardei as respostas (' + lemMotivo() + '). Toca em Pronto de novo.', true); } return ok; }); };
+  const grava = () => { const lote = Object.assign({}, pend); if (!Object.keys(lote).length) return true; Object.keys(lote).forEach(id => delete pend[id]); const q = edAgora();
+    const naoFoi = () => { Object.keys(lote).forEach(id => { if (pend[id] == null) pend[id] = lote[id]; }); showNote('Não guardei as respostas (' + lemMotivo() + '). Toca em Pronto de novo.', true); return false; };   // o que ela trocou enquanto gravava vale mais que o lote que não foi
+    return gravaJson('menu/lembretes.json', d => { (d.itens || []).forEach(x => { if (lote[x.id] != null) { x.respondido = q; x.resposta = lote[x.id]; } }); }, 'Fotos respondidas pelo app (' + Object.keys(lote).length + ')', null).then(ok => { if (!ok) return naoFoi(); Object.keys(lote).forEach(id => lemResp.add(id)); return true; }, err => { registraErro('lote ' + k, err); return naoFoi(); }); };
+  const salva = () => { clearTimeout(tm); return emCurso = emCurso.then(grava); };   // B1 (v866): uma gravação atrás da outra; quem chama espera a que já está no ar
+  const salvaTudo = async () => { let ok; do ok = await salva(); while (ok && Object.keys(pend).length); return ok; };   // e o que ela tocar enquanto espera
   its.forEach((x, i) => {
     const c = elD('div', 'lote-c'), fb = elD('button', 'lote-foto esq'), im = elD('img'), ops = elD('div', 'lote-ops'); fb.type = 'button'; im.alt = 'Foto ' + (i + 1); im.loading = 'lazy'; fb.append(im, elD('span', 'lote-n', String(i + 1)));
     fb.onclick = () => fotoUrl(x.foto, true).then(o => abreZoom(o, x.foto)).catch(() => {});   // tocar abre a foto inteira desde o primeiro toque (Sigma 15:02)
@@ -3211,12 +3214,12 @@ function lemTelaLote(k, its, trab) {
       ops.append(b); });
     c.append(fb, ops); grade.append(c);
   });
-  fecha.onclick = async () => { if (fecha.disabled) return; fecha.disabled = true; fecha.textContent = 'Guardando…'; const ok = await salva(); if (!ok) { fecha.disabled = false; fecha.textContent = 'Pronto'; return; }   // v819: a tela só fecha depois do resumo pra Lyra gravado (gravaLinha já confere duplicado)
+  fecha.onclick = async () => { if (fecha.disabled) return; fecha.disabled = true; fecha.textContent = 'Guardando…'; const ok = await salvaTudo(); if (!ok) { fecha.disabled = false; fecha.textContent = 'Pronto'; return; }   // v819: a tela só fecha depois do resumo pra Lyra gravado (gravaLinha já confere duplicado)
     const n = Object.keys(resp).length;
     let okR = true; if (n) { const soma = {}; Object.values(resp).forEach(r => { const t = String(r).replace(/\s*\(.*$/, ''); soma[t] = (soma[t] || 0) + 1; }); okR = await gravaLinha(GERAL.arq, '- [' + stamp(new Date()) + '] @Lyra ' + lemLoteTitulo(its) + ' respondi ' + n + ' de ' + its.length + ' fotos no app (' + Object.entries(soma).map(([a, b]) => a + ': ' + b).join(', ') + '); as respostas estão no menu/lembretes.json'); }
     fecha.disabled = false; fecha.textContent = 'Pronto'; if (!okR) { registraErro('lote ' + k, 'não guardei o resumo pra Lyra: ' + lemMotivo()); showNote('Guardei as respostas, mas o resumo não foi (' + lemMotivo() + '). Toca em Pronto de novo.', true); return; }
     tl.remove(); if (n < its.length) lemLoteAdiado.add(k); setTimeout(mostraProximoLembrete, 400); };
-  tl.voltar = async () => { if (fecha.disabled || !await salva()) return; tl.remove(); lemLoteAdiado.add(k); setTimeout(mostraProximoLembrete, 400); };   // voltar = depois: guarda o que ela tocou, sem mandar o resumo
+  tl.voltar = async () => { if (fecha.disabled || voltando) return; voltando = true; const ok = await salvaTudo(); voltando = false; if (!ok || !tl.isConnected) return; tl.remove(); lemLoteAdiado.add(k); setTimeout(mostraProximoLembrete, 400); };   // voltar = depois: guarda o que ela tocou, sem mandar o resumo
   topo.append(elD('b', '', lemLoteTitulo(its)), cont, fecha); tl.append(topo, grade); conta(); document.body.append(tl);
 }
 const lemMotivo = () => { const e = ultimaFalhaGrava || {}; return chaveVencida || e.status === 401 ? 'a chave venceu: menu, Trocar chave' : navigator.onLine === false ? 'sem internet' : e.status === 409 ? 'outra gravação aconteceu ao mesmo tempo; tentei ' + TENTATIVAS + ' vezes' : e.status === 403 ? 'a chave não tem permissão' : e.status === 404 ? 'o arquivo não foi encontrado' : e.status === 422 ? 'o GitHub não aceitou o pedido' : e.status >= 500 ? 'o GitHub está instável agora' : e.rede ? 'sem conexão com o GitHub' : 'o GitHub não respondeu agora'; };   // v819: motivo em português do que não gravou
@@ -3288,7 +3291,7 @@ function gestoResponder(el, it) {
     clearTimeout(timer);
     if (dx > 55) responder(it);
     const agora = Date.now(), limpo = e.type === 'touchend' && alvoOk && !segurou && !mexeu && agora - t0 < 300 && ultimaRolagem < t0 - 250;
-    if (limpo && toqueAnt && toqueAnt.el === el && agora - toqueAnt.t < 350) { toqueAnt = null; responder(it); }
+    if (limpo && toqueAnt && toqueAnt.el === el && agora - toqueAnt.t < 350) { toqueAnt = null; if (e.cancelable) e.preventDefault(); responder(it); }   // sem o preventDefault o clique deste toque sai depois que a faixa "respondendo" empurrou a conversa e cai no nome do balão de baixo (abria a ficha)
     else toqueAnt = limpo ? { el, t: agora } : null;
     el.style.transition = 'transform .2s'; el.style.transform = '';
     if (seta) seta.style.opacity = 0;
