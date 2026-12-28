@@ -10925,6 +10925,17 @@ async function evcAbre(arq) { const k = EVC[arq]; if (k && Date.now() - k.t < 12
 function blocoPerguntasDia(b, tit, tx) {
   const w = elD('section', 'vs-bloco vs-pd'); tit(b, w); const corpo = elD('div', 'vs-pd-corpo'); corpo.append(skCarga(3)); w.append(corpo);
   let E = null, aberto = '', outrasAberto = false;
+  const rasc = {};   // S1: o que ela está escrevendo em cada resposta sobrevive ao redesenho da tela
+  const salvaResp = async (x, bruto) => {   // o caminho único do "Salvar"; se a gravação voltar atrás, o rascunho continua e o campo reabre
+    const v = String(bruto || '').trim();
+    if (v === (x.resposta || '').trim()) { delete rasc[x.id]; pinta(); return; }   // salvar sem mexer não regrava a hora; corrigir o texto mantém a hora da consulta (Sigma #224)
+    rasc[x.id] = bruto;
+    await E.edita(x.id, v ? { resposta: v, respondida: x.resposta && x.respondida ? x.respondida : edAgora() } : { resposta: '', respondida: '' });
+    const envio = E.enviando; pinta(); if (envio) await envio;
+    const y = E.itens.find(z => z.id === x.id);
+    if (y && (y.resposta || '').trim() === v) { if (rasc[x.id] === bruto) delete rasc[x.id]; } else if (y && !aberto) { aberto = x.id; pinta(); }
+  };
+  const abre = id => { const ant = aberto && aberto !== id ? E.itens.find(y => y.id === aberto) : null; aberto = id; if (ant && rasc[ant.id] != null) salvaResp(ant, rasc[ant.id]); else pinta(); };   // S1: trocar de pergunta salva a resposta que estava sendo escrita
   const pinta = () => {
     const its = E.itens.filter(x => x.grupo === b.grupo && x.tipo !== 'nota' && !x.apagado), feitas = its.filter(x => x.perguntada).length;
     const outras = b.outras ? E.itens.filter(x => x.grupo !== b.grupo && x.tipo !== 'nota' && !x.apagado) : [];   // "outras": as perguntas dos outros grupos (a antiga tela Perguntas pro médico) ficam aqui dentro, recolhidas
@@ -10944,15 +10955,16 @@ function blocoPerguntasDia(b, tit, tx) {
       if (x.perguntada) li.append(elD('small', 'vs-pd-quando', 'Perguntada em ' + edQuando(x.perguntada)));
       if (aberto === x.id) {   // escrever a resposta: o mesmo campo da tela Perguntas pro médico (resposta + respondida)
         const cx = elD('div', 'sl-resp-ed'), ta = elD('textarea'), bs = elD('div', 'sl-resp-bt'), sv = elD('button', 'sl-resp-salva', 'Salvar'), ca = elD('button', 'sl-resp-cancela', 'Cancelar');
-        ta.value = x.resposta || ''; ta.rows = 4; ta.placeholder = 'Escreva a resposta. Pode usar o microfone do teclado.'; ta.setAttribute('aria-label', 'Resposta'); sv.type = ca.type = 'button';
-        sv.onclick = async () => { const v = ta.value.trim(); aberto = ''; if (v === (x.resposta || '').trim()) { pinta(); return; } await E.edita(x.id, v ? { resposta: v, respondida: x.resposta && x.respondida ? x.respondida : edAgora() } : { resposta: '', respondida: '' }); pinta(); };   // salvar sem mexer não regrava a hora; corrigir o texto mantém a hora da consulta (Sigma #224)
-        const ap = elD('button', 'sl-resp-apaga', 'Apagar pergunta'); ap.type = 'button'; ap.onclick = async () => { aberto = ''; await E.apaga(x.id, true); pinta(); edFaixaDesfazer('Pergunta apagada', async () => { await E.apaga(x.id, false); pinta(); }); };
-        ca.onclick = () => { aberto = ''; pinta(); }; bs.append(sv, ca, ap); cx.append(ta, bs); li.append(cx);
+        ta.value = rasc[x.id] != null ? rasc[x.id] : (x.resposta || ''); ta.oninput = () => { rasc[x.id] = ta.value; }; ta.rows = 4; ta.placeholder = 'Escreva a resposta. Pode usar o microfone do teclado.'; ta.setAttribute('aria-label', 'Resposta'); sv.type = ca.type = 'button';
+        sv.onclick = () => { aberto = ''; salvaResp(x, ta.value); };
+        const ap = elD('button', 'sl-resp-apaga', 'Apagar pergunta'); ap.type = 'button'; ap.onclick = async () => { aberto = ''; delete rasc[x.id]; await E.apaga(x.id, true); pinta(); edFaixaDesfazer('Pergunta apagada', async () => { await E.apaga(x.id, false); pinta(); }); };
+        ca.onclick = () => { aberto = ''; delete rasc[x.id]; pinta(); }; bs.append(sv, ca, ap); cx.append(ta, bs); li.append(cx);
         setTimeout(() => { try { ta.focus(); } catch (e) {} }, 60);
       } else if (x.resposta) {
         const rs = elD('button', 'sl-resposta'); rs.type = 'button'; rs.setAttribute('aria-label', 'Editar a resposta'); const rt = elD('span', 'sl-resp-t'); slNeg(rt, x.resposta);
-        rs.append(elD('span', 'sl-resp-sinal', '✓ Respondida' + (x.respondida ? ' em ' + edQuando(x.respondida) : '')), rt); rs.onclick = () => { aberto = x.id; pinta(); }; li.append(rs);
-      } else { const eb = elD('button', 'sl-escreve', 'Escrever a resposta'); eb.type = 'button'; eb.onclick = () => { aberto = x.id; pinta(); }; li.append(eb); }
+        rs.append(elD('span', 'sl-resp-sinal', '✓ Respondida' + (x.respondida ? ' em ' + edQuando(x.respondida) : '')), rt); rs.onclick = () => abre(x.id); li.append(rs);
+        if (rasc[x.id] != null) li.append(elD('small', 'vs-pd-quando', 'Tem uma mudança sua que não foi salva. Toque na resposta para continuar.'));
+      } else { const eb = elD('button', 'sl-escreve', rasc[x.id] != null ? 'Continuar a resposta (não foi salva)' : 'Escrever a resposta'); eb.type = 'button'; eb.onclick = () => abre(x.id); li.append(eb); }
       card.append(li);
     });
     lista(its, false);
@@ -10972,8 +10984,11 @@ function blocoPerguntasDia(b, tit, tx) {
 const CONS_BLOBS = {};
 function blocoAnotacoes(b, tit, tx) {
   const pasta = b.pasta, arqIdx = pasta + '/anotacoes.json', chaveFila = 'cons-fila:' + pasta;
-  const lerFila = () => { try { return JSON.parse(localStorage.getItem(chaveFila) || '[]'); } catch (e) { return []; } };
-  const gravaFila = f => { try { localStorage.setItem(chaveFila, JSON.stringify(f)); } catch (e) {} };
+  let filaMem = null; const semIdb = new Set();   // S3: o que o aparelho não deixou guardar fica na memória desta tela (e avisa), em vez de sumir calado
+  const lerFila = () => { if (filaMem) return filaMem; try { return JSON.parse(localStorage.getItem(chaveFila) || '[]'); } catch (e) { return []; } };
+  const gravaFila = f => { try { localStorage.setItem(chaveFila, JSON.stringify(f)); filaMem = null; return true; } catch (e) { filaMem = f; return false; } };
+  const soNaMemoria = () => !!filaMem || lerFila().some(x => semIdb.has(x.id));
+  const AVISO_MEM = 'O celular não deixou guardar no aparelho (sem espaço ou modo privado). Não feche o app até aparecer "Tudo guardado".';
   const chaveData = s => String(s || '').replace(/^(\d\d)\/(\d\d)\/(\d{4}) (\d\d:\d\d)/, '$3-$2-$1 $4');
   const w = elD('section', 'vs-bloco vs-an'); tit(b, w);
   const bt = elD('button', 'vs-an-gravar'); bt.type = 'button';
@@ -10983,13 +10998,14 @@ function blocoAnotacoes(b, tit, tx) {
   const gt = elD('button', 'vs-an-guarda', 'Guardar o texto'); gt.type = 'button';
   const lista = elD('div', 'vs-an-lista');
   w.append(bt, cancela, st, ta, gt, elD('h3', 'vs-tit', 'Anotações guardadas'), lista);
-  let rec = null, partes = [], t0 = 0, timer = null, cancel = false, remotos = [], sincronizando = false;
+  let rec = null, partes = [], t0 = 0, timer = null, cancel = false, remotos = [], sincronizando = false, erroAbrir = null, denovo = null, tentativa = 0;
   const pintaBt = () => { bt.replaceChildren(); bt.classList.toggle('gravando', !!rec); cancela.hidden = !rec; if (rec) bt.append(elD('span', 'vs-an-rec'), elD('b', '', 'Parar e guardar'), tempo); else bt.append(elD('span', 'vs-an-mic', '🎤'), elD('b', '', 'Gravar anotação')); };
   const pinta = () => {
     const fila = lerFila(), todos = [...fila.map(x => ({ ...x, esperando: true })), ...remotos.filter(r => !fila.some(f => f.id === r.id))];
     todos.sort((a, c) => chaveData(c.criado).localeCompare(chaveData(a.criado)));
     lista.replaceChildren();
-    if (!todos.length) { lista.append(elD('p', 'p-nota', 'Nada guardado ainda.')); return; }
+    if (erroAbrir) lista.append(elD('p', 'p-nota', msgErro(erroAbrir, 'abrir as anotações já guardadas')));   // S8: lista que não abriu diz o motivo, não "nada guardado"
+    else if (!todos.length) { lista.append(elD('p', 'p-nota', 'Nada guardado ainda.')); return; }
     todos.forEach(x => {
       const li = elD('div', 'vs-an-item' + (x.esperando ? ' esp' : '')), cab = elD('div', 'vs-an-cab');
       cab.append(elD('b', '', (x.tipo === 'audio' ? 'Áudio' : 'Texto') + ' · ' + edQuando(x.criado) + (x.dur ? ' · ' + Math.floor(x.dur / 60) + ':' + pad(x.dur % 60) : '')));
@@ -11004,12 +11020,15 @@ function blocoAnotacoes(b, tit, tx) {
       lista.append(li);
     });
   };
-  const carrega = async () => { try { remotos = (JSON.parse(await lerArquivo(arqIdx)).itens || []).filter(x => !x.apagado); } catch (e) {} pinta(); };
+  const carrega = async () => { try { remotos = (JSON.parse(await lerArquivo(arqIdx)).itens || []).filter(x => !x.apagado); erroAbrir = null; } catch (e) { erroAbrir = e && e.status === 404 ? null : (e || new Error('rede')); } pinta(); };   // 404 = ainda não existe = lista vazia
   const sincroniza = async () => {
-    if (sincronizando || !lerFila().filter(x => !x.perdido).length) return; sincronizando = true;
-    try {
+    if (sincronizando || !lerFila().filter(x => !x.perdido).length) return; sincronizando = true; clearTimeout(denovo);
+    let erro = null, voltas = 0;
+    const falhou = new Set();
+    do {   // S4: item que entrou durante a subida sobe na volta seguinte
       for (const it of lerFila()) {
-        if (it.perdido) continue;
+        if (it.perdido || falhou.has(it.id)) continue;
+        try {
         if (it.tipo === 'audio' && !it.subiu) {
           const urlA = apiDe(it.nome); let ja = false;
           if (it.tentou) { const r = await api(urlA, { method: 'HEAD', tempo: 20000 }); ja = r.ok; if (!ja && r.status !== 404) throw erroDe(r.status, { gh: r.gh }); }
@@ -11017,7 +11036,7 @@ function blocoAnotacoes(b, tit, tx) {
             const bl = CONS_BLOBS[it.id] || await audioGuardado('cons-' + it.id); if (!bl) { gravaFila(lerFila().map(x => x.id === it.id ? { ...x, perdido: true } : x)); registraErro('consulta: áudio perdido', 'o áudio ' + it.id + ' (' + (it.dur || '?') + ' s, ' + (it.criado || '') + ') não está mais no IndexedDB deste aparelho; item mantido na fila como perdido', 'audio-perdido'); continue; }   // v831: nunca descarta calado: fica visível como "áudio perdido" até ela descartar
             const b64 = await new Promise((ok2, erro2) => { const fr = new FileReader(); fr.onload = () => ok2(String(fr.result).split(',')[1]); fr.onerror = erro2; fr.readAsDataURL(bl); });
             gravaFila(lerFila().map(x => x.id === it.id ? { ...x, tentou: true } : x));
-            await apiOk(urlA, { method: 'PUT', body: JSON.stringify({ message: 'Anotação da consulta (áudio)', content: b64 }) });
+            await apiOk(urlA, { method: 'PUT', tempo: Math.min(600000, Math.max(90000, 30000 + Math.round(bl.size / 10))), body: JSON.stringify({ message: 'Anotação da consulta (áudio)', content: b64 }) });   // S4: áudio longo ganha mais tempo (conta de 10 KB por segundo, teto de 10 min)
             try { guardaFoto(it.nome, await bl.arrayBuffer()); } catch (e) {}   // já fica pra ouvir sem internet
           }
           gravaFila(lerFila().map(x => x.id === it.id ? { ...x, subiu: true } : x));
@@ -11025,18 +11044,27 @@ function blocoAnotacoes(b, tit, tx) {
         const item = { id: it.id, tipo: it.tipo, criado: it.criado }; if (it.nome) item.arq = it.nome; if (it.dur) item.dur = it.dur; if (it.texto) item.texto = it.texto;
         const ok = await gravaJson(arqIdx, d => { d.itens = d.itens || []; edAplica(d.itens, { tipo: 'lanca', item }, false); }, 'Anotação da consulta pelo app', { sobre: 'Anotações da consulta feitas pelo app (áudio e texto).', itens: [] });
         if (!ok) throw ultimaFalhaGrava || new Error('rede');
-        gravaFila(lerFila().filter(x => x.id !== it.id)); remotos.push(item); tiraAudio('cons-' + it.id); delete CONS_BLOBS[it.id]; pinta();
+        gravaFila(lerFila().filter(x => x.id !== it.id)); if (!remotos.some(r => r.id === item.id)) remotos.push(item); tiraAudio('cons-' + it.id); delete CONS_BLOBS[it.id]; semIdb.delete(it.id); pinta();
+        } catch (e) {   // S4: um item que falha não segura os outros
+          falhou.add(it.id); if (!erro) erro = e || new Error('rede');
+          if (e !== ultimaFalhaGrava) registraErro('consulta: sincronizar anotações', e, e && e.status);
+          if (navigator.onLine === false || (e && (e.limite || e.status === 401 || e.status === 403))) break;   // sem internet, chave recusada ou GitHub pedindo espera: os outros iam falhar igual
+        }
       }
-      st.textContent = lerFila().some(x => x.perdido) ? 'O resto foi guardado. Um áudio se perdeu neste aparelho: toque em Descartar nele.' : 'Tudo guardado.';
-    } catch (e) { if (e !== ultimaFalhaGrava) registraErro('consulta: sincronizar anotações', e, e && e.status); st.textContent = msgErro(e || {}, 'guardar a anotação') + ' Ela fica guardada no celular e sobe sozinha quando der.'; }   // v831: a causa de verdade (sem internet, chave, demora, GitHub instável), não "sem internet" pra tudo
+    } while (!erro && ++voltas < 20 && lerFila().some(x => !x.perdido && !falhou.has(x.id)));
+    if (!erro) { tentativa = 0; st.textContent = lerFila().some(x => x.perdido) ? 'O resto foi guardado. Um áudio se perdeu neste aparelho: toque em Descartar nele.' : 'Tudo guardado.'; }
+    else {
+      st.textContent = msgErro(erro, 'guardar a anotação') + (soNaMemoria() ? ' ' + AVISO_MEM : ' Ela fica guardada no celular e sobe sozinha quando der.');   // v831: a causa de verdade (sem internet, chave, demora, GitHub instável), não "sem internet" pra tudo
+      if (w.isConnected && !(erro.status === 401 || erro.status === 403)) denovo = setTimeout(() => { if (w.isConnected) sincroniza(); }, [30000, 120000, 600000][Math.min(tentativa++, 2)]);   // S4: tenta de novo sozinha (30 s, 2 min, 10 min) enquanto a tela está aberta
+    }
     sincronizando = false; pinta();
   };
-  const entra = it => { gravaFila([...lerFila(), it]); pinta(); st.textContent = 'Guardando...'; sincroniza(); };
+  const entra = it => { const guardou = gravaFila([...lerFila(), it]); pinta(); st.textContent = guardou && !semIdb.has(it.id) ? 'Guardando...' : (semIdb.has(it.id) ? avisoGuardaAudio() + ' ' : '') + 'Guardando... ' + AVISO_MEM; sincroniza(); };
   const novoId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   const guardaGravacao = async (blob, dur) => {
     if (blob.size < 1500) { showNote('Áudio curto demais.', true); return; }
     const id = novoId(), nome = nomeArq(pasta + '/audios', new Date(), 0, /webm/.test(blob.type) ? 'webm' : 'm4a');
-    CONS_BLOBS[id] = blob; await guardaAudio('cons-' + id, blob);
+    CONS_BLOBS[id] = blob; if (!(await guardaAudio('cons-' + id, blob))) semIdb.add(id);   // S3: não coube no aparelho = fica na memória e avisa
     entra({ id, tipo: 'audio', nome, dur, criado: edAgora() });
   };
   const comeca = async () => {
@@ -11046,7 +11074,7 @@ function blocoAnotacoes(b, tit, tx) {
       rec = new MediaRecorder(stream, tipo ? { mimeType: tipo } : undefined); partes = []; cancel = false;
       rec.ondataavailable = e => { if (e.data.size) partes.push(e.data); };
       rec.onstop = () => { soltaMicStream(); const g = rec, dur = Math.round((Date.now() - t0) / 1000); rec = null; clearInterval(timer); pintaBt(); if (!cancel) guardaGravacao(new Blob(partes, { type: g.mimeType || tipo || 'audio/mp4' }), dur); };
-      rec.start(); t0 = Date.now(); tempo.textContent = '0:00'; clearInterval(timer); timer = setInterval(() => { const sg = Math.floor((Date.now() - t0) / 1000); tempo.textContent = Math.floor(sg / 60) + ':' + pad(sg % 60); }, 250);
+      rec.start(); t0 = Date.now(); tempo.textContent = '0:00'; clearInterval(timer); timer = setInterval(() => { if (!w.isConnected && rec && rec.state !== 'inactive') { clearInterval(timer); try { rec.stop(); avisoCurto('Gravação da consulta guardada'); } catch (e) { soltaMicStream(); } return; } const sg = Math.floor((Date.now() - t0) / 1000); tempo.textContent = Math.floor(sg / 60) + ':' + pad(sg % 60); }, 250);   // S2: saiu da tela gravando = para, guarda e solta o microfone
       pintaBt(); st.textContent = 'Gravando. Toque de novo para parar e guardar.'; if (CFG.vibracao !== false && navigator.vibrate) navigator.vibrate(20);
     } catch (e) { rec = null; soltaMicStream(); pintaBt(); showNote(e && e.name === 'NotAllowedError' ? 'Sem acesso ao microfone. Libera em Ajustes → Apps → Safari → Microfone (Permitir).' : 'Microfone não abriu (' + ((e && e.name) || 'erro') + ').', true); }
   };
