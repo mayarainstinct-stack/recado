@@ -261,7 +261,9 @@ if (!window.ESCADA_GRAVACAO) { window.ESCADA_GRAVACAO = [600, 1200, 2500, 5000, 
     addEventListener('error', e => { if (window.appPronto || erro) return; erro = (e.message || 'erro de script') + (e.lineno ? ' (linha ' + e.lineno + ')' : ''); setTimeout(abre, 400); });
     setTimeout(() => abre(), 8000);
     function abre() {
-      if (aberto || window.appPronto || !document.body) return; aberto = true; estilo();
+      if (aberto || window.appPronto) return;
+      if (!document.body) { setTimeout(abre, 1000); return; }   // F11 B8: base.css preso segura o <head>; o relógio de 8 s não pode desistir
+      aberto = true; estilo();
       const css = document.createElement('style'); css.textContent = '.emerg{position:fixed;inset:0;z-index:2147482000;display:flex;flex-direction:column;background:#0E0F12;color:#F1F2F4;font-family:system-ui,sans-serif;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}.emerg .em-top{padding:16px;border-bottom:1px solid #2A2F3A;background:#16181E}.emerg .em-top b{display:block;font-size:20px}.emerg .em-top p{margin:6px 0 0;font-size:14px;color:#C5CAD3}.emerg .ms{flex:1;overflow:auto;padding:12px 16px;display:flex;flex-direction:column;gap:8px}.emerg .m{background:#1A1D24;border-radius:14px;padding:10px 12px;font-size:15px;line-height:1.35;white-space:pre-wrap;word-break:break-word}.emerg .m.ela{background:#1F3A2E;align-self:flex-end;max-width:88%}.emerg .m b{display:block;font-size:12px;color:#9AA3B2;margin-bottom:2px}.emerg .em-form{display:flex;gap:8px;padding:10px 12px;border-top:1px solid #2A2F3A;background:#0E0F12}.emerg textarea{flex:1;font:inherit;font-size:16px;border-radius:14px;border:1px solid #2A2F3A;background:#151820;color:#fff;padding:10px 12px;resize:none}.emerg .em-form button{flex:none;width:auto;height:auto;min-height:48px;border:0;border-radius:14px;padding:0 16px;background:#22C55E;color:#04130A;font:inherit;font-weight:800;font-size:16px}.emerg .st{font-size:13px;color:#9AA3B2;padding:0 16px 8px}';
       document.head.append(css);
       const el = document.createElement('div'); el.className = 'emerg';

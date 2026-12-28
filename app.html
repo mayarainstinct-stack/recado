@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="pt-BR">
 <head>
-<meta charset="utf-8"><script src="socorro.js?v=20"></script>
+<meta charset="utf-8"><script src="socorro.js?v=21"></script>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Recados">
@@ -1592,20 +1592,29 @@ function render(items, manterPosicao) {
   mostraFixa(items, fixasI);
   recolocaPendentes();
   if (firstNew === items.length && !manterPosicao && !feed.dataset.jaAbriu) { feed.dataset.jaAbriu = '1'; feed.classList.add('chegando'); setTimeout(() => feed.classList.remove('chegando'), 1200); }
-  if (!pertoDoFim && shown > 0 && items.length > shown) { novasLaEmCima += items.length - shown; desceQtd.textContent = novasLaEmCima; desceQtd.hidden = false; }
+  // F11 M3: com o Menu, um popup ou foto por cima ela não vê o que chega: a tela não desce sozinha, o contador conta e a marca de visto espera
+  const coberta = conversaCoberta(), novas = shown > 0 && items.length > shown;
+  if ((!pertoDoFim || coberta) && novas) { novasLaEmCima += items.length - shown; desceQtd.textContent = novasLaEmCima; desceQtd.hidden = false; }
+  if (coberta && novas) { grudado = false; desce.hidden = false; }
   if (shown >= 0 && items.slice(firstNew).some(x => x.from !== 'may')) Som.chegou();   // chegou recado de alguém: uma gota
   shown = items.length;
   // só desce sozinho na primeira carga ou se ela já estava no fim; senão o balão que ela lia fica no mesmo lugar
-  if (primeira || (pertoDoFim && !manterPosicao)) feed.scrollTop = feed.scrollHeight;
+  if (primeira || (pertoDoFim && !manterPosicao && !coberta)) feed.scrollTop = feed.scrollHeight;
   else {
     const a = ancI !== null && feed.querySelector('.msg[data-i="' + ancI + '"]');
     feed.scrollTop = a ? feed.scrollTop + a.getBoundingClientRect().top - topoFeed - ancY : feed.scrollHeight - feed.clientHeight - distFim;
   }
-  if (document.visibilityState === 'visible' && FILE) {
-    store.set(vistoKey(FILE), JSON.stringify(marcaDe(items[items.length - 1])));
-    const c = conversas.find(x => x.arq === FILE);   // no PC a lista fica do lado: tira a bolinha na hora, sem esperar a próxima busca
-    if (c && c.nao) { c.nao = 0; if (largo()) desenhaLista(); }
-  }
+  marcaVisto();
+}
+const conversaCoberta = () => !painel.hidden || !!camadaDeCima();
+// Visto = só o que apareceu na tela dela: conversa à mostra, sem nada por cima e no fim. Chamada de novo quando o que cobria sai ou ela rola até o fim.
+function marcaVisto() {
+  if (document.visibilityState !== 'visible' || !FILE || renderArq !== FILE || !renderItens || !renderItens.length || feed.hidden) return;
+  if (feed.scrollHeight - feed.scrollTop - feed.clientHeight >= 120 || conversaCoberta()) return;
+  const marca = JSON.stringify(marcaDe(renderItens[renderItens.length - 1]));
+  if (store.get(vistoKey(FILE)) !== marca) store.set(vistoKey(FILE), marca);
+  const c = conversas.find(x => x.arq === FILE);   // no PC a lista fica do lado: tira a bolinha na hora, sem esperar a próxima busca
+  if (c && c.nao) { c.nao = 0; if (largo()) desenhaLista(); }
 }
 
 const syncEl = document.getElementById('statusbar');
@@ -3271,10 +3280,21 @@ function responderUltima() {
   if (it) responder(it); else box.focus();
   irProFim();
 }
-function convPorArq(arq) { return arq === TRAB.arq ? TRAB : arq === GERAL.arq ? GERAL : (conversas.find(x => x.arq === arq) || GERAL); }   // a Geral é sempre o GERAL (o item da lista não tem participantes)
+function convPorArq(arq) { return arq === TRAB.arq || arq === GERAL.arq ? GERAL : (conversas.find(x => x.arq === arq) || GERAL); }   // a Geral é sempre o GERAL (o item da lista não tem participantes)
 function abreRespondendo(arq, foto) {
-  const c = convPorArq(arq || GERAL.arq), fim = () => { if (foto) { fotoUrl(foto).then(u => abreZoom(u, foto)).catch(() => showNote('Essa foto foi apagada ou mudou de lugar.', true)); irProFim(); } else responderUltima(); };
-  return (FILE === c.arq ? load() : abrir(c)).then(fim).catch(fim);
+  const vai = (c, responde) => {
+    const fim = () => { if (foto) { fotoUrl(foto).then(u => abreZoom(u, foto)).catch(() => showNote('Essa foto foi apagada ou mudou de lugar.', true)); irProFim(); } else if (responde) responderUltima(); };
+    return (FILE === c.arq ? load() : abrir(c)).then(fim).catch(fim);
+  };
+  const c = convPorArq(arq || GERAL.arq);
+  if (c !== GERAL || !arq || arq === GERAL.arq || arq === TRAB.arq) return vai(c, true);
+  // F11 B1: aviso de outra conversa com a lista ainda não carregada. Nunca responde a Geral no lugar dela.
+  if (!MODO_WEB) return vai(GERAL, false);   // no celular só existe a Geral
+  const antes = FILE;
+  return carregaLista().catch(e => registraErro('aviso: carregar a lista de conversas', e, e && e.status)).then(() => {
+    if (FILE !== antes) return;   // enquanto carregava ela abriu outra conversa
+    return vai(conversas.find(x => x.arq === arq) || { arq, nome: arq.replace(/^.*\/|\.md$/g, '') }, true);
+  });
 }
 let rapidoAte = 0, rapidoT = null;
 // um timer só: chamar de novo só estica o prazo (antes cada push/volta criava outro setInterval em paralelo)
@@ -3366,6 +3386,15 @@ function lemTelaLote(k, its, trab) {
   topo.append(elD('b', '', lemLoteTitulo(its)), cont, fecha); tl.append(topo, grade); conta(); document.body.append(tl);
 }
 const lemMotivo = () => { const e = ultimaFalhaGrava || {}; return chaveVencida || e.status === 401 ? 'a chave venceu: menu, Trocar chave' : navigator.onLine === false ? 'sem internet' : e.status === 409 ? 'outra gravação aconteceu ao mesmo tempo; tentei ' + TENTATIVAS + ' vezes' : e.status === 403 ? 'a chave não tem permissão' : e.status === 404 ? 'o arquivo não foi encontrado' : e.status === 422 ? 'o GitHub não aceitou o pedido' : e.status >= 500 ? 'o GitHub está instável agora' : e.rede ? 'sem conexão com o GitHub' : 'o GitHub não respondeu agora'; };   // v819: motivo em português do que não gravou
+// M1 (F11): o que o popup do lembrete já gravou (pagamento, resposta) e ainda não saiu da fila, por lembrete, guardado no aparelho: tocar de novo não lança em dobro, nem depois de fechar o app
+const lemFeitoMem = {};
+const lemFeitos = () => { let o = {}; try { o = JSON.parse(store.get('lem-feito') || '{}') || {}; } catch (e) { registraErro('lembrete: o que já foi gravado', e, 'formato'); } return Object.assign(o, lemFeitoMem); };
+const lemFeito = k => { const x = lemFeitos()[k]; return x && (x.mes === finChave(new Date()) || Date.now() - x.em < 1728e5) ? x : null; };
+function lemFeitoPoe(k, v) {
+  const o = lemFeitos(); Object.keys(o).forEach(i => { if (!o[i] || Date.now() - o[i].em > 3456e6) delete o[i]; });
+  if (v) lemFeitoMem[k] = o[k] = v; else { delete lemFeitoMem[k]; delete o[k]; }
+  store.set('lem-feito', Object.keys(o).length ? JSON.stringify(o) : '');   // falha ao guardar já vai pro registro (store.set); vale o da memória enquanto o app está aberto
+}
 function mostraProximoLembrete() {
   if (!token || chaveVencida || document.querySelector('.lote-tela')) return;
   const trab = document.body.classList.contains('modo-trab'), aberto = document.querySelector('.lem-fundo');
@@ -3392,33 +3421,56 @@ function mostraProximoLembrete() {
   }
   // v819: o lembrete só some DEPOIS que a resposta foi gravada no lembretes.json; falhou = continua na tela, com o motivo, e dá pra tocar de novo (um toque por vez: gravando)
   const libera = () => { gravando = false; card.querySelectorAll('button').forEach(x => { x.disabled = false; if (x.dataset.t) x.textContent = x.dataset.t; }); };
-  const resolvido = async (resp, btn) => {
-    if (gravando) return false; gravando = true; card.querySelectorAll('button').forEach(x => { x.disabled = true; }); if (btn && btn.dataset.t) btn.textContent = 'Guardando…';
+  const chave = h.get('lid') || qs;
+  const ocupa = (btn, txt) => { gravando = true; card.querySelectorAll('button').forEach(x => { x.disabled = true; }); if (btn && btn.dataset.t) btn.textContent = txt; };   // B7: um toque de cada vez desde a 1ª gravação (Não e Ver não valem no meio)
+  const resolvido = async (resp, btn, ja) => {   // ja = o que já foi gravado antes de marcar o lembrete (muda o aviso se a marca falhar)
+    if (gravando && !ja) return false; ocupa(btn, 'Guardando…');
     const lid = h.get('lid');
     if (lid) {
       const ok = await gravaJson('menu/lembretes.json', d => { const x = (d.itens || []).find(y => y.id === lid); if (x) { x.respondido = edAgora(); x.resposta = typeof resp === 'string' ? resp : ''; } }, 'Lembrete respondido pelo app', null);
-      if (!ok) { const mot = lemMotivo(); registraErro('lembrete ' + lid, 'não guardei a resposta: ' + mot); libera(); showNote('Não guardei a resposta (' + mot + '). Toca de novo.', true); return false; }
+      if (!ok) { const mot = lemMotivo(); registraErro('lembrete ' + lid, 'não guardei a resposta: ' + mot); libera(); showNote(ja ? ja + ', só não marquei o lembrete (' + mot + '). Toca de novo: não vai em dobro.' : 'Não guardei a resposta (' + mot + '). Toca de novo.', true); return false; }
       lemResp.add(lid);
     }
-    lemTira(qs); esconde(); setTimeout(mostraProximoLembrete, 300); return true;
+    lemFeitoPoe(chave); lemTira(qs); esconde(); setTimeout(mostraProximoLembrete, 300); return true;
   };
+  const JA_FOI = 'Sua resposta já foi pra Geral', JA_PAGO = 'O pagamento já entrou em Finanças';
+  const antes = lemFeito(chave); if (antes && antes.ok) card.querySelector('.pp-perg').after(elD('small', 'lem-de', (antes.id ? JA_PAGO : JA_FOI + ' (' + antes.resp.slice(0, 40) + ')') + '; falta só marcar o lembrete.'));
   const ver = async b => { if (!(await resolvido('Ver', b))) return; lerArquivo(conv === TRAB.arq ? 'menu/menu-trabalho.json' : 'menu/menu.json').then(x => JSON.parse(x).itens).then(its => { const m = its.find(i => h.get('t') === 'fin' ? i.tipo === 'financas' : i.tipo === 'checklist'); if (m) { menu.hidden = true; painel.hidden = false; pilha = []; if (conv === TRAB.arq) abreGrupo(pastaTrabalho(its)); abreItemMenu(m); } else { registraErro('lembrete: abrir Ver', 'o menu veio sem a tela do lembrete', 'formato'); showNote('Resposta guardada. Não achei a tela no Menu: abre pelo Menu.', true); } }).catch(e => { registraErro('lembrete: abrir Ver', e, e && e.status); showNote('Resposta guardada, mas a tela não abriu (' + (e instanceof SyntaxError || e instanceof TypeError ? 'o arquivo do menu veio com defeito' : motivoCurto(e)) + '). Abre pelo Menu.', true); }); };   // revisão 28/12: menu.json que falha avisa em vez de não abrir nada
   if (perg) {   // pergunta com 2 a 4 alternativas (#lembrete=t=pergunta&q=texto&ops=A|B|C): tocar numa grava a resposta na conversa; "Depois" mantém na fila
     bts.classList.add('pergunta'); const q = h.get('q') || 'Pergunta', ops = (h.get('ops') || '').split('|').map(x => x.trim()).filter(Boolean).slice(0, 4);
-    ops.forEach(alt => { const b = bt(alt, 'rec', async () => { if (gravando) return; bts.querySelectorAll('button').forEach(x => { x.disabled = true; }); const linha = '- [' + stamp(new Date()) + '] @Lyra ' + alt + ' ⟪re: ' + q.replace(/[⟪⟫:\n]/g, ' ').slice(0, 60) + '⟫'; if (await gravaLinha(GERAL.arq, linha)) { if (await resolvido(alt, b)) showNote('Resposta enviada: ' + alt); } else { bts.querySelectorAll('button').forEach(x => { x.disabled = false; }); showNote('Não enviei (' + lemMotivo() + '). Toca de novo.', true); } }); });
+    // M1 (F11): a mesma resposta nunca vai 2 vezes (nem depois de reabrir); resposta diferente é correção dela e vai
+    const responde = async (resp, linha, btn, mandando, aviso) => {
+      if (gravando) return; ocupa(btn, mandando);
+      let f = lemFeito(chave); const repetida = !!f && f.resp === resp;
+      if (!repetida) f = { resp, linha, mes: finChave(new Date()), em: Date.now() };
+      if (!f.ok) {
+        lemFeitoPoe(chave, f);
+        if (!(await gravaLinha(GERAL.arq, f.linha, repetida))) { libera(); showNote('Não enviei (' + lemMotivo() + '). Toca de novo.', true); return; }
+        f.ok = true; lemFeitoPoe(chave, f);
+      }
+      if (await resolvido(resp, btn, JA_FOI)) showNote(aviso);
+    };
+    const linhaDe = t => '- [' + stamp(new Date()) + '] ' + t + ' ⟪re: ' + q.replace(/[⟪⟫:\n]/g, ' ').slice(0, 60) + '⟫';
+    ops.forEach(alt => { const b = bt(alt, 'rec', () => responde(alt, linhaDe('@Lyra ' + alt), b, 'Mandando…', 'Resposta enviada: ' + alt)); });
     const outra = elD('div', 'lem-outra'); ta = elD('textarea'); ta.rows = 2; ta.placeholder = 'Ou escreve sua resposta aqui…';   // espaço pra ela digitar a própria resposta (May 13/11 11:22)
+    if (antes && antes.resp && !ops.includes(antes.resp)) ta.value = antes.resp;   // o que ela escreveu volta na caixa
     const manda = elD('button', 'pp-op rec', 'Mandar'); manda.type = 'button'; manda.dataset.t = 'Mandar'; outra.append(ta, manda); bts.before(outra);
-    manda.onclick = async () => { if (gravando) return; const t = ta.value.trim().replace(/\s+/g, ' '); if (!t) { ta.focus(); return; } manda.disabled = true; manda.textContent = 'Mandando…'; const linha = '- [' + stamp(new Date()) + '] ' + t + ' ⟪re: ' + q.replace(/[⟪⟫:\n]/g, ' ').slice(0, 60) + '⟫'; if (await gravaLinha(GERAL.arq, linha)) { if (await resolvido(t, manda)) showNote('Resposta enviada.'); } else { manda.disabled = false; manda.textContent = 'Mandar'; showNote('Não enviei (' + lemMotivo() + '). Toca de novo.', true); } };
+    manda.onclick = () => { const t = ta.value.trim().replace(/\s+/g, ' '); if (!t) { ta.focus(); return; } return responde(t, linhaDe(t), manda, 'Mandando…', 'Resposta enviada.'); };
     bt('Depois', 'depois', esconde); return;
   }
+  const naoMarquei = () => { libera(); showNote('Não marquei (' + lemMotivo() + '). Toca de novo.', true); };
   const sim = bt('Sim', 'rec', async () => {
-    if (gravando) return; sim.disabled = true; sim.textContent = 'Marcando…';
+    if (gravando) return; ocupa(sim, 'Marcando…');
     if (h.get('t') === 'fin') {
-      const lado = h.get('lado') || 'pagar', cid = h.get('conta') || (lado + '-' + finSlug(h.get('quem'))), vv = finNum(String(h.get('valor') || '').replace(',', '.')), q0 = edAgora();   // grava no contas/financas.json (o LANCAMENTOS.md antigo só é lido)
-      if (await gravaJson(FIN_ARQ, d => { d.pagamentos = d.pagamentos || []; edAplica(d.pagamentos, { tipo: 'lanca', item: { id: edNovoId(cid), conta: cid, mes: finChave(new Date()), feito: q0, valor_feito: vv, nota: 'marcado no lembrete', criado: q0 } }); }, 'Pagamento marcado no lembrete', FIN_MOLDE)) { if (await resolvido('Sim', sim)) showNote('Marcado como pago: ' + h.get('quem')); } else { sim.disabled = false; sim.textContent = 'Sim'; showNote('Não marquei (' + lemMotivo() + '). Toca de novo.', true); }
-    } else { const idc = h.get('id'), q = edAgora(); if (await gravaJson(conv === TRAB.arq ? 'menu/edicoes/checklist-trabalho.json' : 'menu/edicoes/checklist.json', d => { d.itens = d.itens || []; edAplica(d.itens, { tipo: 'feito', id: idc, on: true, quando: q }, true); }, 'Lembrete marcado como feito pelo app', { itens: [] })) { if (await resolvido('Sim', sim)) showNote('Marcado como feito.'); } else { sim.disabled = false; sim.textContent = 'Sim'; showNote('Não marquei (' + lemMotivo() + '). Toca de novo.', true); } }
+      const lado = h.get('lado') || 'pagar', cid = h.get('conta') || (lado + '-' + finSlug(h.get('quem'))), vv = finNum(String(h.get('valor') || '').replace(',', '.'));   // grava no contas/financas.json (o LANCAMENTOS.md antigo só é lido)
+      let f = lemFeito(chave); if (!f || !f.id) f = { id: edNovoId(cid), q: edAgora(), resp: 'Sim', mes: finChave(new Date()), em: Date.now() };
+      lemFeitoPoe(chave, f);   // M1 (F11): o id do pagamento nasce uma vez e fica no aparelho ANTES de gravar: repetir (ou reabrir) acha o mesmo lançamento e não soma outro
+      if (!(await gravaJson(FIN_ARQ, d => { d.pagamentos = d.pagamentos || []; const ja = d.pagamentos.find(y => y.id === f.id); if (ja) delete ja.apagado; else edAplica(d.pagamentos, { tipo: 'lanca', item: { id: f.id, conta: cid, mes: f.mes, feito: f.q, valor_feito: vv, nota: 'marcado no lembrete', criado: f.q } }); }, 'Pagamento marcado no lembrete', FIN_MOLDE))) return naoMarquei();
+      f.ok = true; lemFeitoPoe(chave, f);
+      if (await resolvido('Sim', sim, JA_PAGO)) showNote('Marcado como pago: ' + h.get('quem'));
+    } else { const idc = h.get('id'), q = edAgora(); if (!(await gravaJson(conv === TRAB.arq ? 'menu/edicoes/checklist-trabalho.json' : 'menu/edicoes/checklist.json', d => { d.itens = d.itens || []; edAplica(d.itens, { tipo: 'feito', id: idc, on: true, quando: q }, true); }, 'Lembrete marcado como feito pelo app', { itens: [] }))) return naoMarquei(); if (await resolvido('Sim', sim, 'Já marquei como feito')) showNote('Marcado como feito.'); }
   });
-  bt('Não', '', b => resolvido('Não', b)); bt('Ver', '', ver);
+  bt('Não', '', async b => { const f = lemFeito(chave); if (await resolvido('Não', b) && f && f.id) showNote(f.ok ? 'Respondi Não. O pagamento que já tinha entrado continua em Finanças: se foi engano, apaga lá.' : 'Respondi Não. Confere em Finanças se o pagamento da tentativa anterior entrou.', true); }); bt('Ver', '', ver);
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(() => lemCarrega().then(mostraProximoLembrete), 300); });
 window.addEventListener('hashchange', () => { if (token && !chaveVencida) trataHashLembrete(); });
@@ -3479,6 +3531,7 @@ feed.addEventListener('scroll', () => {
   grudado = dist < 120;
   desce.hidden = !longe;
   if (!longe) { novasLaEmCima = 0; desceQtd.hidden = true; }
+  marcaVisto();
 });
 desce.onclick = () => { irProFim(); novasLaEmCima = 0; desceQtd.hidden = true; };
 function irProFim() { requestAnimationFrame(() => feed.scrollTo({ top: feed.scrollHeight, behavior: 'smooth' })); }
@@ -4194,12 +4247,30 @@ addEventListener('popstate', () => {   // voltar do navegador (deslizar da borda
   ultimoPop = Date.now();
   if (fechandoPainel) { fechandoPainel = false; return; }
   if (history.state && history.state.painel && history.state.painel > pilha.length) { fechandoPainel = true; try { history.back(); } catch (e) { fechandoPainel = false; registraErro('voltar: desfazer o deslize pra frente', e); } return; }   // deslize pra FRENTE (direita pra esquerda no iPhone) refazia uma tela antiga e podia cair no Trabalho (May, 10/11/2026): pra frente não vale, desfaz na hora
-  if (painel.hidden || !pilha.length) return;
+  if (painel.hidden) { const topo = !location.hash && camadaDeCima(); if (topo) voltarNaCamada(topo); return; }   // F11 B3: popup ou foto sobre a conversa; com hash é a notificação mudando o endereço
+  if (!pilha.length) return;
   { const topo = camadaDeCima();   // v866: com popup ou tela cheia por cima, o voltar fecha só o de cima; a tela de baixo fica (o passo do histórico é refeito)
     if (topo) { try { history.pushState({ painel: pilha.length }, ''); } catch (e) { registraErro('popup: refazer o passo do voltar', e); } voltarNaCamada(topo); return; } }
   pilha.pop(); if (pilha.length) desenhaTela(); else { painelDesce(); painel.hidden = true; painel.classList.remove('tema-diag'); fechouPainel(); }
 });
 document.addEventListener('input', e => { if (e.target && e.target.dataset) e.target.dataset.escreveu = '1'; }, true);   // o voltar não descarta calado o que ela digitou
+// F11 M3: o Menu fechou, o popup ou a foto saiu, ou ela voltou pro app: o que agora está na tela passa a contar como visto
+new MutationObserver(() => marcaVisto()).observe(painel, { attributes: true, attributeFilter: ['hidden'] });
+new MutationObserver(() => marcaVisto()).observe(document.body, { childList: true });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) marcaVisto(); });
+// F11 B3: popup ou foto aberta sobre a CONVERSA ganha um passo no histórico (o voltar fecha em vez de sair do app); fechada de outro jeito, o passo sai junto
+function passoCamada() {
+  if (fechandoPainel || !painel.hidden) return;
+  const topo = camadaDeCima(), passo = !!(history.state && history.state.camada);
+  const precisa = !!topo && !['chave-cara', 'emerg', 'saindo', 'sai'].some(c => topo.classList.contains(c));   // essas não fecham pelo voltar
+  try {
+    if (precisa && !passo) history.pushState({ camada: 1 }, '');
+    else if (!topo && passo) { fechandoPainel = true; history.back(); }
+  } catch (e) { fechandoPainel = false; registraErro('voltar: passo do popup', e); }
+}
+addEventListener('popstate', () => setTimeout(passoCamada, 0));   // depois do voltar de cima: ficou popup sem passo, ou passo sem popup
+new MutationObserver(() => passoCamada()).observe(document.body, { childList: true });
+new MutationObserver(() => passoCamada()).observe(painel, { attributes: true, attributeFilter: ['hidden'] });
 document.getElementById('p-anotar').onclick = () => { const caminho = pilha.map(p => p[0]).filter((x, i) => !(i === 0 && x === 'Menu')).join(' > ') || pTit.textContent; const dest = destinoNota(); recadoPop(caminho, nomeRobo(dest), (GRUPO[dest] || {}).cor); };   // o lápis vale em toda tela filha, com o caminho (ex.: Saúde > Perguntas pro médico); no Trabalho vai pra caixas/trabalho.md
 { let bx = null, by = 0;   // arrastar da borda esquerda pra direita = voltar, igual o iPhone
   painel.addEventListener('touchstart', e => { const t = e.touches[0]; bx = t.clientX < 28 ? t.clientX : null; by = t.clientY; }, { passive: true });
@@ -6248,14 +6319,14 @@ async function ultimasMidia(c, itensG) {   // prévia das peças atuais da Mídi
 }
 // Ideias (May via Sigma, 07/11/2026): anotar rápido ideia do app, da casa ou de conteúdo; vira pauta pros robôs. Arquivo: m.arq, uma linha por ideia, a mais nova embaixo
 const incertas = () => window.linhasIncertas || (window.linhasIncertas = new Set());   // v834: marca da tentativa (a própria linha, gerada uma vez antes da escada), só neste aparelho; o .md não muda
-async function gravaLinha(arq, linha) {   // acrescenta 1 linha no fim do arquivo do Inst (lê o mais novo com o sha; 409 = alguém gravou junto, tenta de novo)
+async function gravaLinha(arq, linha, repetida) {   // repetida = esta linha já foi tentada antes (mesmo depois de fechar o app): se está no arquivo, não grava de novo. Acrescenta 1 linha no fim do arquivo do Inst (lê o mais novo com o sha; 409 = alguém gravou junto, tenta de novo)
   let enviou = false; gravandoN++; try {
   ultimaFalhaGrava = null;
   for (let t = 0; t < TENTATIVAS; t++) {
     try {
       const r = await api(apiDe(arq)); let atual = '', sha;
       if (r.ok) { const j = await r.json(); sha = j.sha; atual = conteudoSeguro(j); } else if (r.status !== 404) throw erroDe(r.status, { gh: r.gh });   // v816: leitura insegura (arquivo > 1 MB vem sem conteúdo) = não grava
-      if ((enviou || incertas().has(linha, arq)) && jaGravado(atual, [linha], 15)) { incertas().delete(linha, arq); return true; }   // v818/v834: só confere se ESTA tentativa já mandou o PUT (resposta perdida, 4G fraco); duas mensagens iguais mandadas de propósito no mesmo minuto gravam as duas
+      if ((repetida && jaGravado(atual, [linha])) || ((enviou || incertas().has(linha, arq)) && jaGravado(atual, [linha], 15))) { incertas().delete(linha, arq); return true; }   // v818/v834: só confere se ESTA tentativa já mandou o PUT (resposta perdida, 4G fraco); duas mensagens iguais mandadas de propósito no mesmo minuto gravam as duas
       const corpo = { message: 'Ideia nova pelo app', content: b64encode(atual.replace(/\s*$/, '\n') + linha + '\n') }; if (sha) corpo.sha = sha;
       enviou = true; incertas().add(linha, arq);
       const w = await api(apiDe(arq), { method: 'PUT', body: JSON.stringify(corpo) });
