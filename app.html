@@ -2905,11 +2905,10 @@ function cbVai(r, arq) {
 }
 function abreBuscaConversa() {   // mesmo jeito da busca do Estúdio: campo no alto, resultado 200 ms depois de parar de digitar
   if (!FILE || cbAberta) return;
-  const arq = FILE, ov = elD('div', 'fixa-pop tm-busca-pop cb-pop'), card = elD('div', 'pp-card tm-busca-card cb-card'), cx = elD('input', 'tm-busca-in'), xb = elD('button', 'pp-x'), res = elD('div', 'tm-busca-res sem-maiusc'), vv = window.visualViewport;   // sem-maiusc: o trecho é a mensagem como foi escrita
-  let t;
-  cx.type = 'search'; cx.placeholder = 'Procurar na conversa'; cx.enterKeyHint = 'search'; cx.autocomplete = 'off'; cx.setAttribute('aria-label', 'Procurar na conversa'); xb.type = 'button'; xb.innerHTML = icone('close'); xb.setAttribute('aria-label', 'Fechar');
-  const cabe = () => { if (!vv) return; ov.style.top = vv.offsetTop + 'px'; ov.style.height = vv.height + 'px'; ov.style.bottom = 'auto'; };
-  const fecha = () => { clearTimeout(t); if (vv) { vv.removeEventListener('resize', cabe); vv.removeEventListener('scroll', cabe); } ov.remove(); cbAberta = null; };
+  const arq = FILE, cx = elD('input', 'tm-busca-in'), res = elD('div', 'tm-busca-res sem-maiusc');   // sem-maiusc: o trecho é a mensagem como foi escrita
+  let t, p;
+  cx.type = 'search'; cx.placeholder = 'Procurar na conversa'; cx.enterKeyHint = 'search'; cx.autocomplete = 'off'; cx.setAttribute('aria-label', 'Procurar na conversa');
+  const fecha = () => p.fecha();
   const antigas = () => {   // a Geral só tem o recente na memória: sem isto "Nada com…" parecia que a mensagem sumiu
     if (arq !== GERAL.arq) return;
     const d = elD('div', 'cb-antigas'), b = elD('button', 'cb-botao', 'Ver dias anteriores'); b.type = 'button'; b.onclick = () => { fecha(); verDiasAnteriores(); };
@@ -2939,10 +2938,10 @@ function abreBuscaConversa() {   // mesmo jeito da busca do Estúdio: campo no a
     res.append(elD('p', 'cb-dica', achados.length === 1 ? '1 mensagem' : achados.length + ' mensagens'), lista, mais); lote(); antigas();
   };
   cx.oninput = () => { clearTimeout(t); t = setTimeout(mostra, 200); };
-  cx.onkeydown = e => { if (e.key === 'Enter') { clearTimeout(t); mostra(); cx.blur(); } else if (e.key === 'Escape') { e.stopPropagation(); fecha(); } };
-  xb.onclick = fecha; ov.onclick = e => { if (e.target === ov) fecha(); };
-  cbAberta = { arq, fecha };
-  card.append(xb, cx, res); ov.append(card); document.body.append(ov); cabe(); if (vv) { vv.addEventListener('resize', cabe); vv.addEventListener('scroll', cabe); } mostra(); cx.focus();
+  cx.onkeydown = e => { if (e.key === 'Enter') { clearTimeout(t); mostra(); cx.blur(); } };
+  p = abrePopup({ corpo: [cx, res], tema: 'tm-busca-pop cb-pop', xDireto: true, puxar: false, aoFechar: () => { clearTimeout(t); cbAberta = null; } });   // sem puxar: a lista rola por dentro
+  p.card.classList.add('tm-busca-card', 'cb-card'); p.ov.setAttribute('aria-label', 'Procurar na conversa');
+  cbAberta = { arq, fecha }; mostra(); cx.focus();
 }
 procurar.onclick = abreBuscaConversa;
 // ---- Responder igual WhatsApp: arrastar o balão pra direita, segurar 0,6 s, dois toques, ou dois cliques no computador
@@ -3930,9 +3929,10 @@ function abrePopup({ titulo, corpo, forma = 'centro', tema = '', cor, x = true, 
   ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); if (titulo) ov.setAttribute('aria-label', titulo);
   if (cor) card.style.setProperty('--quem', cor);
   let fechado = false, certo = false;
-  const cabe = () => { ov.style.setProperty('--vv-h', vv.height + 'px'); ov.style.top = vv.offsetTop + 'px'; ov.style.height = vv.height + 'px'; ov.style.bottom = 'auto'; };   // o cartão cabe acima do teclado
+  const solta = () => { document.removeEventListener('keydown', esc, true); if (vv) { vv.removeEventListener('resize', cabe); vv.removeEventListener('scroll', cabe); } };
+  const cabe = () => { if (!ov.isConnected) return solta(); ov.style.setProperty('--vv-h', vv.height + 'px'); ov.style.top = vv.offsetTop + 'px'; ov.style.height = vv.height + 'px'; ov.style.bottom = 'auto'; };   // o cartão cabe acima do teclado
   const fecha = (motivo = 'codigo') => {
-    if (fechado) return false; fechado = true; document.removeEventListener('keydown', esc, true); if (vv) { vv.removeEventListener('resize', cabe); vv.removeEventListener('scroll', cabe); }
+    if (fechado) return false; fechado = true; solta();
     ov.classList.add('saindo'); setTimeout(() => { ov.remove(); const a = document.activeElement; if ((!a || a === document.body) && antes && antes.isConnected && antes.focus) antes.focus({ preventScroll: true }); }, 180);   // só devolve o foco se ninguém pegou (outro popup com campo aberto em seguida)
     if (aoFechar) aoFechar(motivo);
     return true;
@@ -3946,7 +3946,7 @@ function abrePopup({ titulo, corpo, forma = 'centro', tema = '', cor, x = true, 
     }
     fecha(motivo); return true;
   };
-  const esc = e => { if (e.key !== 'Escape' || document.querySelector('.zoom') || camadaDeCima() !== ov) return; e.stopPropagation(); pede('esc'); };   // só o de cima, inclusive com popup antigo por cima
+  const esc = e => { if (!ov.isConnected) return solta(); if (e.key !== 'Escape' || document.querySelector('.zoom') || camadaDeCima() !== ov) return; e.stopPropagation(); pede('esc'); };   // só o de cima, inclusive com popup antigo por cima
   if (x) { const xb = elD('button', 'pp-x'); xb.type = 'button'; xb.innerHTML = icone('close'); xb.setAttribute('aria-label', rotuloX); xb.onclick = () => xDireto ? fecha('x') : pede('x'); card.append(xb); }
   if (titulo) card.append(elD('div', 'pp-perg', titulo));
   card.append(...[].concat(corpo || []));
@@ -6861,10 +6861,9 @@ function abreMusica(m) {
         else if (x.secao === 'manut' && x.nome) poe('Cuidados', x.nome, [['Obs', x.obs || x.texto]], nomeDe(x.instrumento) || 'Cuidado', () => vaiSug({ tipo: 'manut' }), x.fav); });
       return L; };
     const abreBusca = () => {   // 6b (#449): pesquisa global do Estúdio, sem acento e sem maiúscula, resultado enquanto digita (200 ms parada), o campo fica no alto pro teclado do iPhone não cobrir
-      const ov = elD('div', 'fixa-pop tm-pr-pop tm-busca-pop'), card = elD('div', 'pp-card tm-pr-card tm-busca-card'), cx = elD('input', 'tm-busca-in'), xb = elD('button', 'pp-x'), res = elD('div', 'tm-busca-res'), vv = window.visualViewport; let t, tipoB = '', soFav = false;
-      cx.type = 'search'; cx.placeholder = 'Procurar no estúdio'; cx.enterKeyHint = 'search'; cx.setAttribute('aria-label', 'Procurar no estúdio'); xb.type = 'button'; xb.innerHTML = icone('close'); xb.setAttribute('aria-label', 'Fechar');
-      const cabe = () => { if (!vv) return; ov.style.top = vv.offsetTop + 'px'; ov.style.height = vv.height + 'px'; ov.style.bottom = 'auto'; };
-      const fecha = () => { clearTimeout(t); if (vv) { vv.removeEventListener('resize', cabe); vv.removeEventListener('scroll', cabe); } ov.remove(); };
+      const cx = elD('input', 'tm-busca-in'), res = elD('div', 'tm-busca-res'); let t, p, tipoB = '', soFav = false;
+      cx.type = 'search'; cx.placeholder = 'Procurar no estúdio'; cx.enterKeyHint = 'search'; cx.setAttribute('aria-label', 'Procurar no estúdio');
+      const fecha = () => p.fecha();
       const mostra = () => { const q = semAc(cx.value.trim()); res.replaceChildren(); res.scrollTop = 0; if (q.length < 2) { res.append(elD('p', 'tm-busca-dica', 'Músicas, ideias, séries, aparelhos, timbres, cuidados e gravações.')); return; }
         const gr = {}; let nFav = 0; buscaIdx().forEach(r => { const c = r.campos.find(([, v]) => semAc(v).includes(q)); if (!c) return; if (r.fav) nFav++; if (!soFav || r.fav) (gr[r.tipo] = gr[r.tipo] || []).push([r, c]); });
         const tem = BUSCA_ORD.filter(k => gr[k]); if (!tem.length && !nFav) { res.append(elD('p', 'tm-busca-dica', 'Nada com "' + cx.value.trim() + '".')); return; } if (!tem.includes(tipoB)) tipoB = '';
@@ -6873,13 +6872,12 @@ function abreMusica(m) {
           gr[k].forEach(([r, [rot, v]]) => { const b = elD('button', 'tm-busca-it'), tx = elD('div'), sb = elD('small'); b.type = 'button'; if (rot) sb.append(rot + ': ', realca(v, q, true)); else sb.textContent = r.sub || ''; tx.append(realca(r.nome, rot ? '' : q), sb); b.append(tx); b.insertAdjacentHTML('beforeend', SETA); b.onclick = () => { fecha(); r.ir(); }; s.append(b); });
           res.append(s); }); };
       cx.oninput = () => { clearTimeout(t); t = setTimeout(mostra, 200); }; cx.onkeydown = e => { if (e.key === 'Enter') { clearTimeout(t); mostra(); cx.blur(); } };
-      xb.onclick = fecha; ov.onclick = e => { if (e.target === ov) fecha(); };
-      card.append(xb, cx, res); ov.append(card); document.body.append(ov); cabe(); if (vv) { vv.addEventListener('resize', cabe); vv.addEventListener('scroll', cabe); } mostra(); cx.focus(); };
+      p = abrePopup({ corpo: [cx, res], tema: 'tm-pr-pop tm-busca-pop', xDireto: true, puxar: false, aoFechar: () => clearTimeout(t) });
+      p.card.classList.add('tm-pr-card', 'tm-busca-card'); p.ov.setAttribute('aria-label', 'Procurar no estúdio'); mostra(); cx.focus(); };
     const lupa = elD('button', 'tm-lupa'); lupa.type = 'button'; lupa.setAttribute('aria-label', 'Procurar no estúdio'); lupa.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>'; lupa.onclick = abreBusca;
     const NT = [['pratica', 'Hora de praticar', 'Lembra no horário escolhido, se ainda não tocou no dia.', { on: false, hora: '19:00', dias: [1, 2, 3, 4, 5] }], ['meta', 'Meta da semana', 'Domingo às 18h, se faltar sessão pra bater a meta.', { on: false }], ['manutencao', 'Manutenção chegando', 'Cordas, regulagem e limpeza perto de vencer.', { on: false, antes: 3 }], ['tarefa', 'Tarefa pendente', 'Música com prazo hoje ou já passado.', { on: false }], ['parado', 'Música parada', 'Música sem mexer há muitos dias.', { on: false, dias: 14 }], ['data', 'Data importante', 'Qualquer item com data chegando.', { on: false, antes: 1 }]];   // fase 7 (#449): todas desligadas de início, o PC1 manda só o que ela ligar (Sigma 17:06)
     const abreNotif = () => {
-      document.querySelector('.ed-faixa')?.remove(); const ov = elD('div', 'fixa-pop tm-pr-pop tm-busca-pop tm-nt-pop'), card = elD('div', 'pp-card tm-pr-card tm-busca-card tm-nt-card'), xb = elD('button', 'pp-x'), lista = elD('div', 'tm-nt-lista'), N = () => d.notificacoes || {};
-      xb.type = 'button'; xb.innerHTML = icone('close'); xb.setAttribute('aria-label', 'Fechar'); const fecha = () => ov.remove(); xb.onclick = fecha; ov.onclick = e => { if (e.target === ov) fecha(); };
+      document.querySelector('.ed-faixa')?.remove(); const lista = elD('div', 'tm-nt-lista'), N = () => d.notificacoes || {};
       const salva = async (k, v) => { const antes = JSON.parse(JSON.stringify(N())); d.notificacoes = Object.assign({}, N(), { [k]: v }); desenha(); if (await gravaJson(m.arq, dd => { dd.notificacoes = Object.assign({}, dd.notificacoes || {}, { [k]: v }); }, 'Estúdio: notificação ' + k, null)) return; d.notificacoes = antes; desenha(); showNote(msgGrava('guardar') + ' Voltou como estava.', true); };
       const chips = (ops, atual, fn) => { const f = elD('div', 'tm-cats tm-nt-ops'); ops.forEach(([v, t]) => { const b = elD('button', 'tm-cat' + (v === atual ? ' on' : '')); b.type = 'button'; b.setAttribute('aria-pressed', String(v === atual)); b.textContent = t; b.onclick = () => fn(v); f.append(b); }); return f; };
       const desenha = () => { lista.replaceChildren(); NT.forEach(([k, tit, frase, pad]) => {
@@ -6890,10 +6888,11 @@ function abreMusica(m) {
         if (v.on && (k === 'manutencao' || k === 'data')) it.append(elD('span', 'tm-nt-rot', 'Avisar antes'), chips((k === 'data' ? [0, 1, 3] : [1, 3, 7]).map(n => [n, n ? n + (n === 1 ? ' dia' : ' dias') : 'No dia']), v.antes, n => salva(k, Object.assign({}, v, { antes: n }))));
         if (v.on && k === 'parado') it.append(elD('span', 'tm-nt-rot', 'Parada há'), chips([7, 14, 30].map(n => [n, n + ' dias']), v.dias, n => salva(k, Object.assign({}, v, { dias: n }))));
         lista.append(it); }); };
-      card.append(xb, elD('h3', 'tm-nt-tit', 'Notificações'), elD('p', 'tm-nt-dica', 'Todas começam desligadas. Só chega o que você ligar, nunca entre 23h e 7h.'), lista); ov.append(card); document.body.append(ov); desenha(); };
+      const p = abrePopup({ corpo: [elD('h3', 'tm-nt-tit', 'Notificações'), elD('p', 'tm-nt-dica', 'Todas começam desligadas. Só chega o que você ligar, nunca entre 23h e 7h.'), lista], tema: 'tm-pr-pop tm-busca-pop tm-nt-pop', xDireto: true, puxar: false, teclado: false });
+      p.card.classList.add('tm-pr-card', 'tm-busca-card', 'tm-nt-card'); p.ov.setAttribute('aria-label', 'Notificações'); desenha(); };
     const abreDados = () => {   // fase 8 (#449): cópia, voltar no tempo (cada volta e cada Desfazer = 1 commit novo, nada sai do histórico), planilha e o que está no aparelho
-      document.querySelector('.ed-faixa')?.remove(); const ov = elD('div', 'fixa-pop tm-pr-pop tm-busca-pop tm-nt-pop'), card = elD('div', 'pp-card tm-pr-card tm-busca-card tm-nt-card'), xb = elD('button', 'pp-x'), lista = elD('div', 'tm-nt-lista');
-      xb.type = 'button'; xb.innerHTML = icone('close'); xb.setAttribute('aria-label', 'Fechar'); const fecha = () => ov.remove(); xb.onclick = fecha; ov.onclick = e => { if (e.target === ov) fecha(); }; const reabre = () => { fecha(); abreDados(); };
+      document.querySelector('.ed-faixa')?.remove(); const lista = elD('div', 'tm-nt-lista'); let p;
+      const fecha = () => p.fecha(), reabre = () => { p.ov.remove(); abreDados(); };   // reabrir sai na hora: sem o velho sumindo por cima do novo
       const bloco = (tit, frase, ...els) => { const s = elD('section', 'tm-nt'), lin = elD('div', 'tm-nt-lin'), t = elD('div'); t.append(elD('b', '', tit), elD('small', '', frase)); lin.append(t); s.append(lin, ...els); lista.append(s); return s; };
       const bt = (tx, fn) => { const b = elD('button', 'tm-cat', tx); b.type = 'button'; b.onclick = fn; return b; }, ops = (...b) => { const f = elD('div', 'tm-cats tm-nt-ops'); f.append(...b); return f; };
       const hojeN = () => { const x = new Date(); return pad(x.getDate()) + '-' + pad(x.getMonth() + 1) + '-' + x.getFullYear(); }, nomeE = e => (e.item || e.base || {}).nome || 'Registro';
@@ -6929,7 +6928,8 @@ function abreMusica(m) {
       const planApa = () => { const R = resumoEstudio(), dt = n => { const x = new Date(); x.setDate(x.getDate() + n); return pad(x.getDate()) + '/' + pad(x.getMonth() + 1) + '/' + x.getFullYear(); };
         csv('estudio-aparelhos-' + hojeN() + '.csv', ['Aparelho', 'Categoria', 'Onde fica', 'Estado', 'Já tenho', 'Próxima manutenção', 'Quando'], vivos('setup').filter(x => x.tipo !== 'gente').map(x => { const c = R.cuid.find(e => e.x.id === x.id); return [x.nome, x.categoria || x.grupo || '', x.onde || '', x.estado || '', x.bloqueado ? 'Ainda não' : 'Sim', c ? c.rot : '', c ? dt(c.falta) : '']; })); };
       bloco('Planilha', 'Abre no Excel ou no Numbers.', ops(bt('Músicas', planMus), bt('Aparelhos', planApa)));
-      card.append(xb, elD('h3', 'tm-nt-tit', 'Cópia e exportar'), lista); ov.append(card); document.body.append(ov); };
+      p = abrePopup({ corpo: [elD('h3', 'tm-nt-tit', 'Cópia e exportar'), lista], tema: 'tm-pr-pop tm-busca-pop tm-nt-pop', xDireto: true, puxar: false, teclado: false });
+      p.card.classList.add('tm-pr-card', 'tm-busca-card', 'tm-nt-card'); p.ov.setAttribute('aria-label', 'Cópia e exportar'); };
     const sino = elD('button', 'tm-lupa tm-sino'); sino.type = 'button'; sino.setAttribute('aria-label', 'Notificações do estúdio'); sino.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + ICONES_SVG.bell + '</svg>'; sino.onclick = abreNotif;
     const resumo = elD('div', 'tm-resumo'), rtx = elD('div'); resumo.innerHTML = MUS_MARCA; const btsR = elD('div', 'tm-resumo-bts'); btsR.append(sino, lupa); resumo.append(rtx, btsR);
     const abas = elD('div', 'tm-abas'); abas.setAttribute('role', 'tablist'); const corpo = elD('div', 'tm-painel'); c.append(resumo, abas, corpo);
