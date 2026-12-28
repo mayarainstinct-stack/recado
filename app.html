@@ -1360,6 +1360,17 @@ function avisoAlbum(prontas, total, apagadas, falharam) {
   if (esperando > 0) partes.push(esperando + (esperando === 1 ? ' ainda está carregando (espera um pouco e toca de novo)' : ' ainda estão carregando (espera um pouco e toca de novo)'));
   return (prontas ? 'Vou salvar ' + prontas + ' de ' + total + ' fotos: ' : 'Nenhuma das ' + total + ' fotos está pronta: ') + partes.join('; ') + '.';
 }
+// File de cada foto de álbum (pro "Baixar tudo" sair direto do toque): fica entre um desenho e outro; só relê se o endereço blob da foto mudar (D9, 28/12/2026)
+const ARQS_ALBUM = new Map();
+function arqDoAlbum(fp, u) {
+  let g = ARQS_ALBUM.get(fp);
+  if (!g || g.u !== u) {
+    g = { u, p: fetch(u).then(r => r.blob()).then(bl => new File([bl], fp.split('/').pop(), { type: bl.type || tipoDe(fp) })) };
+    ARQS_ALBUM.set(fp, g);
+    g.p.catch(() => { if (ARQS_ALBUM.get(fp) === g) ARQS_ALBUM.delete(fp); });   // falhou: o próximo desenho ou toque tenta de novo (quem chamou registra a causa)
+  }
+  return g.p;
+}
 function render(items, manterPosicao) {
   // May 26/11 00:02 (#491): no iPhone, tirar o vídeo da página e pôr de volta pausa e sai da tela cheia; vídeo tocando ou em tela cheia = o redesenho ESPERA
   // (a mensagem nova aparece quando ela pausa, termina ou sai da tela cheia); o vídeo nunca é mexido enquanto ela assiste
@@ -1457,7 +1468,7 @@ function render(items, manterPosicao) {
         const im = document.createElement('img'); im.className = 'foto mini esq'; im.alt = 'Foto do álbum'; im.loading = 'lazy'; im.decoding = 'async'; im.addEventListener('load', () => im.classList.remove('esq'), { once: true });
         im.addEventListener('click', e => { e.stopPropagation(); if (im.src) abreZoom(im.src, fp); });
         // "Apagada" só quando o GitHub disse que o arquivo não existe (404); outro erro (sem internet, GitHub fora) = "Não carregou", e o toque tenta de novo (revisão 28/12)
-        const carrega = () => fotoUrl(fp).then(u => { im.src = u; return fetch(u).then(r => r.blob()).then(bl => { prontos[fp] = new File([bl], fp.split('/').pop(), { type: bl.type || tipoDe(fp) }); delete faltas[fp]; }); })
+        const carrega = () => fotoUrl(fp).then(u => { im.src = u; return arqDoAlbum(fp, u).then(f => { prontos[fp] = f; delete faltas[fp]; }); })
           .catch(e => { const sumiu = !!e && e.status === 404, x = document.createElement(sumiu ? 'div' : 'button'); faltas[fp] = sumiu ? 'apagada' : 'falhou'; x.className = 'foto-x mini'; x.innerHTML = icone('cam') + (sumiu ? ' Apagada' : ' Não carregou, toca'); if (!sumiu) { if (navigator.onLine !== false) registraErro('álbum: carregar ' + fp, e, e && e.status); x.type = 'button'; x.style.cssText = 'border:0;color:inherit;font:inherit;font-size:12px;width:100%;cursor:pointer'; x.addEventListener('click', ev => { ev.stopPropagation(); delete faltas[fp]; x.replaceWith(im); carrega(); }); } im.replaceWith(x); });
         carrega(); grade.append(im);
       });
