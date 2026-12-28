@@ -626,14 +626,16 @@ function diario(v, lanca, edita) {
 const hojeBr = () => stamp(new Date()).slice(0, 10);
 function folhaLancar(raiz, v, tipo0, item0, grava, depois) {   // o formulário do "+": manutenção, abastecimento ou troca de óleo
   const fo = elD('div', 'gr-folha'), f = elD('div', 'gr-form'), h = elD('h4', null, 'Lançar · ' + v.nome), x = elD('button', null, '×'); x.type = 'button'; x.setAttribute('aria-label', 'Fechar'); h.append(x);
-  const fecha = () => fo.remove(); x.onclick = fecha; fo.addEventListener('click', e => { if (e.target === fo) fecha(); });
+  const fecha = () => fo.remove(); x.onclick = fecha;
   const tipos = elD('div', 'gr-fases'); let t = tipo0 === 'feito' ? 'manutencao' : tipo0;
   const campos = elD('div'); campos.style.cssText = 'display:flex;flex-direction:column;gap:10px';
   const campo = (rot, el) => { const lb = elD('label', null, rot); lb.append(el); return lb; };
   const inpDia = br => { const i = elD('input'); i.type = 'date'; const p = edDiaPartes(br, false); i.value = p ? p.d : ''; return i; };   // U6: seletor do aparelho; grava DD/MM/AAAA como antes
   const inp = (ph, val, modo) => { const i = elD('input'); i.type = 'text'; i.placeholder = ph; if (val) i.value = val; if (modo) i.inputMode = modo; i.autocomplete = 'off'; return i; };
   const erro = elD('p', 'gr-erro'), ok = elD('button', 'gr-ok', 'Lançar'); ok.type = 'button';
-  let F = {};
+  let F = {}, veio = '';
+  const retrato = () => Object.values(F).map(c => c.value).join('\u0001');
+  fo.addEventListener('click', e => { if (e.target === fo && retrato() === veio) fecha(); });   // D1 (28/12): com algo alterado o toque fora não fecha (o X descarta)
   const monta = () => {
     [...tipos.children].forEach((b, i) => b.classList.toggle('on', ['manutencao', 'abastecimento', 'uso', 'oleo'][i] === t));
     F = {}; campos.replaceChildren(); erro.textContent = '';
@@ -644,6 +646,7 @@ function folhaLancar(raiz, v, tipo0, item0, grava, depois) {   // o formulário 
     } else if (t === 'abastecimento') { F.data = inpDia(hojeBr()); F.valor = inp('0,00', '', 'decimal'); F.nota = inp('posto, litros, km (opcional)', ''); campos.append(campo('Data', F.data), campo('Valor (R$)', F.valor), campo('Nota', F.nota)); }
     else if (t === 'uso') { F.data = inpDia(hojeBr()); F.nota = inp('pra onde foi (opcional)', ''); campos.append(campo('Data', F.data), campo('Nota', F.nota)); }
     else { F.data = inpDia(hojeBr()); F.km = inp('km (opcional)', '', 'numeric'); F.nota = inp('óleo, filtro (opcional)', ''); campos.append(campo('Data', F.data), campo('Km', F.km), campo('Nota', F.nota)); }
+    veio = retrato();
   };
   [['manutencao', 'Manutenção'], ['abastecimento', 'Abastecimento'], ['uso', 'Uso'], ['oleo', 'Troca de óleo']].forEach(([q, n]) => { const b = elD('button', 'gr-chip', n); b.type = 'button'; b.onclick = () => { t = q; item0 = null; monta(); }; tipos.append(b); });
   monta();
