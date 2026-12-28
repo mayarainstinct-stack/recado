@@ -7267,7 +7267,7 @@ function abreObra(m) {
     const rs = v => 'R$ ' + Math.round(v).toLocaleString('pt-BR');
     const fonte = f => elD('small', 'ob-fonte', f ? 'fonte: ' + f : '');
     const cartao = (x, k, fotos) => {
-      const el = elD('div', 'ob-c ob-' + x.tipo + (x.destaque ? ' ob-destaque' : '')); const gr = x.tipo === 'maicon' ? 0 : GIRO[k % GIRO.length]; el.dataset.r = gr; el.style.setProperty('--r', gr + 'deg');
+      const el = elD('div', 'ob-c ob-' + x.tipo + (x.destaque ? ' ob-destaque' : '')); const gr = x.tipo === 'maicon' ? 0 : GIRO[k % GIRO.length]; el.dataset.r = gr; if (x.comprado || x.criado) el.dataset.ref = x.comprado || x.criado; el.style.setProperty('--r', gr + 'deg');
       if (x.tipo === 'nota') { el.style.setProperty('--p', PAPEL[x.cor] || PAPEL.amarelo); const ul = elD('ul'); (x.linhas || []).forEach(l => ul.append(elD('li', '', l))); el.append(elD('b', 'ob-tit', x.titulo || ''), ul, fonte(x.fonte)); }
       else if (x.tipo === 'valor') {
         el.append(elD('span', 'ob-furo'), elD('small', 'ob-tit', x.titulo || ''), elD('b', 'ob-num', x.valor || ''), elD('p', 'ob-sub', x.sub || ''));
@@ -7292,7 +7292,7 @@ function abreObra(m) {
         const ds = vivo.dias || [], veio = ds.filter(z => z.veio).length;
         el.append(elD('p', 'ob-sub', ds.length ? veio + ' dia' + (veio === 1 ? '' : 's') + ' de obra em ' + ds.length + ' sábado' + (ds.length === 1 ? '' : 's') : 'Carregando os dias…'));
         const ul = elD('ul', 'ob-dias');
-        ds.slice().reverse().forEach(z => { const li = elD('li', z.veio ? 'veio' : 'faltou'); li.append(elD('b', '', z.data.slice(0, 5)), elD('span', '', z.veio ? [z.chegou && z.saiu ? z.chegou + ' às ' + z.saiu : z.chegou ? 'desde ' + z.chegou : '', z.fez || ''].filter(Boolean).join(' · ') : 'não veio')); ul.append(li); });
+        ds.slice().reverse().forEach(z => { const li = elD('li', z.veio ? 'veio' : 'faltou'); li.dataset.ref = z.data; li.append(elD('b', '', z.data.slice(0, 5)), elD('span', '', z.veio ? [z.chegou && z.saiu ? z.chegou + ' às ' + z.saiu : z.chegou ? 'desde ' + z.chegou : '', z.fez || ''].filter(Boolean).join(' · ') : 'não veio')); ul.append(li); });
         if (vivo.pago) { const b = elD('div', 'ob-barra trilho-prog'), f = elD('i'); f.style.width = Math.min(100, vivo.pago.pago * 100 / (vivo.pago.total || 1)) + '%'; b.append(f); el.append(b, elD('small', 'ob-sub ob-pagofalta', 'Pago ' + rs(vivo.pago.pago) + ' · falta ' + rs(vivo.pago.falta) + ' de ' + rs(vivo.pago.total))); }   // quanto já pagou e quanto falta (May 18:37), das Pendências
         el.append(ul, fonte(x.fonte));
       }
@@ -7354,11 +7354,11 @@ function abreObra(m) {
         const monta = dd => {
           g.replaceChildren();
           const veio = (dd.dias || []).filter(dia => dia.maicon || (dia.feito || []).length), ds = (dd.dias || []).map(x => x.data).sort((a, b) => a.split('/').reverse().join('') < b.split('/').reverse().join('') ? -1 : 1);
-          const cont = elD('div', 'ob-contador'); cont.append(elD('b', '', String(veio.length)), elD('span', '', 'dia' + (veio.length === 1 ? '' : 's') + ' de obra do Maicon' + (ds.length ? ' · de ' + ds[0].slice(0, 5) + ' a ' + ds[ds.length - 1].slice(0, 5) : ''))); g.append(cont);
+          const cont = elD('div', 'ob-contador'), contTxt = elD('span', '', 'dia' + (veio.length === 1 ? '' : 's') + ' de obra do Maicon'), contDia = t => { const e = elD('time', '', t.slice(0, 5)); e.dataset.ref = t; return e; }; if (ds.length) contTxt.append(' · de ', contDia(ds[0]), ' a ', contDia(ds[ds.length - 1])); cont.append(elD('b', '', String(veio.length)), contTxt); g.append(cont);
           const lanca = elD('button', 'ob-anotar ob-lanca'); lanca.type = 'button'; lanca.innerHTML = icone('calendar'); lanca.append(' Lançar um dia (pode ser passado)'); lanca.onclick = () => anota(dd, null, '', 'um dia da obra'); g.append(lanca);   // lançar retroativo (May 18:36)   // o que importa é quantos dias ele veio (May 15:33)
           const mostra = (dd.dias || []).filter(dia => dia.maicon || ['feito', 'depois', 'decidido', 'fotos', 'notas'].some(c => (dia[c] || []).length));   // dia só com combinado ou foto também aparece; o contador segue contando só os dias de obra
           mostra.forEach((dia, k) => {
-            const f = elD('div', 'ob-c ob-folha'), gr = GIRO[k % GIRO.length] / 2; f.dataset.r = gr; f.style.setProperty('--r', gr + 'deg');
+            const f = elD('div', 'ob-c ob-folha'), gr = GIRO[k % GIRO.length] / 2; f.dataset.r = gr; f.dataset.ref = dia.data; f.style.setProperty('--r', gr + 'deg');
             const cab = elD('div', 'ob-folha-cab'); cab.append(elD('b', 'ob-folha-data', dia.data.slice(0, 5)), elD('span', 'ob-tit', dia.titulo || '')); if (dia.maicon) cab.append(elD('span', 'ob-chip ok', 'Maicon ' + dia.maicon)); else if (!['feito', 'decidido', 'fotos'].some(c => (dia[c] || []).length)) cab.append(elD('span', 'ob-chip', 'Não veio')); f.append(cab);   // só diz que não veio quando não tem nada do dia (não inventa)
             const mudaNota = async (n, fn, msg) => { const ok = await gravaJson(a.fonte, x2 => { const di = (x2.dias || []).find(z => z.data === dia.data), nn = di && (di.notas || []).find(y => y.quando === n.quando && y.texto === n.texto); if (nn) fn(nn); }, msg); if (!ok) { showNote(msgGrava('guardar'), true); return false; } cacheFonte[a.fonte] = ok; monta(ok); return true; };   // Diário: a anotação dela também edita e apaga (Sigma #151, 12/11/2026); apagar só marca
             const editaNota = n => edFormulario({ titulo: 'Editar anotação · ' + dia.data.slice(0, 5), campos: [{ nome: 'texto', rotulo: 'Anotação', tipo: 'texto_longo', obrigatorio: true }], v: { texto: n.texto },
@@ -7426,10 +7426,13 @@ function abreObra(m) {
       if (dir !== 0 && !matchMedia('(prefers-reduced-motion: reduce)').matches) [...g.children].forEach((el, k) => { if (el.animate) el.animate([{ transform: 'translateY(-26px) rotate(' + (el.dataset.r * 4) + 'deg)', opacity: 0 }, { transform: 'translateY(3px) rotate(' + el.dataset.r + 'deg)', opacity: 1, offset: .7 }, { transform: 'rotate(' + el.dataset.r + 'deg)', opacity: 1 }], { duration: 380, delay: k * 45, easing: 'cubic-bezier(.3,.7,.3,1)', fill: 'backwards' }); });   // cada papel é pregado na parede, um depois do outro
     };
     const SEM = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'], RE_DT = /(^|[^\d\/])(\d{2})\/(\d{2})(?:\/(\d{4}))?(?![\d\/])/g;
+    // P5-25 (28/12): data sem ano nunca usa ano fixo (era 2026 escrito à mão: em 2027 todo dia da semana saía errado). O ano é o que deixa a data mais perto do dia de referência: o dia da folha do diário, do sábado do Maicon, do "comprado" ou da criação do cartão (data-ref, sempre com o ano) e, sem referência, hoje. Anotação de 2026 continua em 2026 depois da virada; "02/01" escrito em dezembro já é o de 2027
+    const anoPerto = (dd, mm, ref) => { let ano = null, perto = Infinity; for (let y = ref.getFullYear() - 1; y <= ref.getFullYear() + 1; y++) { const dt = new Date(y, mm - 1, dd, 12), dist = Math.abs(dt - ref); if (dt.getDate() === dd && dist < perto) { perto = dist; ano = y; } } return ano; };
+    const refDe = n => { const el = n.parentElement.closest('[data-ref]'), r = el && /^(\d{2})\/(\d{2})\/(\d{4})/.exec(el.dataset.ref || ''), d = r ? new Date(+r[3], +r[2] - 1, +r[1], 12) : new Date(); d.setHours(12, 0, 0, 0); return d; };
     const diaSemana = raiz => {   // toda data da Obra ganha o dia da semana na frente (May 18:36: "pra me localizar e lançar retroativo")
       const w = document.createTreeWalker(raiz, NodeFilter.SHOW_TEXT, { acceptNode: n => n.parentElement && !n.parentElement.closest('textarea, input, script, style, .ob-fonte') ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT }), lst = [];
       while (w.nextNode()) lst.push(w.currentNode);
-      lst.forEach(n => { const t = n.data, novo = t.replace(RE_DT, (m, a, dd, mm, aa, i) => { if (+mm < 1 || +mm > 12 || +dd < 1 || +dd > 31 || /(dom|seg|ter|qua|qui|sex|sáb)\.? ?$/i.test(t.slice(0, i + a.length))) return m; const dt = new Date(+(aa || 2026), +mm - 1, +dd); return dt.getDate() === +dd ? a + SEM[dt.getDay()] + ' ' + dd + '/' + mm + (aa ? '/' + aa : '') : m; }); if (novo !== t) n.data = novo; });
+      lst.forEach(n => { let ref = null; const t = n.data, novo = t.replace(RE_DT, (m, a, dd, mm, aa, i) => { if (+mm < 1 || +mm > 12 || +dd < 1 || +dd > 31 || /(dom|seg|ter|qua|qui|sex|sáb)\.? ?$/i.test(t.slice(0, i + a.length))) return m; const ano = aa ? +aa : anoPerto(+dd, +mm, ref = ref || refDe(n)); if (ano === null) return m; const dt = new Date(ano, +mm - 1, +dd); return dt.getDate() === +dd ? a + SEM[dt.getDay()] + ' ' + dd + '/' + mm + (aa ? '/' + aa : '') : m; }); if (novo !== t) n.data = novo; });
     };
     new MutationObserver(() => diaSemana(parede)).observe(parede, { childList: true, subtree: true });
     pinta(); arrastaAbas(parede, () => abas.findIndex(z => z.id === aba), i => { aba = abas[i].id; pinta(); }, abas.length);
