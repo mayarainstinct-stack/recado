@@ -34,6 +34,7 @@
         <button type="button" class="online-badge" id="onlineBadge" hidden aria-haspopup="true" aria-expanded="false"></button>
       </div>
       <span class="semana" id="semana" hidden></span>
+      <button class="icon-btn" id="procurar" type="button" aria-label="Procurar na conversa" title="Procurar na conversa" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button>
       <button class="icon-btn" id="mais" type="button" aria-label="Mais opções" aria-haspopup="menu" aria-expanded="false" hidden data-i="more"></button>
     </div>
     <div class="online-pop" id="onlinePop" hidden></div>
@@ -1338,7 +1339,7 @@ async function abreModelo(path) {
     st.classList.add('erro');
   }
 }
-let renderAdiado = null, renderArq = null;
+let renderAdiado = null, renderArq = null, renderItens = null;   // renderItens = a lista que está desenhada: é dela que vêm os data-i
 // v855: cabeçalho (foto + nome + cargo) do balão; o mesmo da mensagem já enviada e do balão que ainda está saindo ou falhou (antes o balão da falha perdia a foto e o nome)
 function montaQuem(g, chave) {
   const nome = document.createElement('div'); nome.className = 'quem' + (g === EU ? ' eu' : '');
@@ -1387,7 +1388,7 @@ function render(items, manterPosicao) {
       ['pause', 'ended', 'webkitendfullscreen'].forEach(ev => vendo.addEventListener(ev, solta)); document.addEventListener('fullscreenchange', solta); }
     return;
   }
-  renderAdiado = null; renderArq = FILE;
+  renderAdiado = null; renderArq = FILE; renderItens = items;
   renderizando = true; setTimeout(() => { renderizando = false; }, 100);
   // áudio tocando (ou baixando depois do toque) passa inteiro pro balão novo: tirar e pôr de volta na mesma tarefa não pausa.
   // Vale pra todo redesenho (poll, excluir, envio, antigas), não só o do poll.
@@ -1416,7 +1417,7 @@ function render(items, manterPosicao) {
     feed.append(e); recolocaPendentes(); return;
   }
   if (inicio > 0) { const mais = document.createElement('div'); mais.className = 'day'; mais.textContent = '↑ role pra ver as antigas'; feed.append(mais); }
-  else if (/CAIXA-DE-ENTRADA/.test(FILE || '')) { const b = document.createElement('button'); b.type = 'button'; b.className = 'ver-antes'; b.textContent = '↑ ver dias anteriores'; b.onclick = () => { menu.hidden = true; painel.hidden = false; abreGeralAntiga({ nome: 'Dias anteriores' }); }; feed.append(b); }   // a Geral antiga mora aqui, no topo da conversa (May 16:55 "dilui ela", Sigma 17:03): abre o fichário e o voltar traz de volta pra Geral
+  else if (/CAIXA-DE-ENTRADA/.test(FILE || '')) { const b = document.createElement('button'); b.type = 'button'; b.className = 'ver-antes'; b.textContent = '↑ ver dias anteriores'; b.onclick = verDiasAnteriores; feed.append(b); }   // a Geral antiga mora aqui, no topo da conversa (May 16:55 "dilui ela", Sigma 17:03): abre o fichário e o voltar traz de volta pra Geral
   let ultDia = 0;   // separador de dia só avança: agente com relógio em UTC não faz "05/11 → 04/11 → 05/11"
   items.forEach((it, i) => {
     if (i < inicio && !fixasI.includes(i)) return;
@@ -2840,6 +2841,109 @@ feed.addEventListener('scroll', () => {
     setTimeout(() => { carregandoAntigas = false; }, 300);
   }
 });
+// ---- Procurar na conversa (U1, v865): só o que já está na memória (lastItems), sem rede. A Geral antiga continua em "Dias anteriores".
+const CB_MIN = 2, CB_LOTE = 60;   // desenha de 60 em 60: "de" na Geral inteira travava o celular
+const verDiasAnteriores = () => { menu.hidden = true; painel.hidden = false; abreGeralAntiga({ nome: 'Dias anteriores' }); };
+const cbLimpa = s => String(s || '').replace(/\*\*|`|⟪|⟫/g, '').replace(/\s+/g, ' ').trim();   // sem a marcação crua, e frase quebrada em 2 linhas continua achável
+const cbQuem = it => String(it.semNome ? SEM_NOME.nome : nomeCita(it)).replace(/\s*\(PC\d\)\s*$/i, '');
+// Identidade da mensagem: a posição muda quando chega mensagem (ou o arquivador tira as de cima), então o toque no resultado procura por isto
+const cbId = it => chaveDe(it) + '|' + (it.audio || it.foto || (it.arquivo && it.arquivo.caminho) || '') + '|' + (it.text || '');
+function cbIndice(items, r) {
+  const i = items.indexOf(r.it); if (i >= 0) return i;
+  const iguais = []; items.forEach((x, n) => { if (cbId(x) === r.k) iguais.push(n); });
+  return iguais.length ? iguais[Math.min(r.n, iguais.length - 1)] : -1;
+}
+function cbAcha(items, termo) {   // mais recente primeiro
+  const q = SEM_ACENTO(cbLimpa(termo)); if (q.length < CB_MIN) return [];
+  const res = [], vistos = {};   // vistos: entre mensagens idênticas, n diz qual é, contando do começo
+  items.forEach(it => {
+    const texto = cbLimpa(it.text), fala = cbLimpa(it.transcricao), quem = cbQuem(it);
+    const campo = SEM_ACENTO(texto).includes(q) ? 'texto' : SEM_ACENTO(fala).includes(q) ? 'fala' : SEM_ACENTO(quem + (it.from === 'may' ? ' May' : '')).includes(q) ? 'quem' : '';
+    if (!campo) return;
+    const k = cbId(it), n = vistos[k] || 0; vistos[k] = n + 1;
+    res.push({ it, k, n, quem, campo, trecho: campo === 'fala' ? fala : texto || fala || (it.fotos && it.fotos.length > 1 ? 'Álbum de fotos' : it.foto ? (/\.(mp4|mov|webm)$/i.test(it.foto) ? 'Vídeo' : 'Foto') : it.audio ? 'Áudio' : it.arquivo ? it.arquivo.rotulo || 'Arquivo' : '') });
+  });
+  return res.reverse();
+}
+// Pedaço em volta do achado: [antes, achado, depois]. ix leva a posição sem acento de volta pra posição no texto original.
+function cbTrecho(s, termo, antes = 30, depois = 80) {
+  const q = SEM_ACENTO(cbLimpa(termo)), ix = []; let n = '';
+  for (let i = 0; i < s.length; i++) { const c = SEM_ACENTO(s[i]); n += c; for (let k = 0; k < c.length; k++) ix.push(i); }
+  const p = q ? n.indexOf(q) : -1, meioDeEmoji = i => /[\uDC00-\uDFFF]/.test(s[i] || '');
+  const de = p < 0 ? 0 : ix[p], ate = p < 0 ? 0 : ix[p + q.length - 1] + 1;
+  let a = Math.max(0, de - antes), z = Math.min(s.length, ate + depois);
+  if (meioDeEmoji(a)) a--; if (meioDeEmoji(z)) z++;
+  return [(a > 0 ? '…' : '') + s.slice(a, de), s.slice(de, ate), s.slice(ate, z) + (z < s.length ? '…' : '')];
+}
+let cbAberta = null;   // { arq, fecha } da busca aberta
+const procurar = document.getElementById('procurar');
+// A lupa só existe com conversa aberta e sem painel por cima; trocou de conversa ou abriu o painel, a busca fecha junto
+function sincLupa() {
+  const painelAberto = !document.getElementById('painel').hidden;
+  procurar.hidden = !FILE || painelAberto;
+  if (cbAberta && (cbAberta.arq !== FILE || painelAberto)) cbAberta.fecha();
+}
+new MutationObserver(sincLupa).observe(document.getElementById('painel'), { attributes: true, attributeFilter: ['hidden'] });
+function cbVai(r, arq) {
+  if (FILE !== arq) return;
+  const i = cbIndice(lastItems, r);
+  if (i < 0) { showNote('Essa mensagem mudou ou saiu da conversa. Procure de novo.', true); return; }
+  carregandoAntigas = true; setTimeout(() => { carregandoAntigas = false; }, 600);   // chegar perto do topo não pode carregar mais antigas e redesenhar por cima do destaque
+  const acha = () => feed.querySelector('.msg[data-i="' + i + '"]');
+  if (i < inicio || renderItens !== lastItems || !acha()) {
+    janela = Math.max(janela, lastItems.length - i + 5);   // as 5 de cima dão o contexto
+    render(lastItems, true);
+    if (renderAdiado) { showNote('Tem um vídeo tocando. Pause o vídeo e procure de novo.', true); return; }   // o redesenho espera o vídeo: os balões na tela ainda são os de antes
+  }
+  const el = acha();
+  if (!el) { showNote('Não deu para mostrar essa mensagem aqui. Ela é de ' + (r.it.day || 'antes') + (r.it.time ? ' às ' + r.it.time : '') + ': role a conversa até lá.', true); return; }
+  const caixa = el.getBoundingClientRect(), f = feed.getBoundingClientRect();
+  grudado = false;   // foto que termina de carregar não pode puxar a tela de volta pro fim
+  feed.scrollTop += caixa.top - f.top - Math.max(8, (feed.clientHeight - caixa.height) / 2);   // no meio; balão maior que a tela começa no alto
+  el.classList.remove('cb-pisca'); void el.offsetWidth; el.classList.add('cb-pisca'); setTimeout(() => el.classList.remove('cb-pisca'), 1200);
+}
+function abreBuscaConversa() {   // mesmo jeito da busca do Estúdio: campo no alto, resultado 200 ms depois de parar de digitar
+  if (!FILE || cbAberta) return;
+  const arq = FILE, ov = elD('div', 'fixa-pop tm-busca-pop cb-pop'), card = elD('div', 'pp-card tm-busca-card cb-card'), cx = elD('input', 'tm-busca-in'), xb = elD('button', 'pp-x'), res = elD('div', 'tm-busca-res sem-maiusc'), vv = window.visualViewport;   // sem-maiusc: o trecho é a mensagem como foi escrita
+  let t;
+  cx.type = 'search'; cx.placeholder = 'Procurar na conversa'; cx.enterKeyHint = 'search'; cx.autocomplete = 'off'; cx.setAttribute('aria-label', 'Procurar na conversa'); xb.type = 'button'; xb.innerHTML = icone('close'); xb.setAttribute('aria-label', 'Fechar');
+  const cabe = () => { if (!vv) return; ov.style.top = vv.offsetTop + 'px'; ov.style.height = vv.height + 'px'; ov.style.bottom = 'auto'; };
+  const fecha = () => { clearTimeout(t); if (vv) { vv.removeEventListener('resize', cabe); vv.removeEventListener('scroll', cabe); } ov.remove(); cbAberta = null; };
+  const antigas = () => {   // a Geral só tem o recente na memória: sem isto "Nada com…" parecia que a mensagem sumiu
+    if (arq !== GERAL.arq) return;
+    const d = elD('div', 'cb-antigas'), b = elD('button', 'cb-botao', 'Ver dias anteriores'); b.type = 'button'; b.onclick = () => { fecha(); verDiasAnteriores(); };
+    d.append(elD('p', 'cb-dica', 'A busca não alcança os dias anteriores.'), b); res.append(d);
+  };
+  const cartao = (r, termo) => {
+    const b = elD('button', 'cb-it'), topo = elD('span', 'cb-topo'), tx = elD('span', 'cb-tx'), [a, m, z] = cbTrecho(r.trecho, termo);
+    b.type = 'button';
+    const nome = elD('span', 'cb-quem'); if (r.campo === 'quem') nome.append(elD('b', 'cb-achou', r.quem)); else nome.textContent = r.quem;
+    topo.append(nome, elD('span', 'cb-quando', ((r.it.day || '') + ' ' + (r.it.time || '')).trim()));
+    if (r.campo === 'fala') tx.append('Áudio: ');
+    tx.append(a); if (m) tx.append(elD('b', 'cb-achou', m)); tx.append(z);
+    b.append(topo, tx);
+    b.onclick = () => { const teclado = document.activeElement === cx; cx.blur(); fecha(); setTimeout(() => cbVai(r, arq), teclado ? 300 : 0); };   // com o teclado aberto a conversa ainda está baixinha: espera ele descer pra centralizar
+    return b;
+  };
+  const mostra = () => {
+    const termo = cx.value.trim(); res.replaceChildren(); res.scrollTop = 0;
+    if (cbLimpa(termo).length < CB_MIN) { res.append(elD('p', 'cb-dica', 'Digite pelo menos 2 letras. Procura no texto, nos áudios e no nome de quem falou.')); return; }
+    if (!lastItems.length) { res.append(elD('p', 'cb-dica', 'A conversa ainda não carregou. Espere um instante e digite de novo.')); return; }
+    const achados = cbAcha(lastItems, termo);
+    if (!achados.length) { res.append(elD('p', 'cb-dica', 'Nada com "' + termo + '".')); antigas(); return; }
+    let feitos = 0;
+    const lista = elD('div', 'cb-lista'), mais = elD('button', 'cb-botao', 'Mostrar mais'); mais.type = 'button';
+    const lote = () => { achados.slice(feitos, feitos + CB_LOTE).forEach(r => lista.append(cartao(r, termo))); feitos = Math.min(achados.length, feitos + CB_LOTE); if (feitos >= achados.length) mais.remove(); };
+    mais.onclick = lote;
+    res.append(elD('p', 'cb-dica', achados.length === 1 ? '1 mensagem' : achados.length + ' mensagens'), lista, mais); lote(); antigas();
+  };
+  cx.oninput = () => { clearTimeout(t); t = setTimeout(mostra, 200); };
+  cx.onkeydown = e => { if (e.key === 'Enter') { clearTimeout(t); mostra(); cx.blur(); } else if (e.key === 'Escape') { e.stopPropagation(); fecha(); } };
+  xb.onclick = fecha; ov.onclick = e => { if (e.target === ov) fecha(); };
+  cbAberta = { arq, fecha };
+  card.append(xb, cx, res); ov.append(card); document.body.append(ov); cabe(); if (vv) { vv.addEventListener('resize', cabe); vv.addEventListener('scroll', cabe); } mostra(); cx.focus();
+}
+procurar.onclick = abreBuscaConversa;
 // ---- Responder igual WhatsApp: arrastar o balão pra direita, segurar 0,6 s, dois toques, ou dois cliques no computador
 let respondendo = null;
 const citando = document.getElementById('citando');
@@ -3417,7 +3521,7 @@ btnNotif.onclick = async () => {
 };
 
 function askToken() {
-  form.hidden = true; mais.hidden = true; menu.hidden = true; lista.hidden = true; novaBtn.hidden = true; voltar.hidden = true; logoEl.hidden = false; tituloEl.textContent = nomeApp(); FILE = null; feed.hidden = false;
+  form.hidden = true; mais.hidden = true; menu.hidden = true; lista.hidden = true; novaBtn.hidden = true; voltar.hidden = true; logoEl.hidden = false; tituloEl.textContent = nomeApp(); FILE = null; feed.hidden = false; sincLupa();
   feed.replaceChildren(document.getElementById('setup-tpl').content.cloneNode(true));
   document.getElementById('salvar-token').onclick = async () => {
     token = document.getElementById('token').value.trim(); if (!token) return;
@@ -3578,7 +3682,7 @@ function desenhaLista() {
   });
 }
 function mostraLista() { if (!gravador) soltaMicStream();   // saiu da conversa: solta o microfone
-  FILE = null; API = null; nomeConv = ''; fotoConv = ''; logoEl.style.backgroundImage = ''; convAv.style.backgroundImage = ''; convAv.hidden = true;
+  FILE = null; sincLupa(); API = null; nomeConv = ''; fotoConv = ''; logoEl.style.backgroundImage = ''; convAv.style.backgroundImage = ''; convAv.hidden = true;
   voltar.hidden = true; logoEl.hidden = false; tituloEl.textContent = nomeApp();
   pintaSelo(document.getElementById('selo-geral'), 0); feed.hidden = true; fixaEl.hidden = true; form.hidden = true; citando.hidden = true; desce.hidden = true; lista.hidden = false; novaBtn.hidden = false;
   mostraFazendo(''); showNote(''); menu.hidden = true; onlineBadge.hidden = true; onlinePop.hidden = true; cancelAnimationFrame(anelQuadro); anelValor = 0; anelDesenha(0); semanaEl.hidden = false;   // troca de conversa: anel volta a 0 e enche de novo
@@ -3595,7 +3699,7 @@ function abrir(c) {
   irGeral.hidden = c.arq === GERAL.arq; abreMenu.hidden = c.arq !== GERAL.arq; if (!diagDeLink) sincTrab();   // Trabalho é só trabalho; Casa juntada na Geral (pedido dela, 02/11/2026)
   if (typeof ocultosConversa !== 'undefined') ocultosConversa = null;
   if (!diagDeLink) document.body.classList.toggle('na-geral', c.arq === GERAL.arq);   // a Geral tem cara de casa (grafite, gamer); o Trabalho fica simples e sério (May, 07/11/2026 12:00)
-  FILE = c.arq; API = apiDe(c.arq); nomeConv = c.nome; fotoConv = c.foto || (conversas.find(x => x.arq === c.arq) || {}).foto || '';
+  FILE = c.arq; sincLupa(); API = apiDe(c.arq); nomeConv = c.nome; fotoConv = c.foto || (conversas.find(x => x.arq === c.arq) || {}).foto || '';
   logoEl.style.backgroundImage = ''; convAv.style.backgroundImage = ''; convAv.hidden = true;
   if (fotoConv) fotoUrl(fotoConv).then(u => { if (FILE === c.arq) { logoEl.style.backgroundImage = 'url(' + u + ')'; convAv.style.backgroundImage = 'url(' + u + ')'; convAv.hidden = false; } }).catch(() => {});
   else if (c.arq === GERAL.arq) { logoEl.style.backgroundImage = convAv.style.backgroundImage = 'url(' + FOTO_GERAL + ')'; convAv.hidden = false; }
