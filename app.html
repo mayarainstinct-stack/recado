@@ -3701,7 +3701,10 @@ const ICONE_LIMPO = {
 // ícones do Menu do Trabalho: mesmo traço limpo do ICONE_LIMPO, sem fundo (May 09/11: "o ícone e já o fundo branco do botão")
 // Carregamento (May 09/11/2026 10:12): a tela aparece JUNTA, já no layout final, com blocos cinza; o valor entra e anima do zero até o que veio do JSON. Sem tela vazia esperando.
 // #569: carrossel que desliza de lado: a classe rola-mais (degradê na borda direita) fica ligada enquanto há mais pra ver e some no fim
-function sinalRolagem(el) { const f = () => el.classList.toggle('rola-mais', el.scrollWidth - el.scrollLeft - el.clientWidth > 4); el.addEventListener('scroll', f, { passive: true }); window.addEventListener('resize', f); requestAnimationFrame(() => requestAnimationFrame(f)); }
+let visMetro = null;   // um ouvinte só do metrônomo: o da abertura anterior da Música sai antes de entrar o novo (D10)
+const ROLAGENS = new Map();   // ouvinte de resize -> carrossel: sai quando o carrossel sai da tela, senão segura a tela antiga na memória (D10, 28/12/2026)
+function soltaRolagens() { ROLAGENS.forEach((el, r) => { if (!el.isConnected) { window.removeEventListener('resize', r); ROLAGENS.delete(r); } }); }
+function sinalRolagem(el) { const f = () => el.classList.toggle('rola-mais', el.scrollWidth - el.scrollLeft - el.clientWidth > 4); const r = () => { if (el.isConnected) f(); else soltaRolagens(); }; soltaRolagens(); ROLAGENS.set(r, el); el.addEventListener('scroll', f, { passive: true }); window.addEventListener('resize', r); requestAnimationFrame(() => requestAnimationFrame(f)); }
 const skCarga = (n = 5) => { const p = elD('p', 'p-nota sk'); for (let i = 0; i < n; i++) p.append(elD('i')); p.setAttribute('aria-busy', 'true'); return p; };
 function contaAte(el, txt) {   // 1.014 -> sobe de 0 a 1.014 (versão como 1.0.362 não anima)
   txt = String(txt); const m = txt.match(/\d[\d.]*/);
@@ -6486,7 +6489,7 @@ function abreMusica(m) {
       let dd = 0; while (dd < n - 1 && c[dd] > c[dd + 1]) dd++; let mx = -1, mp = -1; for (let i = dd; i < n; i++) if (c[i] > mx) { mx = c[i]; mp = i; }
       if (mp < 1 || mp >= n - 1) return -1; const a = (c[mp - 1] + c[mp + 1] - 2 * c[mp]) / 2, bb = (c[mp + 1] - c[mp - 1]) / 2; return sr / (a ? mp - bb / (2 * a) : mp);
     };
-    document.addEventListener('visibilitychange', () => { if (!som) return; if (document.hidden) { som.oculto = { ac: som.ac.currentTime, ms: Date.now() }; return; } const o = som.oculto; som.oculto = null; if (o && (som.ac.state !== 'running' || som.ac.currentTime - o.ac < (Date.now() - o.ms) / 1000 - 1)) { try { store.set('mus-metro-cortou', '1'); } catch (e) {} paraMetro(); if (aba === 'pratica') pinta(); } });   // o iPhone parou o som com a tela bloqueada: avisa na aba
+    document.removeEventListener('visibilitychange', visMetro); document.addEventListener('visibilitychange', visMetro = () => { if (!som) return; if (document.hidden) { som.oculto = { ac: som.ac.currentTime, ms: Date.now() }; return; } const o = som.oculto; som.oculto = null; if (o && (som.ac.state !== 'running' || som.ac.currentTime - o.ac < (Date.now() - o.ms) / 1000 - 1)) { try { store.set('mus-metro-cortou', '1'); } catch (e) {} paraMetro(); if (aba === 'pratica') pinta(); } });   // o iPhone parou o som com a tela bloqueada: avisa na aba
     const PEND_MUS = 'mus-grav-pend', memGrav = new Map(), subindo = new Set(), pendMus = () => { try { return JSON.parse(store.get(PEND_MUS) || '[]'); } catch (e) { return []; } }, poePend = l => store.set(PEND_MUS, l.length ? JSON.stringify(l) : '');
     const tam = n => n >= 1048576 ? (n / 1048576).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB', mmss = s => Math.floor(s / 60) + ':' + pad(s % 60);
     const juntaWav = async blobs => {   // plano B (pause falhou no aparelho): cada retomada é uma parte; junta tudo num WAV mono 22 kHz, nada se perde
