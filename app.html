@@ -7852,7 +7852,15 @@ function abrePolaroid(fotos, n, dia) {
   x.type = 'button'; x.setAttribute('aria-label', 'Fechar'); x.innerHTML = icone('close'); x.setAttribute('aria-label', 'Fechar'); card.append(x, im, data, leg, cont); ov.append(card);
   const semMov = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const mostra = (k, dir) => {
-    n = k; const fo = fotos[n]; fotoUrl(fo.arq).then(u => { im.src = u; }).catch(() => {});
+    n = k; const fo = fotos[n];
+    // a foto antiga sai já (senão fica embaixo da legenda nova); a altura dela segura o cartão até a outra chegar
+    im.style.minHeight = (im.offsetHeight || 0) ? im.offsetHeight + 'px' : '38dvh'; im.removeAttribute('src'); leg.onclick = null;
+    const falha = msg => { if (n !== k) return; im.removeAttribute('src'); leg.textContent = msg + (fo.legenda ? ' · ' + fo.legenda : ''); leg.hidden = false; };
+    im.onload = () => { im.style.minHeight = ''; };
+    im.onerror = () => { registraErro('obra: abrir foto', 'a foto não abriu: ' + fo.arq); falha('Essa foto não abriu: o arquivo pode estar estragado.'); };
+    fotoUrl(fo.arq).then(u => { if (n === k) im.src = u; }).catch(e => { if (n !== k) return;
+      if (e && e.status === 404) { falha('Essa foto foi apagada.'); return; }
+      falha(msgCatch('obra: abrir foto', e, 'abrir a foto') + ' Toca aqui pra tentar de novo.'); leg.onclick = () => mostra(k); });
     data.textContent = dia.data + (dia.titulo ? ' · ' + dia.titulo : ''); leg.textContent = fo.legenda || ''; leg.hidden = !fo.legenda; cont.textContent = fotos.length > 1 ? (n + 1) + ' de ' + fotos.length : '';
     if (dir && !semMov && card.animate) card.animate([{ transform: 'translateX(' + (dir * 70) + '%) rotate(' + (dir * 6) + 'deg)' }, { transform: 'rotate(-1.5deg)' }], { duration: 300, easing: 'cubic-bezier(.2,.8,.2,1)' });
   };
