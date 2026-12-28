@@ -4752,7 +4752,7 @@ const dpCopiaGuardar = c => { try { store.set(DP_COPIA, JSON.stringify(c)); } ca
 async function dpBusca(copia) {   // lê o que existe: 2 arquivos de cadastro e 3 listagens de pasta primeiro, depois só os arquivos que a listagem mostrou
   const a = {}, ruim = {}, lista = {}, falhas = [], velhos = [], falhaArq = {}, cadFalta = [];
   const le = async (arq, cad) => {
-    try { const t = await (await apiOk(apiDe(arq), RAW)).text(); try { a[arq] = JSON.parse(t); } catch (e) { ruim[arq] = true; } }
+    try { const t = await (await apiOk(apiDe(arq), RAW)).text(); try { a[arq] = JSON.parse(t); } catch (e) { ruim[arq] = true; registraErro('diagnóstico: arquivo com defeito', new Error('JSON inválido em ' + arq)); } }
     catch (e) {
       if (e.status === 404) { if (cad === 'cfg') return; if (cad) { cadFalta.push(arq); if (copia && copia.a[arq] !== undefined) { a[arq] = copia.a[arq]; velhos.push(arq); } } return; }   // 404 = o arquivo não existe; no cadastro, usa a cópia guardada
       const c = dpCausa(e); falhas.push(c); if (copia && copia.a[arq] !== undefined) { a[arq] = copia.a[arq]; velhos.push(arq); } else falhaArq[arq] = c;
@@ -4795,7 +4795,7 @@ function dpMonta(raw) {
   const todos = todosIds.map(id => { const rg = dia && (dia.pcs || []).find(x => x.pc === id); return { id, apel: apel[id] || (rg && rg.papel) || '', cor: DP_COR[id] || DP_NEUTRA }; });
   let aviso = raw.causa ? dpFrase(raw.causa, raw.temCopia ? raw.quando : 0) : raw.usouCopiaCad ? 'O cadastro dos computadores não foi encontrado: mostrando a cópia de ' + dpDataHora(raw.quando) + '.' : '';
   if (!ids.length) return { vazio: true, pcs: [], dia, lido: Date.now(), aviso, causa: raw.causa, cadastrados: 0, cfg, todos };
-  const pcs = ids.map(id => {
+  const pcs = ids.map(id => { try {
     const cam = { med: DP_BASE + 'medido/' + id + '.json', uso: DP_BASE + 'coleta/' + id + '/uso.json', his: DP_BASE + 'historico/' + id + '.json' };
     const reg = dia && (dia.pcs || []).find(x => x.pc === id), cp = cfg.pcs[id] || {}, p = { id, rot: cp.nome || id, cor: cp.cor || DP_COR[id] || DP_NEUTRA, reg, nome: cp.apelido || apel[id] || (reg && reg.papel) || '', inv: {}, med: null, uso: null, hist: null };
     p.med = a[cam.med] ? dpLimpa(a[cam.med], p.inv) : null; p.uso = a[cam.uso] ? dpLimpa(a[cam.uso], p.inv) : null; p.hist = a[cam.his] ? dpLimpa(a[cam.his], p.inv) : null;
@@ -4813,15 +4813,19 @@ function dpMonta(raw) {
     p.tsr = p.med ? mm : p.ts;   // hora de referência do selo e da saúde: a da medição quando há medição; só sem medição vale a da coleta (e aí o selo diz Coleta)
     p.selo = p.corrompido ? 'falha' : p.semLeitura ? 'leitura' : !p.ts ? 'sem' : dpH(p.tsr) <= DP_HORAS_EM_DIA ? 'dia' : 'velha';
     p.saude = dpSaude(p); return p;
-  });
+  } catch (e) { e.message = 'computador ' + id + ': ' + e.message; throw e; } });
   if (raw.causa && !raw.temCopia && pcs.some(p => p.med || p.uso)) aviso = dpFrase(raw.causa, 0, true);   // leu uma parte: não diz que nada foi guardado
   const res = { pcs, dia, lido: raw.emCopia ? 0 : Date.now(), aviso, causa: raw.causa, causaTxt: raw.causa ? (DP_CAUSA_TXT[raw.causa] || DP_CAUSA_TXT.rede)[0] : '', copiaEm: raw.quando, cadastrados: ids.length, cfg, todos };
   res.al = dpGeraAlertas(pcs, cfg, res); return res;
 }
+let dpCfgGravada = null;   // o último config.json que este aparelho gravou: a leitura que já estava no ar não pode trazer o antigo de volta
+function dpCfgAplica(raw, novo) { raw.a[DP_CFG] = novo; if (raw.ruim) delete raw.ruim[DP_CFG]; if (raw.falhaArq) delete raw.falhaArq[DP_CFG]; raw.velhos = (raw.velhos || []).filter(x => x !== DP_CFG); return raw; }
 function dpCarrega() {
   if (dpCarga) return dpCarga;
   dpCarga = (async () => {
-    const raw = await dpBusca(dpCopiaLer()); dpRawUlt = raw; const d = dpMonta(raw);
+    const antes = dpCfgGravada, raw = await dpBusca(dpCopiaLer());
+    if (dpCfgGravada !== antes) { dpCfgAplica(raw, dpCfgGravada); const cp = dpCopiaLer(); if (cp) { cp.a[DP_CFG] = dpCfgGravada; dpCopiaGuardar(cp); } }
+    dpRawUlt = raw; const d = dpMonta(raw);
     if (d.vazio && raw.causa) d.aviso = dpFrase(raw.causa, 0); else if (d.vazio) d.aviso = raw.semCad ? 'O cadastro dos computadores não foi encontrado no repositório, e este aparelho ainda não guardou nenhuma cópia dele. Quando o cadastro voltar, toque em Atualizar.' : 'Nenhum computador cadastrado ainda.';
     dpDados = d; return d;
   })().finally(() => { dpCarga = null; });
@@ -5333,6 +5337,9 @@ function dpCsvLinhas(txt, nomeArq) {   // hora;cpu;ram_livre_gb;c_livre_gb;... (
   });
   return out;
 }
+const DP_CSV_VALE = 5 * 6e4;   // a coleta muda de 5 em 5 minutos: leitura mais velha que isso é refeita
+const dpCsvChave = pcs => dpCsvArqs(pcs).map(a => a.arq).join();
+const dpCsvVelho = pcs => !dpCsv || Date.now() - dpCsv.quando > DP_CSV_VALE || dpCsv.arqs !== dpCsvChave(pcs);   // também relê quando os arquivos mudam (virou o dia, entrou outro computador)
 const dpCsvArqs = pcs => { const hoje = dpDiaMs(Date.now()), ar = []; pcs.forEach(p => { if (p.conflito || !(p.uso || p.tUso || p.ruimUso)) return; [hoje - 864e5, hoje].forEach(d => ar.push({ pc: p.id, arq: DP_BASE + 'coleta/' + p.id + '/' + dpCsvNome(d) })); }); return ar; };
 function dpCsvDeCopia(pcs) {   // abre na hora com o que este aparelho guardou
   const cp = dpCsvCopia(), itens = {}; let tem = false;
@@ -5347,7 +5354,7 @@ async function dpCsvBusca(pcs) {
   }));
   const todos = Object.assign({}, cp, novo), chaves = Object.keys(todos).sort((a, b) => todos[b].q - todos[a].q).slice(0, 12), fim = {}; chaves.forEach(k => { fim[k] = todos[k]; });
   try { store.set(DP_CSV, JSON.stringify(fim)); } catch (e) {}
-  return { itens, carregando: false };
+  return { itens, carregando: false, quando: Date.now(), arqs: dpCsvChave(pcs) };
 }
 function dpHJanela() {   // { modo: 'hora'|'dia', ini, fim, dias[], rot, erro }
   const agora = Date.now(), hoje = dpDiaMs(agora);
@@ -5394,6 +5401,7 @@ function dpHSerie(p, g, jan) {   // { pts: [{ x, y, rot, src }], nada, ultima }
     dpCsvArqs([p]).forEach(a => { const it = dpCsv && dpCsv.itens[a.arq]; if (!it) return; if (it.falha) falhas.push(it.falha); if (it.velho) vel.push(it); if (it.t) dpCsvLinhas(it.t, a.arq).forEach(l => pts.push(l)); });
     if (!pts.length && falhas.length) return { pts: [], nada: dpMin1((DP_CAUSA_TXT[falhas[0]] || DP_CAUSA_TXT.rede)[0]) + ' (não foi possível ler a coleta de 5 minutos agora; isso não é problema do PC)', falhaCsv: true };
     if (!pts.length && dpCsv && dpCsv.carregando) return { pts: [], nada: 'lendo a coleta de 5 minutos…' };
+    if (!pts.length && dpCsv && dpCsv.erro) return { pts: [], nada: 'o app não conseguiu montar a coleta de 5 minutos (o erro ficou guardado no Diagnóstico do app); toque em Atualizar para tentar de novo', falhaCsv: true };
     const out = [];
     pts.sort((a, b) => a.x - b.x).forEach(l => {
       if (l.x < jan.ini || l.x > jan.fim) return;
@@ -5484,6 +5492,7 @@ function dpHistorico(pcs, dados) {
   if (!dpHDe) { const h = dpDiaMs(Date.now()); dpHDe = dpIsoDia(h - 6 * 864e5); dpHAte = dpIsoDia(h); }
   const hojeIso = dpIsoDia(Date.now());
   const desenha = () => {
+    if (dpHPc !== 'todos' && !pcs.some(x => x.id === dpHPc)) dpHPc = 'todos';   // o computador escolhido saiu do diagnóstico
     per.replaceChildren(...[['24h', '24 horas', '24 h'], ['7d', '7 dias', '7 dias'], ['30d', '30 dias', '30 dias'], ['per', 'Personalizado', 'Outro']].map(([k, t, curto]) => { const b = elD('button', 'dp-segb' + (dpHPer === k ? ' on' : '')); b.append(elD('span', 'dp-sl', t), elD('span', 'dp-sc', curto)); b.setAttribute('aria-label', k === 'per' ? 'Período personalizado' : t); b.type = 'button'; b.setAttribute('aria-pressed', String(dpHPer === k)); b.onclick = () => { dpHPer = k; desenha(); }; return b; }));
     cps.replaceChildren(...[['todos', 'Todos']].concat(pcs.map(x => [x.id, x.id])).map(([id, t]) => { const x = pcs.find(q => q.id === id), on = dpHPc === id, b = elD('button', 'dp-chip' + (on ? ' on' : '') + (x && !(x.med || x.uso) ? ' sem' : ''), t); b.type = 'button'; if (x) { b.style.setProperty('--pc', x.cor); b.dataset.pc = id; b.title = x.nome || id; } else b.style.setProperty('--pc', '#8B5CF6'); b.setAttribute('aria-pressed', String(on)); b.onclick = () => { dpHPc = id; desenha(); }; return b; }));
     pers.replaceChildren(); pers.hidden = dpHPer !== 'per';
@@ -5495,11 +5504,11 @@ function dpHistorico(pcs, dados) {
     info.textContent = jan.erro ? '' : jan.rot + (jan.modo === 'hora' ? '. Cada ponto é uma coleta de 5 em 5 minutos.' : '. Cada ponto é um dia do resumo diário.');
     cor.replaceChildren();
     if (jan.erro) { const v = elD('div', 'dp-indisp'); v.append(elD('h3', '', 'Período inválido'), elD('p', '', jan.erro)); cor.append(v); return; }
-    if (jan.modo === 'hora' && !dpCsv && !dpCsvCarga) {
-      dpCsv = dpCsvDeCopia(sel) || { itens: {}, carregando: true };
-      dpCsvCarga = dpCsvBusca(pcs).then(r => { dpCsv = r; }).catch(() => { dpCsv = { itens: {}, carregando: false, erro: true }; }).finally(() => { dpCsvCarga = null; if (dpArea === 'hist' && w.isConnected) desenha(); });
+    if (jan.modo === 'hora' && !dpCsvCarga && dpCsvVelho(pcs)) {
+      dpCsv = dpCsvDeCopia(pcs) || { itens: {}, carregando: true };
+      dpCsvCarga = dpCsvBusca(pcs).then(r => { dpCsv = r; }).catch(e => { registraErro('diagnóstico: montar a coleta de 5 minutos', e); dpCsv = { itens: {}, carregando: false, erro: true, quando: Date.now(), arqs: dpCsvChave(pcs) }; }).finally(() => { dpCsvCarga = null; if (dpArea === 'hist' && w.isConnected) desenha(); else if (dpArea === 'hist') dpDesenha(true); });
     }
-    if (jan.modo === 'hora' && dpCsv && dpCsv.carregando) info.textContent += ' Atualizando a coleta de 5 minutos…';
+    if (jan.modo === 'hora' && dpCsv) info.textContent += dpCsv.carregando || dpCsvCarga ? ' Atualizando a coleta de 5 minutos…' : ' Coleta lida às ' + horaDe(dpCsv.quando) + '.';
     const avs = elD('details', 'dp-avisos'), aviso2 = t => avs.append(elD('p', 'dp-aviso', t));
     sel.forEach(p => {
       if (p.velho && dados.causa) aviso2(p.id + ': ' + dados.causaTxt + '; mostrando a última cópia guardada neste aparelho (' + dpDataHora(dados.copiaEm) + ').');
@@ -5537,6 +5546,8 @@ const DP_FERR_INDISP = [
   ['Instalar driver', 'Indisponível: instalar driver por aqui ainda não está ligado. A ferramenta de atualizações de drivers só lista o que o Windows Update oferece; a instalação fica com o Windows Update do próprio computador.']];
 const DP_FER_ST = { fila: 'Na fila', executando: 'Executando', concluido: 'Concluído', falhou: 'Falhou', expirado: 'Expirou', nao_autorizado: 'Não autorizado no PC' };
 let dpFPc = '', dpFDados = {}, dpFTimer = 0, dpFMsg = null, dpFConf = '', dpFVel = false;
+let dpFVivo = null;   // a área Ferramentas desenhada por último: o envio que termina redesenha ela, mesmo que seja outra da que começou
+const dpFEnviando = {};   // 'PC:ferramenta' de pedido no ar: o botão fica travado em qualquer redesenho
 const dpFMsId = id => { const m = String(id).match(/^(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)(\d\d)-/); return m ? new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]).getTime() : 0; };
 const dpFAcaoDe = it => (it.pedido && it.pedido.acao) || String(it.id).split('-')[2] || '';
 const dpFEstado = it => { const r = it.res; if (r && r.estado) return r.estado; return Date.now() - ((it.pedido && it.pedido.criado_ms) || dpFMsId(it.id)) > DP_EXPIRA_H * 36e5 ? 'expirado' : 'fila'; };
@@ -5640,14 +5651,19 @@ function dpFerramentas(pcs, dados) {
   const agenda = () => { clearTimeout(dpFTimer); const d = dpFDados[dpFPc], at = d ? d.itens.filter(dpFAtivo) : []; if (!w.isConnected || !at.length) return; const lento = at.every(i => Date.now() - ((i.res && i.res.inicio_ms) || (i.pedido && i.pedido.criado_ms) || dpFMsId(i.id)) > 10 * 6e4);   // só relê os ativos; depois de 10 min executando, mais devagar; aba escondida não lê
     dpFTimer = setTimeout(() => { if (!w.isConnected || dpArea !== 'ferr') return; if (document.hidden) agenda(); else carrega(dpFPc, true); }, (lento ? DP_FILA_SEG_LENTO : DP_FILA_SEG) * 1000); };
   const pede = async (p, f, opc, bt) => {
+    const chave = p.id + ':' + f.id; if (dpFEnviando[chave]) return; dpFEnviando[chave] = true;
     bt.disabled = true; bt.textContent = 'Enviando o pedido...'; dpFConf = '';
-    try { const ped = await dpFPedir(p, f, opc); dpFMsg = { ok: true, t: 'Pedido enviado às ' + dpFHm(ped.criado_ms) + ': ele aparece na lista abaixo, na fila, e o coletor deste computador começa até as ' + dpFHm(ped.criado_ms + DP_VOLTA_MIN * 6e4) + '.' }; }
-    catch (e) { dpFMsg = { ok: false, t: dpFTxtGrava(e) }; }
-    desenha(); const m = w.closest('.dp-main'); if (m) m.scrollTop = 0; if (dpFMsg.ok) carrega(p.id);
+    let msg;
+    try { const ped = await dpFPedir(p, f, opc); msg = { pc: p.id, ok: true, t: 'Pedido enviado às ' + dpFHm(ped.criado_ms) + ': ele aparece na lista abaixo, na fila, e o coletor deste computador começa até as ' + dpFHm(ped.criado_ms + DP_VOLTA_MIN * 6e4) + '.' }; }
+    catch (e) { registraErro('diagnóstico: enviar pedido ' + f.id + ' ao ' + p.id, e, e.status); msg = { pc: p.id, ok: false, t: dpFTxtGrava(e) }; }
+    finally { delete dpFEnviando[chave]; }
+    dpFMsg = msg; const v = dpFVivo, aVista = !!v && v.w.isConnected && dpArea === 'ferr';
+    if (aVista) { v.desenha(); if (dpFPc === p.id) { const m = v.w.closest('.dp-main'); if (m) m.scrollTop = 0; } if (msg.ok) v.carrega(p.id); }
+    if (!msg.ok && !(aVista && dpFPc === p.id)) showNote('O pedido "' + f.t + '" para o ' + p.id + ' não foi enviado. ' + msg.t, true);
   };
   const cartao = (p, f, itens) => {
     if (f.prog && p.uso.programas === false) { const v = elD('div', 'dp-fer-ac dp-fer-indisp'); v.dataset.acao = f.id; v.append(elD('b', '', f.t), elD('small', 'dp-fer-tag', 'Indisponível neste computador: a lista de programas não foi liberada neste PC.')); return v; }
-    const c = elD('div', 'dp-fer-ac'), ativo = itens.some(i => dpFAtivo(i) && dpFAcaoDe(i) === f.id); c.dataset.acao = f.id;
+    const c = elD('div', 'dp-fer-ac'), ativo = itens.some(i => dpFAtivo(i) && dpFAcaoDe(i) === f.id), indo = !!dpFEnviando[p.id + ':' + f.id]; c.dataset.acao = f.id;
     c.append(elD('b', '', f.t), elD('small', '', f.d));
     if (f.admin) c.append(elD('small', 'dp-fer-tag', f.altera ? 'Precisa de administrador e altera o computador' : 'Precisa de administrador: alguém aceita um aviso na tela do computador'));
     let vel = null;
@@ -5656,20 +5672,21 @@ function dpFerramentas(pcs, dados) {
       const cf = elD('div', 'dp-fer-conf'); cf.setAttribute('role', 'alertdialog'); cf.setAttribute('aria-label', 'Confirmar ' + f.t); cf.append(elD('b', '', 'Confirmar: ' + f.t), elD('p', '', f.conf + ' O aviso de permissão abre no computador ' + p.id + ' e alguém precisa aceitar lá.'));
       const ok = elD('button', 'dp-btn dp-btn-p', 'Confirmar e pedir'), nao = elD('button', 'dp-btn dp-btn-sec', 'Cancelar'); ok.type = nao.type = 'button'; ok.onclick = () => pede(p, f, {}, ok); nao.onclick = () => { dpFConf = ''; desenha(); }; cf.append(ok, nao); c.append(cf);
     } else {
-      const bt = elD('button', 'dp-btn dp-btn-p dp-fer-pedir', ativo ? 'Já pedido: acompanhe na lista' : 'Pedir ao computador'); bt.type = 'button'; bt.disabled = ativo; bt.setAttribute('aria-label', (ativo ? 'Já pedido: ' : 'Pedir: ') + f.t);
+      const bt = elD('button', 'dp-btn dp-btn-p dp-fer-pedir', indo ? 'Enviando o pedido...' : ativo ? 'Já pedido: acompanhe na lista' : 'Pedir ao computador'); bt.type = 'button'; bt.disabled = ativo || indo; bt.setAttribute('aria-label', (ativo ? 'Já pedido: ' : 'Pedir: ') + f.t);
       bt.onclick = () => { dpFMsg = null; if (f.altera) { dpFConf = f.id; desenha(); } else pede(p, f, vel && vel.checked ? { velocidade: true } : {}, bt); }; c.append(bt);
     }
     return c;
   };
   const relCartao = p => { const v = elD('div', 'dp-fer-ac'); v.dataset.acao = 'relatorio'; v.append(elD('b', '', 'Gerar relatório'), elD('small', '', 'PDF deste computador com identificação, hardware, estado, problemas, histórico e recomendações. Não usa o coletor: sai do que já foi medido.')); const bt = elD('button', 'dp-btn dp-btn-p', 'Gerar relatório (PDF)'); bt.type = 'button'; bt.onclick = () => dpRelatorio([p.id]); v.append(bt); return v; };   // o relatório não depende do coletor: aparece para todo computador
   const desenha = () => {
+    dpFVivo = { w, desenha, carrega };
     cps.replaceChildren(...pcs.map(x => { const on = x.id === dpFPc, b = elD('button', 'dp-chip' + (on ? ' on' : '') + (dpFMotivo(x) ? ' sem' : ''), x.id); b.type = 'button'; b.style.setProperty('--pc', x.cor); b.dataset.pc = x.id; b.setAttribute('aria-pressed', on ? 'true' : 'false'); b.onclick = () => { dpFPc = x.id; dpFMsg = null; dpFConf = ''; carrega(x.id); desenha(); }; return b; }));
     corpo.replaceChildren(); const p = pcs.find(x => x.id === dpFPc); if (!p) { corpo.append(elD('p', 'dp-nota', 'Nenhum computador cadastrado.')); return; }
     const mot = dpFMotivo(p);
     if (mot) { const v = elD('div', 'dp-indisp'); v.append(elD('h3', '', 'Indisponível neste computador'), elD('p', '', mot)); corpo.append(v); const g0 = elD('div', 'dp-fer-grade'); g0.append(relCartao(p)); corpo.append(dpSecao('Relatório', 'não usa o coletor'), g0); return; }
     const d = dpFDados[p.id] || { itens: [], quando: 0 }, itens = d.itens || [];
     corpo.append(elD('p', 'dp-nota dp-fer-info', p.id + (p.nome ? ' (' + p.nome + ')' : '') + ': coletor ligado, última coleta enviada em ' + p.uso.atualizado + '. Os pedidos entram na fila e o coletor os busca a cada ' + DP_VOLTA_MIN + ' minutos, com o computador ligado.'));
-    if (dpFMsg) { const m = elD('p', dpFMsg.ok ? 'dp-fer-ok' : 'dp-aviso', dpFMsg.t); m.setAttribute('role', dpFMsg.ok ? 'status' : 'alert'); corpo.append(m); }
+    if (dpFMsg && dpFMsg.pc === p.id) { const m = elD('p', dpFMsg.ok ? 'dp-fer-ok' : 'dp-aviso', dpFMsg.t); m.setAttribute('role', dpFMsg.ok ? 'status' : 'alert'); corpo.append(m); }
     if (d.aviso) corpo.append(elD('p', 'dp-aviso', d.aviso));
     corpo.append(dpSecao('Pedidos deste computador', itens.length ? dpVez(itens.length, 'pedido', 'pedidos') + ' (' + itens.filter(dpFAtivo).length + ' em andamento)' + (d.lendo ? ' · atualizando…' : '') : ''));
     if (!itens.length) corpo.append(elD('p', 'dp-nota', d.lendo || !d.quando && !d.aviso ? 'Lendo os pedidos deste computador…' : 'Nenhum pedido ainda. Escolha uma ferramenta abaixo.'));
@@ -5829,7 +5846,7 @@ function dpAreaAlertas(pcs, dados) {
   return w;
 }
 // ---- Configurações
-let dpCfgR = null, dpCfgMsg = null;
+let dpCfgR = null, dpCfgMsg = null, dpCfgEnviando = false;
 const dpCfgBase = cfg => cfg.ruim ? 'ilegivel' : JSON.stringify(cfg.cru || null);
 const dpCfgTxt = v => String(v).replace('.', ',');
 function dpCfgRasc(cfg, todos) {
@@ -5875,20 +5892,27 @@ const DP_CFG_GRAVA = {
 };
 const dpCfgTxtGrava = e => e.status === 404 ? 'O GitHub não achou o repositório ou a pasta do diagnóstico (a chave do app pode ter perdido o acesso a ele). As configurações não foram salvas e o que você digitou continua aqui: confira a chave nas configurações do app e toque em Guardar.'
   : e.status === 409 || e.status === 422 ? 'O GitHub recusou a gravação porque o arquivo mudou no meio do caminho (outro aparelho salvou junto). Nada foi alterado: toque em Atualizar para ver a versão salva e refaça a mudança.' : DP_CFG_GRAVA[dpCausa(e)] || DP_CFG_GRAVA.rede;
+function dpCfgJunta(velho, pcs, limites) {   // o que a tela não edita continua no arquivo: chaves extras (da raiz, de cada computador e de cada limite) e computadores que não estão na lista agora (cadastro lido pela metade)
+  const obj = x => x && typeof x === 'object' && !Array.isArray(x) ? x : {}, antes = Array.isArray(obj(velho).pcs) ? velho.pcs : [], lim = Object.assign({}, obj(obj(velho).limites));
+  Object.entries(limites).forEach(([k, v]) => { lim[k] = Object.assign({}, obj(lim[k]), v); });
+  const lista = pcs.map(p => Object.assign({}, ...antes.filter(x => obj(x).id === p.id), p)).concat(antes.filter(x => !pcs.some(p => p.id === obj(x).id)));
+  return Object.assign({}, obj(velho), { versao: 1, atualizado: dpDataHora(Date.now()), pcs: lista, limites: lim });
+}
 async function dpCfgSalvar(r, dados) {   // lê o arquivo atual (sha), recusa se mudou desde que abri, e grava pelo mesmo caminho dos pedidos da fila (contents API, PUT)
   const pcs = dados.todos.map(t => { const x = r.pcs[t.id]; return { id: t.id, nome: x.nome.trim(), apelido: x.apelido.trim(), cor: x.cor.toLowerCase(), ativo: x.ativo }; }), limites = {};
   DP_LIM.forEach(l => { limites[l.k] = { atencao: dpCfgNum(r.lim[l.k].atencao), critico: dpCfgNum(r.lim[l.k].critico) }; });
-  const novo = { versao: 1, atualizado: dpDataHora(Date.now()), pcs, limites }; let sha;
+  let novo, sha;
   try {
-    let atual = 'null';
-    try { const j = await (await apiOk(apiDe(DP_CFG))).json(); sha = j.sha; try { atual = JSON.stringify(JSON.parse(b64decode(j.content))); } catch (e) { atual = 'ilegivel'; } }
+    let atual = 'null', velho = null;
+    try { const j = await (await apiOk(apiDe(DP_CFG))).json(); sha = j.sha; try { velho = JSON.parse(b64decode(j.content)); atual = JSON.stringify(velho); } catch (e) { atual = 'ilegivel'; } }
     catch (e) { if (e.status !== 404) throw e; }
     if (atual !== r.base) return { ok: false, mudou: true, t: 'As configurações mudaram em outro aparelho desde que você abriu esta tela, então não gravei nada para não apagar a mudança dele. Toque em "Ver a versão salva", confira e refaça a sua mudança.' };
+    novo = dpCfgJunta(velho, pcs, limites);
     await apiOk(apiDe(DP_CFG), { method: 'PUT', body: JSON.stringify({ message: 'Diagnóstico Pro: configurações salvas pelo app', content: b64encode(JSON.stringify(novo, null, 1) + '\n'), ...(sha ? { sha } : {}) }) });
   } catch (e) { return { ok: false, t: dpCfgTxtGrava(e) }; }
   const raw = dpRawUlt || { quando: Date.now(), a: {}, ruim: {}, lista: {}, causa: null, velhos: [], temCopia: false, falhaArq: {} };
-  raw.a[DP_CFG] = novo; delete raw.ruim[DP_CFG]; if (raw.falhaArq) delete raw.falhaArq[DP_CFG]; raw.velhos = (raw.velhos || []).filter(x => x !== DP_CFG);
-  dpRawUlt = raw; dpDados = Object.assign(dpMonta(raw), { lido: Date.now() }); dpCarrega().catch(() => {});   // vale já neste aparelho; a leitura de fundo confirma
+  dpCfgGravada = novo; dpCfgAplica(raw, novo);
+  dpRawUlt = raw; dpDados = Object.assign(dpMonta(raw), { lido: Date.now() }); dpCarrega().catch(e => registraErro('diagnóstico: conferir as configurações salvas', e, e && e.status));   // vale já neste aparelho; a leitura de fundo confirma
   return { ok: true, t: 'Configurações salvas às ' + dpDataHora(Date.now()).slice(11) + ' em casa/diagnostico/config.json. Já valem em todas as áreas deste aparelho e nos outros que abrirem o diagnóstico.' };
 }
 function dpAreaConf(pcs, dados) {
@@ -5897,7 +5921,7 @@ function dpAreaConf(pcs, dados) {
   if (!dpCfgR || (dpCfgR.fonte !== fonte && !dpCfgSujo(dpCfgR))) dpCfgR = dpCfgRasc(cfg, todos);
   const r = dpCfgR, campos = {};
   const msgBox = elD('div', 'dp-cf-msg'); msgBox.hidden = true;
-  const mostra = (ok, t, lista, mudou) => { msgBox.hidden = false; msgBox.dataset.tom = ok ? 'ok' : 'ruim'; msgBox.setAttribute('role', ok ? 'status' : 'alert'); msgBox.replaceChildren(elD('b', '', ok ? 'Salvo' : lista ? 'Não salvei: corrija ' + (lista.length === 1 ? 'este ponto' : 'estes ' + lista.length + ' pontos') : 'Não salvei')); if (t) msgBox.append(elD('p', '', t)); if (lista) { const ul = elD('ul', 'dp-cf-erros'); lista.forEach(x => ul.append(elD('li', '', x.t))); msgBox.append(ul); } if (mudou) { const b = elD('button', 'dp-btn dp-btn-sec', 'Ver a versão salva'); b.type = 'button'; b.onclick = () => { dpCfgR = null; dpCfgMsg = null; dpAtualiza(); }; msgBox.append(b); } };
+  const mostra = (ok, t, lista, mudou) => { if (dpCfgMsg) dpCfgMsg.visto = true; msgBox.hidden = false; msgBox.dataset.tom = ok ? 'ok' : 'ruim'; msgBox.setAttribute('role', ok ? 'status' : 'alert'); msgBox.replaceChildren(elD('b', '', ok ? 'Salvo' : lista ? 'Não salvei: corrija ' + (lista.length === 1 ? 'este ponto' : 'estes ' + lista.length + ' pontos') : 'Não salvei')); if (t) msgBox.append(elD('p', '', t)); if (lista) { const ul = elD('ul', 'dp-cf-erros'); lista.forEach(x => ul.append(elD('li', '', x.t))); msgBox.append(ul); } if (mudou) { const b = elD('button', 'dp-btn dp-btn-sec', 'Ver a versão salva'); b.type = 'button'; b.onclick = () => { dpCfgR = null; dpCfgMsg = null; dpAtualiza(); }; msgBox.append(b); } };
   if (dpCfgMsg) mostra(dpCfgMsg.ok, dpCfgMsg.t, dpCfgMsg.lista, dpCfgMsg.mudou);
   w.append(msgBox, elD('p', 'dp-nota', cfg.existe ? 'Última gravação: ' + (cfg.atualizado || 'data não registrada') + '. Vale para todos os aparelhos que abrem o diagnóstico.' : 'Ainda não há configuração gravada: estão valendo os padrões do app. Ao guardar, o arquivo casa/diagnostico/config.json é criado.'));
   cfg.avisos.forEach(a => w.append(elD('p', 'dp-aviso', a)));
@@ -5930,20 +5954,27 @@ function dpAreaConf(pcs, dados) {
   });
   w.append(gl);
   const ac = elD('div', 'dp-cf-ac'), sv = elD('button', 'dp-btn dp-btn-p', 'Guardar'), pd = elD('button', 'dp-btn dp-btn-sec', 'Voltar aos padrões'), de = elD('button', 'dp-btn dp-btn-sec', 'Descartar mudanças'); sv.type = pd.type = de.type = 'button';
-  atualizaBt = () => { const s = dpCfgSujo(r); de.disabled = !s; sv.disabled = !!sv.dataset.ocupado || (!s && cfg.existe && !cfg.ruim); sv.title = sv.disabled && !sv.dataset.ocupado ? 'Sem mudanças para guardar' : ''; };
-  pd.onclick = () => { const p0 = dpCfgRasc(dpCfgNorm(null), todos); todos.forEach(t => { r.pcs[t.id] = p0.pcs[t.id]; }); r.lim = p0.lim; dpCfgMsg = { ok: true, t: 'Os padrões foram colocados na tela, mas ainda não foram gravados: toque em Guardar para valerem.' }; dpDesenha(); };
-  de.onclick = () => { dpCfgR = null; dpCfgMsg = null; dpDesenha(); };
+  atualizaBt = () => { const s = dpCfgSujo(r); de.disabled = !s; sv.disabled = !s && cfg.existe && !cfg.ruim; sv.title = sv.disabled ? 'Sem mudanças para guardar' : ''; };
+  const solta = () => { const a = document.activeElement; if (a && a.blur) a.blur(); };   // com o foco num campo o dpDesenha não refaz o formulário
+  const trava = () => { w.querySelectorAll('input, button').forEach(x => { x.disabled = true; }); sv.textContent = 'Salvando...'; sv.title = ''; };   // enquanto grava nada muda (nem um segundo Guardar)
+  pd.onclick = () => { solta(); const p0 = dpCfgRasc(dpCfgNorm(null), todos); todos.forEach(t => { r.pcs[t.id] = p0.pcs[t.id]; }); r.lim = p0.lim; dpCfgMsg = { ok: true, t: 'Os padrões foram colocados na tela, mas ainda não foram gravados: toque em Guardar para valerem.' }; dpDesenha(); };
+  de.onclick = () => { solta(); dpCfgR = null; dpCfgMsg = null; dpDesenha(); };
   sv.onclick = async () => {
+    if (dpCfgEnviando) return;
     const er = dpCfgValida(r, todos);
     Object.values(campos).forEach(i => { i.removeAttribute('aria-invalid'); i.classList.remove('bad'); });
     if (er.length) { er.forEach(x => { const i = campos[x.c]; if (i) { i.setAttribute('aria-invalid', 'true'); i.classList.add('bad'); } }); dpCfgMsg = { ok: false, t: '', lista: er }; mostra(false, '', er); const f = campos[er[0].c]; if (f && f.focus) f.focus({ preventScroll: true }); msgBox.scrollIntoView({ block: 'nearest' }); return; }
-    sv.dataset.ocupado = '1'; sv.textContent = 'Salvando...'; atualizaBt();
-    const res = await dpCfgSalvar(r, dados);
-    delete sv.dataset.ocupado; if (res.ok) dpCfgR = null; dpCfgMsg = res;
-    if (!sv.isConnected) return;
-    dpDesenha(); if (dpRaiz && dpRaiz.main) dpRaiz.main.scrollTop = 0;
+    dpCfgEnviando = true; dpCfgMsg = null; msgBox.hidden = true; solta(); trava();
+    let res;
+    try { res = await dpCfgSalvar(r, dados); }
+    catch (e) { registraErro('diagnóstico: guardar configurações', e); res = { ok: false, t: 'O app falhou enquanto guardava e não dá para saber se as configurações foram salvas. Toque em Atualizar e confira os valores antes de guardar de novo.' }; }
+    finally { dpCfgEnviando = false; }
+    if (res.ok) dpCfgR = null; dpCfgMsg = res;
+    if (!dpRaiz || !dpRaiz.nav.isConnected || dpArea !== 'conf') {   // saiu da área: avisa agora e a caixa completa espera a volta
+      showNote(res.ok ? 'Configurações do diagnóstico salvas.' : 'Não salvei as configurações do diagnóstico: abra Configurações para ver o motivo.', !res.ok); return; }
+    solta(); dpDesenha(); if (dpRaiz.main) dpRaiz.main.scrollTop = 0;
   };
-  ac.append(sv, pd, de); w.append(ac); atualizaBt();
+  ac.append(sv, pd, de); w.append(ac); atualizaBt(); if (dpCfgEnviando) trava();
   w.append(elD('p', 'dp-nota', 'O identificador (' + todos.map(t => t.id).join(', ') + ') não muda: é ele que liga cada computador às suas medições. Nome e apelido só mudam o que aparece nas telas.'));
   return w;
 }
@@ -6102,7 +6133,18 @@ function dpIndisp(a, dados) {
   const ab = (t, fn) => { const b = elD('button', 'dp-btn dp-btn-sec', t); b.type = 'button'; b.onclick = fn; w.append(b); };
   return w;
 }
-function dpDesenha() {
+const DP_VALE_MIN = 5;   // passado isso, o selo "Medição em dia" já não vale sem ler de novo
+let dpRelogio = 0;
+const dpEmUso = r => { const f = document.activeElement; return !!r.main.querySelector('details[open]:not(.dp-avisos), [aria-expanded="true"]') || !!(f && r.main.contains(f) && /^(INPUT|SELECT|TEXTAREA)$/.test(f.tagName)); };
+function dpRelogioTique() {
+  const r = dpRaiz; if (!r || !r.nav.isConnected) { clearInterval(dpRelogio); return; }
+  if (document.hidden || painel.hidden) return;
+  if (r.pendente && !dpEmUso(r)) dpDesenha(true);
+  if (!dpDados || dpCarga || Date.now() - Math.max(dpDados.lido, r.tentou || 0) <= DP_VALE_MIN * 6e4) return;
+  r.tentou = Date.now();
+  dpCarrega().then(() => { if (dpRaiz === r) { r.msg = ''; dpDesenha(true); } }).catch(e => { registraErro('diagnóstico: reler as medições', e, e && e.status); if (dpRaiz === r) { r.msg = DP_MSG_DADO; dpDesenha(true); } });
+}
+function dpDesenha(fundo) {   // fundo: ninguém tocou em nada (chegou leitura): não sobe a tela nem fecha o que está aberto
   const r = dpRaiz; if (!r || !r.nav.isConnected) return; const d = dpDados;
   r.nav.querySelectorAll('button').forEach(b => { const on = b.dataset.area === dpArea; b.classList.toggle('on', on); b.setAttribute('aria-current', on ? 'page' : 'false'); });
   if (!d) return;
@@ -6118,15 +6160,19 @@ function dpDesenha() {
   r.cont.replaceChildren(...cont.map(([t, n, k]) => { const x = elD('div', 'dp-cont'); x.dataset.tom = k; x.append(elD('b', '', String(n)), elD('span', '', t)); return x; }));
   r.cont.dataset.area = dpArea; r.sub.textContent = ult ? 'Última medição: ' + dpQ(ult) + (ultU > ult ? ' · Última coleta contínua: ' + dpQ(ultU) : '') : ultU ? 'Nenhuma medição recebida; última coleta contínua: ' + dpQ(ultU) : 'Nenhuma medição recebida ainda';
   const ed = document.activeElement; if (dpArea === 'conf' && r.main.dataset.area === 'conf' && ed && r.main.contains(ed) && /^(INPUT|SELECT)$/.test(ed.tagName)) return;   // não refaz o formulário debaixo de quem está digitando
-  r.main.replaceChildren(a[2] ? dpIndisp(a, d) : dpArea === 'alert' ? dpAreaAlertas(pcs, d) : dpArea === 'conf' ? dpAreaConf(pcs, d) : dpArea === 'diag' ? dpDiag(pcs, d) : dpArea === 'comp' ? dpComparativo(pcs, d) : dpArea === 'hist' ? dpHistorico(pcs, d) : dpArea === 'ferr' ? dpFerramentas(pcs, d) : dpArea === 'pcs' ? dpPcs(pcs, d) : dpArea === 'conx' ? dpConexao(pcs) : dpVisao(pcs, d)); r.main.scrollTop = 0; r.main.dataset.area = dpArea;
+  const mesma = fundo === true && r.main.dataset.area === dpArea;
+  r.pendente = mesma && dpEmUso(r); if (r.pendente) return;
+  const y = mesma ? r.main.scrollTop : 0;
+  r.main.replaceChildren(a[2] ? dpIndisp(a, d) : dpArea === 'alert' ? dpAreaAlertas(pcs, d) : dpArea === 'conf' ? dpAreaConf(pcs, d) : dpArea === 'diag' ? dpDiag(pcs, d) : dpArea === 'comp' ? dpComparativo(pcs, d) : dpArea === 'hist' ? dpHistorico(pcs, d) : dpArea === 'ferr' ? dpFerramentas(pcs, d) : dpArea === 'pcs' ? dpPcs(pcs, d) : dpArea === 'conx' ? dpConexao(pcs) : dpVisao(pcs, d)); r.main.scrollTop = y; r.main.dataset.area = dpArea;
+  if (y) requestAnimationFrame(() => requestAnimationFrame(() => { r.main.scrollTop = y; }));   // os gráficos terminam de medir um quadro depois
 }
 async function dpAtualiza() {
   const r = dpRaiz; if (!r) return; r.msg = ''; r.relMsg = '';
-  if (dpDados && !dpDados.causa && Date.now() - dpToqueAt < 6000) { dpToqueAt = Date.now(); r.msg = 'Já está atualizado: a leitura de ' + dpDataHora(dpDados.lido) + ' é de agora há pouco.'; dpDesenha(); return; }   // toques repetidos seguidos não releem tudo
+  if (dpDados && dpDados.lido && !dpDados.causa && Date.now() - dpToqueAt < 6000) { dpToqueAt = Date.now(); r.msg = 'Já está atualizado: a leitura de ' + dpDataHora(dpDados.lido) + ' é de agora há pouco.'; dpDesenha(); return; }   // toques repetidos seguidos não releem tudo
   dpToqueAt = Date.now(); dpCsv = null;
   r.btn.disabled = true; r.btn.textContent = 'Atualizando…';
   const antes = dpDados && dpDados.pcs ? Math.max(0, ...dpDados.pcs.map(p => p.ts)) : 0;
-  try { await dpCarrega(); } catch (e) { dpDados = dpDados || null; r.msg = DP_MSG_DADO; }
+  try { await dpCarrega(); } catch (e) { registraErro('diagnóstico: montar a tela ao atualizar', e, e && e.status); dpToqueAt = 0; r.msg = DP_MSG_DADO; }
   if (!r.btn.isConnected) return; r.btn.disabled = false; r.btn.textContent = 'Atualizar';
   const d = dpDados, depois = d && d.pcs ? Math.max(0, ...d.pcs.map(p => p.ts)) : 0;
   if (d && !d.aviso && !r.msg) r.msg = depois > antes ? 'Atualizado: chegou medição nova.' : 'Leitura refeita às ' + dpDataHora(Date.now()).slice(11) + '. Nenhuma medição nova chegou. Para pedir uma medição ao computador, use a área Ferramentas (Diagnóstico completo).';
@@ -6135,17 +6181,18 @@ async function dpAtualiza() {
 function abreDiagnostico(m) {
   if (m && m.arq) return abreProjetos(m);
   if (m) return abreProjetos(Object.assign({}, m, { arq: 'menu/trabalho/diagnostico-projetos.json', painel: true }));   // aberto pelo menu do Trabalho: SO projetos de trabalho; os PCs de casa ficam no Geral (18/11/2026)
-  dpFConf = ''; dpFMsg = null; dpCfgR = null; dpCfgMsg = null; dpAlNv = ''; tela('Diagnóstico Pro', c => {
+  dpFConf = ''; dpFMsg = null; dpAlNv = ''; dpCsv = null; if (!dpCfgEnviando && !(dpCfgMsg && !dpCfgMsg.visto)) { dpCfgR = null; dpCfgMsg = null; } tela('Diagnóstico Pro', c => {   // gravação em andamento ou resultado ainda não visto ficam (com o que foi digitado)
     painel.style.setProperty('--c', '#8B5CF6'); painel.classList.add('tema-diag'); c.classList.add('dp-tela'); cabecalho({ icone: 'pulso' });
     const raiz = elD('div', 'dp'), lado = elD('nav', 'dp-nav'), centro = elD('div', 'dp-centro'), topo = elD('div', 'dp-topo'), tit = elD('div', 'dp-tit'), cont = elD('div', 'dp-conts'), main = elD('main', 'dp-main');
     lado.setAttribute('aria-label', 'Áreas do Diagnóstico Pro');
-    DP_AREAS.forEach(a => { const b = elD('button', 'dp-aba'); b.type = 'button'; b.dataset.area = a[0]; b.append(elD('span', '', a[1])); b.onclick = () => { dpRaiz && (dpRaiz.relMsg = ''); dpArea = a[0]; dpSel = null; dpFConf = ''; dpFMsg = null; dpCfgMsg = null; dpAlNv = ''; dpDesenha(); }; lado.append(b); });
+    DP_AREAS.forEach(a => { const b = elD('button', 'dp-aba'); b.type = 'button'; b.dataset.area = a[0]; b.append(elD('span', '', a[1])); b.onclick = () => { dpRaiz && (dpRaiz.relMsg = ''); dpArea = a[0]; dpSel = null; dpFConf = ''; dpFMsg = null; if (dpCfgMsg && dpCfgMsg.visto) dpCfgMsg = null; dpAlNv = ''; dpDesenha(); }; lado.append(b); });
     const sub = elD('small', 'dp-sub', 'Lendo as medições…'), btn = elD('button', 'dp-btn dp-btn-p', 'Atualizar'), aviso = elD('p', 'dp-aviso-topo'); btn.type = 'button'; aviso.hidden = true; btn.onclick = () => dpAtualiza();
     tit.append(elD('h2', '', 'Diagnóstico Pro'), sub); topo.append(tit, btn); centro.append(topo, cont, aviso, main); raiz.append(lado, centro); c.append(raiz);
     dpRaiz = { nav: lado, cont, main, sub, btn, aviso, msg: '' };
     if (!dpDados) { const cp = dpCopiaLer(); if (cp) { dpDados = dpMonta({ quando: cp.quando, a: cp.a, ruim: {}, lista: cp.lista, causa: null, velhos: [], temCopia: true, emCopia: true, falhaArq: {} }); dpRaiz.msg = 'Atualizando... mostrando a cópia guardada de ' + dpDataHora(cp.quando) + '.'; } }   // abre na hora com a última cópia e atualiza quando a rede responder
     if (dpDados) dpDesenha(); else { main.append(skCarga(5)); lado.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.area === dpArea)); }
-    if (!dpDados || Date.now() - dpDados.lido > 6e4) dpCarrega().then(() => { dpRaiz.msg = ''; dpDesenha(); }).catch(() => { dpRaiz.msg = DP_MSG_DADO; if (dpDados) dpDesenha(); else main.replaceChildren(elD('p', 'dp-vazio', dpRaiz.msg)); });
+    if (!dpDados || Date.now() - dpDados.lido > 6e4) dpCarrega().then(() => { dpRaiz.msg = ''; dpDesenha(true); }).catch(e => { registraErro('diagnóstico: montar a tela ao abrir', e, e && e.status); dpRaiz.msg = DP_MSG_DADO; if (dpDados) dpDesenha(true); else main.replaceChildren(elD('p', 'dp-vazio', dpRaiz.msg)); });
+    clearInterval(dpRelogio); dpRelogio = setInterval(dpRelogioTique, 6e4);
   });
 }
 function abreDetalheDiag(nome, sub, monta) {
@@ -6210,7 +6257,11 @@ function abreProjetos(m) {
       [['Pedem atenção', atencao], ['Esperam por você', esperam]].forEach(([r, n]) => { const d = elD('div', 'nx-num'); d.append(elD('small', 'nx-rot', r), elD('b', 'nx-val', String(n))); resumo.append(d); });
       pcs.forEach(x => { const n = (x.peca || []).length; grade.append(cartaoGrade({ icone: pj(x)[1], nome: x.pc, sub: n ? n + (n === 1 ? ' coisa espera' : ' coisas esperam') + ' por você' : 'nada espera por você', estado: x.estado, aoTocar: () => abreProjetoDet(x, pj(x)[1]) })); });
       if (!pcs.length) grade.append(elD('p', 'nx-vazio', 'Ainda sem relatório dos projetos.'));
-    }).catch(() => { grade.removeAttribute('aria-busy'); grade.replaceChildren(elD('p', 'nx-vazio', 'Ainda sem relatório dos projetos.')); });
+    }).catch(e => {   // só 404 é "ainda sem relatório"; o resto diz a causa
+      registraErro('diagnóstico: abrir os projetos (' + m.arq + ')', e, e && e.status);
+      const conhecida = e && (e.status || e.rede || e.timeout || e.limite || e.inseguro || e instanceof SyntaxError);
+      const t = e && e.status === 404 ? 'Ainda sem relatório dos projetos.' : conhecida ? msgErro(e, 'abrir os projetos') : 'Não foi possível abrir os projetos: o relatório veio num formato que o app não entende. Abra de novo; se continuar, ele precisa ser regravado.';
+      resumo.replaceChildren(); grade.removeAttribute('aria-busy'); grade.replaceChildren(elD('p', 'nx-vazio', t)); });
   });
 }
 function abreProjetoDet(x, ic) {
@@ -6235,7 +6286,11 @@ const NOME_MARCA = { ps: 'PlayStation', nin: 'Nintendo', xbox: 'XBOX' }, SEM_FOT
 const GERACAO = { snes: '4ª geração', ps1: '5ª geração', ps2: '6ª geração', x360: '7ª geração', ps4: '8ª geração', switch: '8ª geração', '3ds': '8ª geração' }, SELO = { '3ds': 'portátil', switch: 'híbrido' };
 const corMaq = x => { const g = x.robo && GRUPO[x.robo]; return [x.cor || (g && g.cor) || '#64748B', x.cor2 || x.cor || (g && g.cor) || '#334155']; };
 const marcaMaq = x => x.robo ? 'pc' : MARCA_CONS[x.console] || 'nin';
-function fundoFoto(el, path) { if (path) fotoUrl(path).then(u => { el.style.backgroundImage = 'url(' + u + ')'; const s0 = el.querySelector('.sem'); if (s0) s0.remove(); }).catch(() => {}); }
+function fundoFoto(el, path) {
+  if (!path) return;
+  fotoUrl(path).then(u => { el.style.backgroundImage = 'url(' + u + ')'; ['.sem', '.mq-falhou'].forEach(s => { const x = el.querySelector(s); if (x) x.remove(); }); })
+    .catch(e => { registraErro('máquinas: carregar a foto ' + path, e, e && e.status); if (!el.querySelector('.mq-falhou')) { const t = elD('small', 'mq-falhou', 'Foto não carregou'); t.style.cssText = 'position:relative;z-index:1;font-weight:800'; el.append(t); } });
+}
 function rotuloMarca(x, mk) { const g = x.robo && GRUPO[x.robo]; return mk === 'pc' ? (g ? g.nome.replace(/\s*\(.*\)/, '') + ' mora aqui' : 'PC') : NOME_MARCA[mk]; }
 function abreMaquinas(m) {
   tela(m.nome, async c => {
@@ -6255,7 +6310,7 @@ function abreMaquinas(m) {
       b.append(ft, tx, elD('span', 'marca', rotuloMarca(x, mk)));
       if (SELO[x.console]) b.append(elD('span', 'selo', SELO[x.console]));
       if (x.console === 'snes') { const bt = elD('span', 'botoes'); for (let i = 0; i < 4; i++) bt.append(elD('i')); b.append(bt); }
-      if (mk === 'pc' && GRUPO[x.robo]) { const rb = elD('span', 'robo'); fotoUrl(GRUPO[x.robo].foto).then(u => { rb.style.backgroundImage = 'url(' + u + ')'; }).catch(() => {}); b.append(rb); }
+      if (mk === 'pc' && GRUPO[x.robo]) { const rb = elD('span', 'robo'); fotoUrl(GRUPO[x.robo].foto).then(u => { rb.style.backgroundImage = 'url(' + u + ')'; }).catch(e => registraErro('máquinas: foto do robô de ' + x.nome, e, e && e.status)); b.append(rb); }
       b.onclick = () => abreMaquina(x); g.append(b);
     });
   });
@@ -6278,7 +6333,7 @@ function abreMaquina(x) {
     if (f.childElementCount) d.append(f);
     if ((x.conquistas || []).length) { d.append(elD('div', 'p-sec', 'Insígnias')); const i = elD('div', 'mq-ins'); x.conquistas.forEach(t => i.append(elD('span', '', t))); d.append(i); }
     if ((x.acessorios || []).length) { d.append(elD('div', 'p-sec', 'Acessórios')); const a = elD('div', 'mq-chips'); x.acessorios.forEach(t => a.append(elD('span', '', t))); d.append(a); }
-    if ((x.fotos || []).length) { d.append(elD('div', 'p-sec', 'Fotos')); const fs = elD('div', 'mq-fotos'); x.fotos.forEach(pth => { const b = elD('button'); b.type = 'button'; b.setAttribute('aria-label', 'Abrir foto'); fundoFoto(b, pth); b.onclick = () => fotoUrl(pth, true).then(u => abreZoom(u, pth, x.fotos)).catch(() => {}); fs.append(b); }); d.append(fs); }
+    if ((x.fotos || []).length) { d.append(elD('div', 'p-sec', 'Fotos')); const fs = elD('div', 'mq-fotos'); x.fotos.forEach(pth => { const b = elD('button'); b.type = 'button'; b.setAttribute('aria-label', 'Abrir foto'); fundoFoto(b, pth); b.onclick = () => fotoUrl(pth, true).then(u => { fundoFoto(b, pth); abreZoom(u, pth, x.fotos); }).catch(e => { registraErro('máquinas: abrir a foto ' + pth, e, e && e.status); showNote(msgErro(e, 'abrir a foto'), true); }); fs.append(b); }); d.append(fs); }
     if ((x.falta || []).length) { d.append(elD('div', 'p-sec', 'A descobrir')); const ul = elD('ul', 'mq-falta'); x.falta.forEach(t => ul.append(elD('li', '', t))); d.append(ul); }
   });
 }
