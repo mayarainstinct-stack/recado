@@ -948,7 +948,7 @@ async function excluirMensagem(it) {
       if (parou) return;
       const md = conteudoSeguro(f), eol = md.includes('\r\n') ? '\r\n' : '\n';   // arquivo salvo no Windows continua \r\n
       const achados = parse(md, FILE).filter(x => x._raw === it._raw).sort((a, b) => Math.abs(a._linha - it._linha) - Math.abs(b._linha - it._linha));
-      if (!achados.length) { fim(); if (pus) { descartaLeituras(); gravado = null; showNote('Mensagem apagada.'); } else showNote('Essa mensagem mudou ou já saiu da caixa. Não apaguei nada.', true); rele(); return; }   // B3: gravou e só a resposta se perdeu
+      if (!achados.length) { fim(); if (pus) { descartaLeituras(); gravado = null; const comeco = String(it._raw).slice(0, 40); if (parse(md, FILE).some(x => String(x._raw).startsWith(comeco))) showNote('Essa mensagem mudou enquanto eu apagava e pode continuar na conversa. Confira e, se ela ainda estiver lá, apague de novo.', true); else showNote('Mensagem apagada.'); } else showNote('Essa mensagem mudou ou já saiu da caixa. Não apaguei nada.', true); rele(); return; }   // B3: gravou e só a resposta se perdeu
       const alvo = achados[0], linhas = md.split(/\r?\n/);
       [alvo._linha, ...alvo._extras].sort((a, b) => b - a).forEach(idx => linhas.splice(idx, 1));   // de trás pra frente, pra não desalinhar os outros índices
       pus = true;
@@ -2044,7 +2044,7 @@ async function enviar(p, el) {
           try { const f2 = await (await apiOk(url)).json(), md2 = conteudoSeguro(f2); if (jaGravado(md2, p.linhas, 15, p.antes)) { ok = adotaEscrita(p.arq, md2, f2.sha, p.linhas); break; } conf = 'a linha não está na conversa'; } catch (e2) { conf = 'conferir depois do PUT falhou: ' + tipoErro(e2); }
         }
         if (p.descartado) { erro = err; break; }   // descartou no meio: não repete nem avisa falha
-        trilha.push({ n: tentativa + 1, passo, ms: Date.now() - t0, tipo: tipoErro(err), ...(err.gh ? { gh: String(err.gh).slice(0, 130) } : {}), ...(kb ? { kb } : {}), ...(caixa ? { caixa } : {}), ...(sha ? { sha } : {}), ...(conf ? { conf } : {}) });
+        trilha.push({ n: tentativa + 1, passo, ms: Date.now() - t0, tipo: tipoErro(err), ...(err && err.gh ? { gh: String(err.gh).slice(0, 130) } : {}), ...(kb ? { kb } : {}), ...(caixa ? { caixa } : {}), ...(sha ? { sha } : {}), ...(conf ? { conf } : {}) });
         // leitura do aparelho e upload lento: 3 tentativas bastam (mais que isso só segura a fila)
         if (repete(err) && tentativa < TENTATIVAS - 1 && !((err.aparelho || err.lento) && tentativa >= 2)) { ultimaLeitura = null; marcaTentando(el, err, tentativa + 1); await espera(tentativa); continue; }   // v825: 409, 5xx, rede e demora repetem na escada única; chave recusada (401/403), 404 e 422 param aqui
         erro = err; break;
@@ -4558,7 +4558,7 @@ function botaoReligar(p, d) {
     abreConfirma({ titulo: 'Reiniciar o ' + robo + ' agora?', nota: 'A sessão dele será fechada e aberta de novo.', sim: 'Reiniciar', aoSim: () => religa() });
   };
   const religa = async () => {
-    b.disabled = true; msg.classList.remove('err'); msg.textContent = 'Enviando o pedido...';
+    b.disabled = true; msg.classList.remove('err'); msg.textContent = 'Enviando o pedido…';
     const id = await pedeReligar(p.pc);
     if (id) { esperaReligar(p.pc, id, robo, msg, religa, () => { b.disabled = false; }); return; }
     msg.textContent = msgGrava('enviar o pedido ao PC'); msg.classList.add('err');
@@ -5677,7 +5677,7 @@ function dpFerramentas(pcs, dados) {
     dpFTimer = setTimeout(() => { if (!w.isConnected || dpArea !== 'ferr') return; if (document.hidden) agenda(); else carrega(dpFPc, true); }, (lento ? DP_FILA_SEG_LENTO : DP_FILA_SEG) * 1000); };
   const pede = async (p, f, opc, bt) => {
     const chave = p.id + ':' + f.id; if (dpFEnviando[chave]) return; dpFEnviando[chave] = true;
-    bt.disabled = true; bt.textContent = 'Enviando o pedido...'; dpFConf = '';
+    bt.disabled = true; bt.textContent = 'Enviando o pedido…'; dpFConf = '';
     let msg;
     try { const ped = await dpFPedir(p, f, opc); msg = { pc: p.id, ok: true, t: 'Pedido enviado às ' + dpFHm(ped.criado_ms) + ': ele aparece na lista abaixo, na fila, e o coletor deste computador começa até as ' + dpFHm(ped.criado_ms + DP_VOLTA_MIN * 6e4) + '.' }; }
     catch (e) { registraErro('diagnóstico: enviar pedido ' + f.id + ' ao ' + p.id, e, e.status); msg = { pc: p.id, ok: false, t: dpFTxtGrava(e) }; }
@@ -5697,7 +5697,7 @@ function dpFerramentas(pcs, dados) {
       const cf = elD('div', 'dp-fer-conf'); cf.setAttribute('role', 'alertdialog'); cf.setAttribute('aria-label', 'Confirmar ' + f.t); cf.append(elD('b', '', 'Confirmar: ' + f.t), elD('p', '', f.conf + ' O aviso de permissão abre no computador ' + p.id + ' e alguém precisa aceitar lá.'));
       const ok = elD('button', 'dp-btn dp-btn-p', 'Confirmar e pedir'), nao = elD('button', 'dp-btn dp-btn-sec', 'Cancelar'); ok.type = nao.type = 'button'; ok.onclick = () => pede(p, f, {}, ok); nao.onclick = () => { dpFConf = ''; desenha(); }; cf.append(ok, nao); c.append(cf);
     } else {
-      const bt = elD('button', 'dp-btn dp-btn-p dp-fer-pedir', indo ? 'Enviando o pedido...' : ativo ? 'Já pedido: acompanhe na lista' : 'Pedir ao computador'); bt.type = 'button'; bt.disabled = ativo || indo; bt.setAttribute('aria-label', (ativo ? 'Já pedido: ' : 'Pedir: ') + f.t);
+      const bt = elD('button', 'dp-btn dp-btn-p dp-fer-pedir', indo ? 'Enviando o pedido…' : ativo ? 'Já pedido: acompanhe na lista' : 'Pedir ao computador'); bt.type = 'button'; bt.disabled = ativo || indo; bt.setAttribute('aria-label', (ativo ? 'Já pedido: ' : 'Pedir: ') + f.t);
       bt.onclick = () => { dpFMsg = null; if (f.altera) { dpFConf = f.id; desenha(); } else pede(p, f, vel && vel.checked ? { velocidade: true } : {}, bt); }; c.append(bt);
     }
     return c;
@@ -5981,7 +5981,7 @@ function dpAreaConf(pcs, dados) {
   const ac = elD('div', 'dp-cf-ac'), sv = elD('button', 'dp-btn dp-btn-p', 'Guardar'), pd = elD('button', 'dp-btn dp-btn-sec', 'Voltar aos padrões'), de = elD('button', 'dp-btn dp-btn-sec', 'Descartar mudanças'); sv.type = pd.type = de.type = 'button';
   atualizaBt = () => { const s = dpCfgSujo(r); de.disabled = !s; sv.disabled = !s && cfg.existe && !cfg.ruim; sv.title = sv.disabled ? 'Sem mudanças para guardar' : ''; };
   const solta = () => { const a = document.activeElement; if (a && a.blur) a.blur(); };   // com o foco num campo o dpDesenha não refaz o formulário
-  const trava = () => { w.querySelectorAll('input, button').forEach(x => { x.disabled = true; }); sv.textContent = 'Salvando...'; sv.title = ''; };   // enquanto grava nada muda (nem um segundo Guardar)
+  const trava = () => { w.querySelectorAll('input, button').forEach(x => { x.disabled = true; }); sv.textContent = 'Guardando…'; sv.title = ''; };   // enquanto grava nada muda (nem um segundo Guardar)
   pd.onclick = () => { solta(); const p0 = dpCfgRasc(dpCfgNorm(null), todos); todos.forEach(t => { r.pcs[t.id] = p0.pcs[t.id]; }); r.lim = p0.lim; dpCfgMsg = { ok: true, t: 'Os padrões foram colocados na tela, mas ainda não foram gravados: toque em Guardar para valerem.' }; dpDesenha(); };
   de.onclick = () => { solta(); dpCfgR = null; dpCfgMsg = null; dpDesenha(); };
   sv.onclick = async () => {
@@ -6576,7 +6576,7 @@ function edEscolhe(titulo, ops) {
 function edFaixaDesfazer(txt, desfaz, ms = 8000) {
   document.querySelector('.ed-faixa')?.remove();
   const f = elD('div', 'ed-faixa'), t = elD('span', '', txt), b = elD('button', '', 'Desfazer'); b.type = 'button';
-  const fim = setTimeout(() => f.remove(), ms); b.onclick = () => { clearTimeout(fim); f.remove(); desfaz(); };
+  const fim = setTimeout(() => f.remove(), ms); b.onclick = () => { clearTimeout(fim); f.remove(); new Promise(r => r(desfaz())).catch(e => { registraErro('desfazer', e); showNote(e && e.avisa ? e.avisa : msgErro(e || {}, 'desfazer'), true); }); };
   f.append(t, b); document.body.append(f);
 }
 // valor opcional ao marcar feito/pago (vem preenchido com o valor do item)
@@ -6697,8 +6697,8 @@ function edFormulario({ titulo, campos, v = {}, aoSalvar, aoApagar, rodape, apag
   const ok = elD('button', 'pp-op rec', 'Guardar'); ok.type = 'submit'; ops.append(ok);
   const nomeApaga = apagarForte || ('Apagar ' + (String(titulo || '').split(' · ')[0].replace(/\s*#\d+.*$/, '').replace(/^(Editar|Novo|Nova)\s*/i, '').replace(/\s+(novo|nova)$/i, '').toLowerCase() || 'item'));   // #471: o botão diz o que apaga (Apagar tarefa, Apagar conta...); sem apagarForte tira o nome do título
   const forte = aoApagar ? (painel.classList.contains('tema-musica') ? '' : nomeApaga) : '';   // #471: Apagar separado e vermelho em todo formulário; a Música tem o dela (Orfeu v608)
-  if (aoApagar && !forte) { const ap = elD('button', 'ed-link', nomeApaga); ap.type = 'button'; ap.onclick = () => { apagou = true; if (fecha()) aoApagar(); }; ops.append(ap); }   // toque repetido na saída não apaga 2 vezes
-  if (forte) { const sep = elD('div', 'ed-apagar-forte'), ap = elD('button', 'pp-op', forte); ap.type = 'button'; ap.onclick = () => { apagou = true; if (fecha()) aoApagar(); }; sep.append(ap); var sepF = sep; }
+  if (aoApagar && !forte) { const ap = elD('button', 'ed-link', nomeApaga); ap.type = 'button'; ap.onclick = () => { apagou = true; if (fecha()) new Promise(r => r(aoApagar())).catch(e => { registraErro('apagar pelo formulário', e); showNote(e && e.avisa ? e.avisa : msgErro(e || {}, 'apagar'), true); }); }; ops.append(ap); }   // toque repetido na saída não apaga 2 vezes
+  if (forte) { const sep = elD('div', 'ed-apagar-forte'), ap = elD('button', 'pp-op', forte); ap.type = 'button'; ap.onclick = () => { apagou = true; if (fecha()) new Promise(r => r(aoApagar())).catch(e => { registraErro('apagar pelo formulário', e); showNote(e && e.avisa ? e.avisa : msgErro(e || {}, 'apagar'), true); }); }; sep.append(ap); var sepF = sep; }
   if (pe) { if (forte) form.append(sepF); pe.append(erro, ops); form.append(pe); card.classList.add('ed-com-pe'); } else { form.append(erro, ops); if (forte) form.append(sepF); }   // sem rodapé fixo o Apagar vem embaixo do Guardar, como na Música
   form.onsubmit = async e => {
     e.preventDefault(); if (ok.disabled || ov.classList.contains('saindo')) return;   // gravando, ou já fechando: Enter ou toque repetido não grava 2 vezes nem grava o que foi descartado
@@ -7319,7 +7319,7 @@ function voltaSo(atual, antes, depois) {
       p.card.classList.add('tm-pr-card', 'tm-busca-card', 'tm-nt-card'); p.ov.setAttribute('aria-label', 'Notificações'); desenha(); };
     const abreDados = () => {   // fase 8 (#449): cópia, voltar no tempo (cada volta e cada Desfazer = 1 commit novo, nada sai do histórico), planilha e o que está no aparelho
       document.querySelector('.ed-faixa')?.remove(); const lista = elD('div', 'tm-nt-lista'); let p;
-      const fecha = () => p.fecha(), reabre = () => { p.ov.remove(); abreDados(); };   // reabrir sai na hora: sem o velho sumindo por cima do novo
+      const fecha = () => p.fecha(), reabre = () => { p.fecha(); p.ov.remove(); abreDados(); };   // reabrir sai na hora: sem o velho sumindo por cima do novo
       const bloco = (tit, frase, ...els) => { const s = elD('section', 'tm-nt'), lin = elD('div', 'tm-nt-lin'), t = elD('div'); t.append(elD('b', '', tit), elD('small', '', frase)); lin.append(t); s.append(lin, ...els); lista.append(s); return s; };
       const bt = (tx, fn) => { const b = elD('button', 'tm-cat', tx); b.type = 'button'; b.onclick = fn; return b; }, ops = (...b) => { const f = elD('div', 'tm-cats tm-nt-ops'); f.append(...b); return f; };
       const hojeN = () => { const x = new Date(); return pad(x.getDate()) + '-' + pad(x.getMonth() + 1) + '-' + x.getFullYear(); }, nomeE = e => (e.item || e.base || {}).nome || 'Registro';
@@ -11373,9 +11373,10 @@ function abreExames(m) {
     };
     const achaPt = (pts, q) => pts.findIndex(y => y.data === q.data && y.v === q.v && (y.lab || '') === (q.lab || '') && !y.apagado);
     const lancaPt = x => { const criado = edAgora(); edFormulario({ titulo: 'Novo resultado · ' + x.nome, campos: camposPt, aoSalvar: async f => { const q = deForm(f); q.criado = criado; if (!(await gravaPt(x, pts => { const i = pts.findIndex(y => y.criado === criado); if (i < 0) pts.push(q); else pts[i] = q; }, 'Exame: resultado novo pelo app'))) throw naoGravou(); } }); };
-    const editaPt = (x, q) => edFormulario({ titulo: 'Editar · ' + x.nome, campos: camposPt, v: { data: q.data, v: String(q.v).replace('.', ','), lab: q.lab || '', nota: q.nota || '' },
-      aoSalvar: async f => { const n = Object.assign({ nota: '' }, deForm(f)), em = edAgora(); if (!(await gravaPt(x, pts => { const i = achaPt(pts, q); if (i < 0) return achou(pts.some(y => y.atualizado === em && y.data === n.data && y.v === n.v)); pts[i] = Object.assign({}, pts[i], n, { atualizado: em }); }, 'Exame: resultado editado pelo app'))) throw naoGravou(); },
-      apagarForte: 'Apagar resultado', aoApagar: async () => { const quando = edAgora(); if (await gravaPt(x, pts => { const i = achaPt(pts, q); if (i < 0) return achou(pts.some(y => y.apagado === quando)); pts[i].apagado = quando; }, 'Exame: resultado apagado pelo app (fica guardado)')) edFaixaDesfazer('Resultado apagado', () => gravaPt(x, pts => { delete achou(pts.find(z => z.apagado === quando && z.data === q.data)).apagado; }, 'Apagado desfeito pelo app')); } });
+    // o que já foi mandado neste formulário também identifica o item: o 1º Guardar pode ter chegado no arquivo e só a resposta se perdido
+    const editaPt = (x, q) => { const mandei = []; return edFormulario({ titulo: 'Editar · ' + x.nome, campos: camposPt, v: { data: q.data, v: String(q.v).replace('.', ','), lab: q.lab || '', nota: q.nota || '' },
+      aoSalvar: async f => { const n = Object.assign({ nota: '' }, deForm(f)), em = edAgora(); if (!(await gravaPt(x, pts => { let i = -1; for (const a of [q, ...mandei]) if (i < 0) i = achaPt(pts, a); if (i < 0) return achou(pts.some(y => y.atualizado === em && y.data === n.data && y.v === n.v)); pts[i] = Object.assign({}, pts[i], n, { atualizado: em }); }, 'Exame: resultado editado pelo app'))) { mandei.push(n); throw naoGravou(); } },
+      apagarForte: 'Apagar resultado', aoApagar: async () => { const quando = edAgora(); if (await gravaPt(x, pts => { const i = achaPt(pts, q); if (i < 0) return achou(pts.some(y => y.apagado === quando)); pts[i].apagado = quando; }, 'Exame: resultado apagado pelo app (fica guardado)')) edFaixaDesfazer('Resultado apagado', () => gravaPt(x, pts => { delete achou(pts.find(z => z.apagado === quando && z.data === q.data)).apagado; }, 'Apagado desfeito pelo app')); } }); };
     const num = (v, u) => v.toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + (u ? ' ' + u : '');
     const sit = (x, v) => (x.max != null && v > x.max) ? ['acima', 'Acima'] : (x.min != null && v < x.min) ? ['abaixo', 'Abaixo'] : ['ok', 'Dentro'];
     const ano = s => String(s).slice(-4);
@@ -11426,8 +11427,8 @@ function abreExames(m) {
         const camposU = [{ nome: 'n', rotulo: 'Exame', tipo: 'texto', obrigatorio: true }, { nome: 'v', rotulo: 'Resultado (com unidade)', tipo: 'texto', obrigatorio: true }, { nome: 'f', rotulo: 'Faixa de referência', tipo: 'texto' }, { nome: 'ok', rotulo: 'Dentro da faixa?', tipo: 'escolha', opcoes: [['1', 'Sim'], ['0', 'Não']], padrao: '1' }];
         const gravaU = async (fn, msg) => { const antes = JSON.parse(JSON.stringify(d.umavez)); fn(d.umavez); pinta(); if (await gravaJson(m.arq, dd => { dd.umavez = dd.umavez || []; fn(dd.umavez); }, msg, null)) return true; d.umavez.splice(0, d.umavez.length, ...antes); pinta(); showNote(msgGrava('guardar') + ' Voltou como estava.', true); return false; };
         const achaG = (gs, g) => gs.find(x => x.data === g.data && x.lab === g.lab), achaI = (its, it) => its.findIndex(y => y[0] === it[0] && y[1] === it[1] && !(y[4] && y[4].apagado));
-        const formU = (g, it, criado = edAgora()) => edFormulario({ titulo: (it ? 'Editar · ' : 'Novo exame · ') + g.data, campos: camposU, v: it ? { n: it[0], v: it[1], f: it[2], ok: it[3] ? '1' : '0' } : {},
-          aoSalvar: async f => { const novo = [f.n.trim(), f.v.trim(), (f.f || '').trim(), f.ok === '0' ? 0 : 1]; if (!(await gravaU(gs => { const gg = achou(achaG(gs, g)); if (it) { const k = achaI(gg.itens, it); if (k < 0) return achou(gg.itens.some(y => y[0] === novo[0] && y[1] === novo[1] && !(y[4] && y[4].apagado))); gg.itens[k] = novo.concat([Object.assign({}, gg.itens[k][4], { editado: edAgora() })]); } else { const k = gg.itens.findIndex(y => y[4] && y[4].criado === criado), linha = novo.concat([{ criado }]); if (k < 0) gg.itens.push(linha); else gg.itens[k] = linha; } }, 'Exames: resultado único ' + (it ? 'editado' : 'novo') + ' pelo app'))) throw naoGravou(); },
+        const formU = (g, it, criado = edAgora(), mandei = []) => edFormulario({ titulo: (it ? 'Editar · ' : 'Novo exame · ') + g.data, campos: camposU, v: it ? { n: it[0], v: it[1], f: it[2], ok: it[3] ? '1' : '0' } : {},
+          aoSalvar: async f => { const novo = [f.n.trim(), f.v.trim(), (f.f || '').trim(), f.ok === '0' ? 0 : 1]; if (!(await gravaU(gs => { const gg = achou(achaG(gs, g)); if (it) { let k = -1; for (const a of [it, ...mandei]) if (k < 0) k = achaI(gg.itens, a); if (k < 0) return achou(gg.itens.some(y => y[0] === novo[0] && y[1] === novo[1] && !(y[4] && y[4].apagado))); gg.itens[k] = novo.concat([Object.assign({}, gg.itens[k][4], { editado: edAgora() })]); } else { const k = gg.itens.findIndex(y => y[4] && y[4].criado === criado), linha = novo.concat([{ criado }]); if (k < 0) gg.itens.push(linha); else gg.itens[k] = linha; } }, 'Exames: resultado único ' + (it ? 'editado' : 'novo') + ' pelo app'))) { mandei.push(novo); throw naoGravou(); } },
           apagarForte: 'Apagar exame', aoApagar: it ? async () => { const quando = edAgora(); if (await gravaU(gs => { const gg = achou(achaG(gs, g)), k = achaI(gg.itens, it); if (k < 0) return achou(gg.itens.some(y => y[4] && y[4].apagado === quando)); gg.itens[k] = gg.itens[k].slice(0, 4).concat([Object.assign({}, gg.itens[k][4], { apagado: quando })]); }, 'Exames: resultado único apagado pelo app (fica guardado)')) edFaixaDesfazer('Resultado apagado', () => gravaU(gs => { delete achou(achou(achaG(gs, g)).itens.find(z => z[4] && z[4].apagado === quando))[4].apagado; }, 'Apagado desfeito pelo app')); } : null });
         d.umavez.forEach(g => { const s = elD('section', 'sl-card'); s.append(elD('h3', '', g.data + ' · ' + g.lab)); const t = elD('table', 'ex-tab ex-uni');
           g.itens.filter(it => !(it[4] && it[4].apagado)).forEach(it => { const [n, v, f, ok] = it, tr = elD('tr', ok ? 'ex-ok' : ''), ed = elD('td', 'ex-ed'); ed.append(edMini('note', 'Editar ' + n, () => formU(g, it))); tr.append(elD('td', '', n), elD('td', '', v), elD('td', 'ex-fxc', f), ed); t.append(tr); });
@@ -11440,9 +11441,9 @@ function abreExames(m) {
         const gravaPg = async (fn, msg) => { const antes = JSON.parse(JSON.stringify(d.perguntas)); fn(d.perguntas); pinta(); if (await gravaJson(m.arq, dd => { dd.perguntas = dd.perguntas || []; fn(dd.perguntas); }, msg, null)) return true; d.perguntas.splice(0, d.perguntas.length, ...antes); pinta(); showNote(msgGrava('guardar') + ' Voltou como estava.', true); return false; };
         const acha = (ps, q) => ps.findIndex(p => p[0] === q[0] && p[1] === q[1] && !(p[2] && p[2].apagado));
         vivasP.forEach((pg, i) => { const [t, q] = pg, s = elD('section', 'sl-card ex-perg'); s.append(elD('span', 'ex-n', String(i + 1)), elD('div')); s.lastChild.append(elD('h3', '', t), elD('p', '', q));
-          s.append(edMini('note', 'Editar pergunta', () => edFormulario({ titulo: 'Editar pergunta', campos: camposPg, v: { t, q },
-            aoSalvar: async f => { if (!(await gravaPg(ps => { const k = acha(ps, pg); if (k < 0) return achou(ps.some(p => p[0] === f.t.trim() && p[1] === f.q.trim())); ps[k] = [f.t.trim(), f.q.trim(), Object.assign({}, ps[k][2], { editado: edAgora() })]; }, 'Exames: pergunta editada pelo app'))) throw naoGravou(); },
-            apagarForte: 'Apagar pergunta', aoApagar: async () => { const quando = edAgora(); if (await gravaPg(ps => { const k = acha(ps, pg); if (k < 0) return achou(ps.some(p => p[2] && p[2].apagado === quando)); ps[k] = [ps[k][0], ps[k][1], Object.assign({}, ps[k][2], { apagado: quando })]; }, 'Exames: pergunta apagada pelo app (fica guardada)')) edFaixaDesfazer('Pergunta apagada', () => gravaPg(ps => { delete achou(ps.find(z => z[2] && z[2].apagado === quando && z[1] === q))[2].apagado; }, 'Apagado desfeito pelo app')); } })));
+          s.append(edMini('note', 'Editar pergunta', () => { const mandei = []; edFormulario({ titulo: 'Editar pergunta', campos: camposPg, v: { t, q },
+            aoSalvar: async f => { if (!(await gravaPg(ps => { let k = -1; for (const a of [pg, ...mandei]) if (k < 0) k = acha(ps, a); if (k < 0) return achou(ps.some(p => p[0] === f.t.trim() && p[1] === f.q.trim())); ps[k] = [f.t.trim(), f.q.trim(), Object.assign({}, ps[k][2], { editado: edAgora() })]; }, 'Exames: pergunta editada pelo app'))) { mandei.push([f.t.trim(), f.q.trim()]); throw naoGravou(); } },
+            apagarForte: 'Apagar pergunta', aoApagar: async () => { const quando = edAgora(); if (await gravaPg(ps => { const k = acha(ps, pg); if (k < 0) return achou(ps.some(p => p[2] && p[2].apagado === quando)); ps[k] = [ps[k][0], ps[k][1], Object.assign({}, ps[k][2], { apagado: quando })]; }, 'Exames: pergunta apagada pelo app (fica guardada)')) edFaixaDesfazer('Pergunta apagada', () => gravaPg(ps => { delete achou(ps.find(z => z[2] && z[2].apagado === quando && z[1] === q))[2].apagado; }, 'Apagado desfeito pelo app')); } }); }));
           w.append(s); });
         const nova = elD('button', 'gostei check-limpa tr-novo', '+ Pergunta'); nova.type = 'button'; nova.onclick = () => { const criado = edAgora(); edFormulario({ titulo: 'Nova pergunta', campos: camposPg, aoSalvar: async f => { if (!(await gravaPg(ps => { const k = ps.findIndex(p => p[2] && p[2].criado === criado), linha = [f.t.trim(), f.q.trim(), { criado }]; if (k < 0) ps.push(linha); else ps[k] = linha; }, 'Exames: pergunta nova pelo app'))) throw naoGravou(); } }); }; w.append(nova);
         if (d.duvidas) { const s = elD('section', 'sl-card'); s.append(elD('h3', '', 'Conferir no papel')); const ul = elD('ul'); d.duvidas.forEach(t => ul.append(elD('li', '', t))); s.append(ul); w.append(s); }
@@ -11566,12 +11567,13 @@ async function dbxHash(f) {
   return [...new Uint8Array(await crypto.subtle.digest('SHA-256', junto))].map(b => b.toString(16).padStart(2, '0')).join('');
 }
 // M5 v866: pedido ao Dropbox com tempo máximo e Cancelar (rede que trava sem cair deixava o envio parado pra sempre)
-const DBX_MS = 60000, DBX_MS_PARTE = 300000;
+// parte grande em envio lento: cada vez que a parte vence o tempo, a próxima tentativa espera o dobro (teto de 1 h); parada de verdade continua sendo cortada
+const DBX_MS = 60000, DBX_MS_PARTE = 300000, DBX_MS_TETO = 3600000;
 async function dbxFetch(url, o, ms, cancela) {
   const c = new AbortController(), para = () => c.abort(); let venceu = false; const t = setTimeout(() => { venceu = true; c.abort(); }, ms);
   if (cancela) { if (cancela.aborted) c.abort(); else cancela.addEventListener('abort', para); }
   try { const r = await fetch(url, Object.assign({}, o, { signal: c.signal })), tx = await r.text(); return { ok: r.ok, status: r.status, tx, json: () => JSON.parse(tx) }; }
-  catch (e) { if (!venceu) throw e; const x = new Error('sem resposta em ' + ms / 1000 + ' s'); x.timeout = true; throw x; }
+  catch (e) { if (!venceu) throw e; const x = new Error('sem resposta em ' + ms / 1000 + ' s'); x.timeout = true; x.ms = ms; throw x; }
   finally { clearTimeout(t); if (cancela) cancela.removeEventListener('abort', para); }
 }
 const dbxGuarda = j => { const t = dbxTok() || {}; store.set('dbx-tok', JSON.stringify({ a: j.access_token, r: j.refresh_token || t.r, ate: Date.now() + (j.expires_in || 14400) * 1000 - 60000 })); };
@@ -11590,12 +11592,12 @@ async function dbxRenova() {
   if (!r.ok) { if (r.status === 400 || r.status === 401) store.set('dbx-tok', ''); throw new Error(r.status === 400 || r.status === 401 ? 'sem login' : 'renovar'); }
   dbxGuarda(await r.json()); return dbxTok().a;
 }
-async function dbxApi(rota, corpo, conteudo, arg, cancela) {
+async function dbxApi(rota, corpo, conteudo, arg, cancela, ms) {
   for (let k = 0; ; k++) {
     const t = dbxTok(); if (!t) throw new Error('sem login'); const a = t.ate > Date.now() ? t.a : await dbxRenova(), h = { Authorization: 'Bearer ' + a }; let body;
     if (conteudo) { h['Content-Type'] = 'application/octet-stream'; h['Dropbox-API-Arg'] = JSON.stringify(arg).replace(/[\u007f-￿]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0')); body = corpo; }   // header só aceita ASCII: "Vídeos" vai como í
     else if (corpo !== undefined) { h['Content-Type'] = 'application/json'; body = JSON.stringify(corpo); }
-    const r = await dbxFetch((conteudo ? DBX_CONT : DBX_API + '2/') + rota, { method: 'POST', headers: h, body }, conteudo ? DBX_MS_PARTE : DBX_MS, cancela);
+    const r = await dbxFetch((conteudo ? DBX_CONT : DBX_API + '2/') + rota, { method: 'POST', headers: h, body }, conteudo ? ms || DBX_MS_PARTE : DBX_MS, cancela);
     if (r.status === 401 && !k) { await dbxRenova(); continue; }
     const tx = r.tx; let j = null; try { j = tx ? JSON.parse(tx) : null; } catch (e) {}
     if (!r.ok) { const e = new Error((j && j.error_summary) || 'HTTP ' + r.status); e.j = j; e.st = r.status; throw e; }
@@ -11661,7 +11663,7 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
       const fim = async (e, parte) => {
         for (;;) {
           e.tentouFim = true;
-          try { await dbxApi('files/upload_session/finish', parte, true, { cursor: { session_id: e.sid, offset: e.off }, commit: { path: destino(e), mode: 'add', autorename: false } }, e.ctl.signal); break; }
+          try { await dbxApi('files/upload_session/finish', parte, true, { cursor: { session_id: e.sid, offset: e.off }, commit: { path: destino(e), mode: 'add', autorename: false } }, e.ctl.signal, e.ms); break; }
           catch (x) { if (!/path\/conflict/.test(x.message) || (e.n || 0) >= 50) throw x; e.n = (e.n || 0) + 1; e.off = e.f.size; parte = new Blob([]); }   // os dados já estão na sessão: só fecha com o próximo nome
         }
         e.off = e.f.size; return true;
@@ -11669,8 +11671,8 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
       const passo = async e => {
         if (e.tentouFim && await chegou(e)) { e.off = e.f.size; return true; }
         const ate = Math.min(e.f.size, e.off + DBX_PARTE), parte = e.f.slice(e.off, ate), ult = ate >= e.f.size;
-        if (!e.sid) { const r = await dbxApi('files/upload_session/start', parte, true, { close: ult }, e.ctl.signal); e.sid = r.session_id; e.off = ate; return ult ? fim(e, new Blob([])) : false; }
-        if (!ult) { await dbxApi('files/upload_session/append_v2', parte, true, { cursor: { session_id: e.sid, offset: e.off }, close: false }, e.ctl.signal); e.off = ate; return false; }
+        if (!e.sid) { const r = await dbxApi('files/upload_session/start', parte, true, { close: ult }, e.ctl.signal, e.ms); e.sid = r.session_id; e.off = ate; return ult ? fim(e, new Blob([])) : false; }
+        if (!ult) { await dbxApi('files/upload_session/append_v2', parte, true, { cursor: { session_id: e.sid, offset: e.off }, close: false }, e.ctl.signal, e.ms); e.off = ate; return false; }
         return fim(e, parte);
       };
       const sobe = async () => {
@@ -11678,8 +11680,10 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
         try {
           for (let pronto = false; !pronto;) {
             for (let k = 0; ; k++) {
-              try { pronto = await passo(e); break; } catch (x) {
+              const t0 = Date.now();
+              try { pronto = await passo(e); if (Date.now() - t0 < DBX_MS_PARTE / 2) e.ms = 0; break; } catch (x) {
                 if (dbxEnvio !== e) return;   // cancelado: não repete nem registra como falha
+                if (x.timeout && x.ms >= DBX_MS_PARTE) e.ms = Math.min(DBX_MS_TETO, x.ms * 2);   // envio lento: a mesma parte ganha mais tempo (fica valendo no "Tentar de novo")
                 const er = x.j && x.j.error, co = er && (er.correct_offset != null ? er.correct_offset : er.lookup_failed && er.lookup_failed.correct_offset);
                 if (typeof co === 'number' && co !== e.off && k < 3) { e.off = co; continue; }   // o Dropbox já tinha recebido até ali: continua do número dele
                 if (/not_found/.test(x.message)) { e.sid = null; e.off = 0; }   // sessão venceu: começa de novo, o arquivo segue no celular
