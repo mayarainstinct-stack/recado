@@ -3851,7 +3851,7 @@ async function lerArquivoCacheavel(arq, tela) {   // tela: quem está esperando 
     }
   }
   await busca;
-  if (!erro && String(t).trim()) { delete dadosAntigos[arq]; dadoGuarda(arq, t); return t; }
+  if (!erro && String(t).trim()) { delete dadosAntigos[arq]; const grava = dadoGuarda(arq, t); if (!tela) await grava; return t; }   // só o que veio mesmo da rede ganha hora nova; a cópia de fundo espera gravar porque confere logo em seguida
   const velho = await dadoLe(arq), temBoa = velho !== null && String(velho.t).trim() !== '';
   if (!erro) { if (!temBoa) return t; erro = Object.assign(new Error('leitura vazia (corpo sem texto)'), { vazio: true }); }   // vazio sem cópia boa: arquivo novo de verdade, devolve como veio
   const causa = erro instanceof SyntaxError ? new Error('JSON inválido: ' + String(erro.message).slice(0, 80)) : erro;
@@ -13749,25 +13749,33 @@ function guardaSaude() {   // uma por vez (abertura, rede voltou e relógio de 1
 async function baixaSaude() {
   try {
     const todos = JSON.parse(await lerArquivoCacheavel('menu/menu.json')).itens || [];   // B4: leitura de fundo não marca o selo da tela aberta
-    const arqs = new Set(['menu/menu.json']), fotos = new Set(), depois = new Set(), semArq = [];
-    todos.filter(semRedeOk).forEach(m => coletaOffline(m, arqs, fotos, depois));
-    for (const a of arqs) {
-      try {
-        const t = await lerArquivoCacheavel(a); await dadoGuarda(a, t);
-        if (/\.json$/i.test(a)) { const j = JSON.parse(t); coletaOffline(j, arqs, fotos, depois); ligadosDaTela(a, j, t, arqs); }
-        if (!(await dadoLe(a))) semArq.push(a);
-      } catch (e) { if (!e || e.status !== 404) { semArq.push(a); registraErro('cópia sem internet: ' + a, e, e && e.status); } }   // 404 = arquivo que ainda não existe: esperado, sem ruído
-    }
-    if (!('caches' in window)) { marcaCopiaSaude(semArq.length + fotos.size + depois.size, 'navegador'); return; }
+    const arqs = new Set(['menu/menu.json']), fotos = new Set(), depois = new Set(), semArq = [], lidos = new Set();
+    const coleta = serve => todos.filter(m => semRedeOk(m) && serve(m)).forEach(m => coletaOffline(m, arqs, fotos, depois));
+    const le = async () => {
+      for (const a of arqs) {
+        if (lidos.has(a)) continue; lidos.add(a);
+        try {
+          const t = await lerArquivoCacheavel(a);   // quem guarda é a própria leitura, e só quando veio da rede: regravar aqui dava hora nova à cópia velha
+          if (/\.json$/i.test(a) && a !== 'menu/menu.json') { const j = JSON.parse(t); coletaOffline(j, arqs, fotos, depois); ligadosDaTela(a, j, t, arqs); }   // o menu é guardado, mas não percorrido: traria as imagens do Menu inteiro
+          if (String(t).trim() && !(await dadoLe(a))) semArq.push(a);
+        } catch (e) { if (!e || e.status !== 404) { semArq.push(a); registraErro('cópia sem internet: ' + a, e, e && e.status); } }   // 404 = arquivo que ainda não existe: esperado, sem ruído
+      }
+    };
+    // a Saúde vai primeiro e é só dela que a contagem fala; as outras telas que abrem sem internet (Agenda, Viagens) vêm depois
+    coleta(m => m.estilo === 'saude'); await le();
+    const daSaude = new Set([...fotos, ...depois]), semArqSaude = semArq.length;
+    coleta(m => m.estilo !== 'saude'); await le();
+    if (!('caches' in window)) { marcaCopiaSaude(semArqSaude + daSaude.size, 'navegador'); return; }
     const falta = [];
-    for (const f of new Set([...fotos, ...depois])) if (!(await temFoto(f))) falta.push(f);   // só o que ainda não está no aparelho; as páginas de laudo por último
-    let resta = semArq.length + falta.length, seguidas = 0, motivo = '';
+    for (const f of new Set([...daSaude, ...fotos, ...depois])) if (!(await temFoto(f))) falta.push(f);   // só o que ainda não está no aparelho; da Saúde primeiro, com as páginas de laudo no fim dela
+    let resta = semArqSaude + falta.filter(f => daSaude.has(f)).length, seguidas = 0, motivo = '';
+    const menos = f => { if (daSaude.has(f)) resta--; };
     marcaCopiaSaude(resta, 'baixando');
     for (const f of falta) {
       if (navigator.onLine === false) { motivo = 'rede'; break; }
-      try { await guardaFotoOffline(f); resta--; seguidas = 0; marcaCopiaSaude(resta, 'baixando'); }
+      try { await guardaFotoOffline(f); menos(f); seguidas = 0; marcaCopiaSaude(resta, 'baixando'); }
       catch (e) {
-        if (e && e.status === 404) { resta--; continue; }   // foto já apagada
+        if (e && e.status === 404) { menos(f); continue; }   // foto já apagada
         registraErro('cópia sem internet: foto ' + f, e, e && e.status);
         if (e && e.name === 'QuotaExceededError') { motivo = 'espaco'; break; }
         motivo = 'rede';
