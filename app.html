@@ -6584,7 +6584,7 @@ async function edAbre(cfg) {
     return Promise.resolve(true);
   };
   m.envia = (op, msg) => { m.op(op, msg); return m.envio; };   // P5-18 (28/12): igual ao m.op (a memória muda na hora), mas devolve o envio DESTA ação: true = gravou; false = não gravou, a memória já voltou e o aviso "Não guardou… Voltou como estava." já saiu. Para a tela que é desenhada de outra cópia (Obra, Mídia, Planta): formulário só mexe na cópia depois do true; toque (apagar, desfazer) mexe na hora e desfaz no false
-  m.lanca = (v, msg) => { const item = { id: edNovoId(v[m.campos[0] && m.campos[0].nome] || v.texto || v.nome), ...v, criado: edAgora() }; return m.op({ tipo: 'lanca', item }, msg || 'Item novo pelo app').then(ok => ok ? item : null); };
+  m.lanca = (v, msg, form) => { const item = { id: (form && form.id) || edNovoId(v[m.campos[0] && m.campos[0].nome] || v.texto || v.nome), ...v, criado: edAgora() }; if (form) form.id = item.id; return m.op({ tipo: 'lanca', item, ...(form && { repete: true }) }, msg || 'Item novo pelo app').then(ok => ok ? item : null); };   // form = um objeto {} por formulário aberto: o 2º Guardar leva o mesmo id (não cria outro item e a correção vale)
   m.edita = (id, v) => m.op({ tipo: 'edita', id, v, quando: edAgora() }, 'Item editado pelo app');
   m.feito = (id, on, valor) => m.op({ tipo: 'feito', id, on, valor, quando: edAgora() }, on ? 'Marcado como feito pelo app' : 'Desmarcado pelo app');
   m.apaga = (id, on) => m.op({ tipo: 'apaga', id, on, quando: edAgora() }, on ? 'Item apagado pelo app (fica guardado)' : 'Apagado desfeito pelo app');
@@ -9100,11 +9100,11 @@ function abreFinancas(m) {
       l.append(icone2(FN_META[mt.icone] || FN_META.outra), meio, dir); l.onclick = () => detalheMeta(mt); return l;
     };
     const camposMeta = () => (Em.campos && Em.campos.length ? Em.campos : FIN_CAMPOS.metas), camposAporte = () => (Ea.campos && Ea.campos.length ? Ea.campos : FIN_CAMPOS.aportes);
-    const novaMeta = () => edFormulario({ titulo: 'Nova meta', campos: [...camposMeta(), { nome: 'ja', rotulo: 'Já tenho guardado (R$, se tiver)', tipo: 'valor' }, { nome: 'ja_quando', rotulo: 'Guardado em (DD/MM/AAAA, se souber)', tipo: 'texto' }], v: { icone: 'outra' }, aoSalvar: async nv => {
-      const it = await Em.lanca({ nome: String(nv.nome || '').trim(), alvo: finNum(nv.alvo), prazo: nv.prazo || '', icone: nv.icone || 'outra' }, 'Meta nova pelo app'); if (!it) return;
+    const novaMeta = () => { const fMeta = {}, fJa = {}; edFormulario({ titulo: 'Nova meta', campos: [...camposMeta(), { nome: 'ja', rotulo: 'Já tenho guardado (R$, se tiver)', tipo: 'valor' }, { nome: 'ja_quando', rotulo: 'Guardado em (DD/MM/AAAA, se souber)', tipo: 'texto' }], v: { icone: 'outra' }, aoSalvar: async nv => {
+      const it = await Em.lanca({ nome: String(nv.nome || '').trim(), alvo: finNum(nv.alvo), prazo: nv.prazo || '', icone: nv.icone || 'outra' }, 'Meta nova pelo app', fMeta); if (!it) return;
       await Em.enviando; if (!Em.itens.some(x => x.id === it.id)) throw { avisa: msgGrava('guardar') + ' O que você escreveu continua aqui.' };   // T3 (28/12): o valor já guardado só vai depois que a meta gravou (antes ia por outra fila e podia ficar sem meta)
-      if (finNum(nv.ja)) await Ea.lanca({ meta: it.id, valor: finNum(nv.ja), quando: String(nv.ja_quando || '').trim(), nota: 'Já guardado antes' }, 'Valor já guardado na meta nova');
-      repinta(); showNote('Meta criada: ' + it.nome); } });
+      if (finNum(nv.ja)) await Ea.lanca({ meta: it.id, valor: finNum(nv.ja), quando: String(nv.ja_quando || '').trim(), nota: 'Já guardado antes' }, 'Valor já guardado na meta nova', fJa);
+      repinta(); showNote('Meta criada: ' + it.nome); } }); };   // R10 M2: o 2º Guardar completa a mesma meta, não cria outra
     const editaMeta = mt => edFormulario({ titulo: 'Editar meta', campos: camposMeta(), v: { nome: mt.nome, alvo: mt.alvo, prazo: mt.prazo || '', icone: mt.icone || 'outra' }, aoSalvar: async nv => { await Em.edita(mt.id, { nome: String(nv.nome || '').trim(), alvo: finNum(nv.alvo), prazo: nv.prazo || '', icone: nv.icone || 'outra' }); repinta(); }, aoApagar: () => confirmaMeta(mt), apagarForte: 'Apagar meta' });
     const apagaMeta = async mt => { await Em.apaga(mt.id, true); repinta(); edFaixaDesfazer('Meta apagada', async () => { await Em.apaga(mt.id, false); repinta(); }); };
     const guardaMeta = mt => edFormulario({ titulo: 'Guardar em ' + mt.nome, campos: camposAporte(), v: { quando: edAgora() }, aoSalvar: async nv => { const v = finNum(nv.valor); if (!v) throw { avisa: 'Põe quanto guardou (um valor maior que zero).' }; await Ea.lanca({ meta: mt.id, valor: v, quando: String(nv.quando || '').trim(), nota: nv.nota || '' }, 'Dinheiro guardado na meta pelo app'); repinta(); showNote('Guardado: ' + reaisFin(v)); } });
