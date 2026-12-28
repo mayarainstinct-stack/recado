@@ -8893,17 +8893,26 @@ const marcados = (v, l) => { if (v._json) { const s = new Set(), pre = v.id + ':
   try { return new Set(JSON.parse(store.get('viagem:' + v.id + ':' + l.id) || '[]')); } catch (e) { return new Set(); } };
 const diaLocal = () => new Date().toLocaleDateString('sv');   // AAAA-MM-DD no fuso dela (toISOString virava o dia às 21h)
 const filaMarcas = {}, vezMarca = {}, gravouMarca = {}; let nMarca = 0;
-const guardaMarcados = (v, l, s) => {
+const guardaMarcados = (v, l, s, semHist) => {   // semHist: a marca mudou porque o exercício foi apagado/devolvido, não porque ela fez ou desfez o treino
   if (v._json) {
     const pre = v.id + ':' + l.id + ':', antes = marcados(v, l), agora = edAgora(), mud = [];
     l.grupos.forEach(g => g.itens.filter(itemVivo).forEach(([id]) => { const t = s.has(id), era = antes.has(id); if (t && !era) mud.push([id, agora]); else if (!t && era) mud.push([id, null]); }));
     if (!mud.length) return;
+    // v866: ficha fechada = o dia deixa de ser "parcial" (os exercícios sem série, no fim da ficha, não passam pelo trLancaSerie); desmarcou um exercício da ficha fechada = volta a parcial. "Desmarcar tudo" não tira treino já feito
+    let dia = '', fecha = null;
+    if (v._arq === 'menu/treino.json' && !semHist) {
+      dia = diaLocal();
+      const vivos = []; l.grupos.forEach(g => g.itens.filter(itemVivo).forEach(it => vivos.push(it[0])));
+      const n0 = vivos.filter(id => antes.has(id)).length, n1 = vivos.filter(id => s.has(id)).length;
+      if (n1 === vivos.length && n0 < n1) fecha = true; else if (n0 === vivos.length && mud.length === 1 && !mud[0][1]) fecha = false;
+      if (fecha === false) { Object.values(trPend()).forEach(p => { if (p.dia === dia && p.lista === l.id) p.completo = false; }); trPendGrava(); }
+    }
     const chM = id => v._arq + '|' + pre + id;
     mud.forEach(([id]) => { const b = gravouMarca[chM(id)] = gravouMarca[chM(id)] || { n: 0, era: v._feitos[pre + id], tinha: antes.has(id) }; b.n++; });   // o que está GRAVADO de cada caixinha enquanto há toque na fila: é pra isso que a tela volta se falhar (e não pro toque anterior, que pode nem ter gravado)
     mud.forEach(([id, q]) => { if (q) v._feitos[pre + id] = q; else delete v._feitos[pre + id]; });
     const telaM = pilha[pilha.length - 1], arqM = v._arq, vez = ++nMarca; mud.forEach(([id]) => { vezMarca[arqM + '|' + pre + id] = vez; });   // P5-21c: uma gravação por vez em cada arquivo (dois toques rápidos gravavam juntos e a ordem de chegada decidia o que ficava)
-    filaMarcas[arqM] = (filaMarcas[arqM] || Promise.resolve()).then(() => gravaJson(arqM, d => { d.feitos = d.feitos || {}; mud.forEach(([id, q]) => { if (q) d.feitos[pre + id] = q; else delete d.feitos[pre + id]; }); }, 'Marcado pelo app', null)).catch(e => { registraErro('viagens: marcar ' + arqM, e); ultimaFalhaGrava = e; return null; }).then(ok => {   // gravação que lança também é falha: volta e avisa
-      if (ok) { mud.forEach(([id, q]) => { const b = gravouMarca[chM(id)]; b.era = q || undefined; b.tinha = !!q; }); return; }
+    filaMarcas[arqM] = (filaMarcas[arqM] || Promise.resolve()).then(() => gravaJson(arqM, d => { d.feitos = d.feitos || {}; mud.forEach(([id, q]) => { if (q) d.feitos[pre + id] = q; else delete d.feitos[pre + id]; }); if (fecha !== null) trFechaDia(d.historico = d.historico || [], l, dia, fecha); }, 'Marcado pelo app', null)).catch(e => { registraErro('viagens: marcar ' + arqM, e); ultimaFalhaGrava = e; return null; }).then(ok => {   // gravação que lança também é falha: volta e avisa
+      if (ok) { mud.forEach(([id, q]) => { const b = gravouMarca[chM(id)]; b.era = q || undefined; b.tinha = !!q; }); if (fecha !== null && trD) trFechaDia(trD.historico = trD.historico || [], l, dia, fecha); return; }
       const volta = mud.filter(([id]) => vezMarca[arqM + '|' + pre + id] === vez);   // só volta a caixinha que ainda está como ESTE toque deixou; a que ela já tocou de novo fica com o toque mais novo (que grava em seguida)
       volta.forEach(([id]) => { const b = gravouMarca[chM(id)]; if (b.era) v._feitos[pre + id] = b.era; else delete v._feitos[pre + id]; if (b.tinha) s.add(id); else s.delete(id); });   // falhou: a tela volta como estava (Sigma #151), igual o Planos
       if (!volta.length) return;   // ela já tocou de novo: nada voltou, quem avisa é o toque mais novo
@@ -8942,7 +8951,11 @@ const FESTA_TR = ['Um exercício concluído já é progresso.', 'Boa! Do seu jei
 // v794 Treino (#455 fase 3): carga e repetições por série, recordes, evolução e conquistas. Tudo sai do "historico" do menu/treino.json:
 // historico[].ex[] = { n: nome, kg: maior carga (compatível com o antigo), series: [[kg, reps], ...], obs }; registro antigo sem "series" continua valendo (só a carga).
 let trD = null;   // treino.json lido pela tela Treino (o modo treino lê o histórico e atualiza aqui, sem reler o arquivo)
-let trFila = Promise.resolve();   // gravações do treino uma de cada vez (cada toque grava em cima da anterior)
+// M1 (v866): série lançada fica no aparelho (treino-pend) até o arquivo confirmar; vai junto na próxima gravação ou quando o Treino abrir
+let trPendM = null;
+const trPend = () => trPendM || (trPendM = trJson('treino-pend', {}));
+const trPendGrava = () => store.set('treino-pend', Object.keys(trPend()).length ? JSON.stringify(trPend()) : '');
+let trUlt = null, trTrava = 0;   // M2: última série concluída (pra desfazer) e trava curta do Concluir
 let trEvEx = '';   // exercício aberto na aba Evolução
 const trNorm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/^[^a-z0-9]+/, '').replace(/\s+/g, ' ').trim();
 const trNomeEx = s => String(s || '').replace(/^[^\p{L}\p{N}]+/u, '').trim();
@@ -8977,19 +8990,51 @@ function trSelos(antes, hojeS, nova, ultima) {
   if (ultima) { const vd = trVolDia(antes.filter(s => s.dia < nova.dia)), vmax = Math.max(0, ...Object.values(vd)), vh = hojeS.reduce((t, s) => t + (s.kg != null && s.reps != null ? s.kg * s.reps : 0), 0); if (vmax > 0 && vh > vmax) sel.push('Recorde de volume: ' + trMilhar(vh) + ' kg'); }
   return sel;
 }
-// grava a série no histórico do treino.json (mesmo gravaJson do resto da tela) e na cópia da tela; idempotente: sempre grava a lista de séries do exercício no dia
+// põe no histórico as séries de um exercício num dia; idempotente: sempre a lista inteira. Lista vazia = desfeito (sai o exercício e, se sobrar um dia parcial vazio, o dia)
+function trAplica(hist, p) {
+  const ch = trNorm(p.ex); let h = hist.find(x => x.dia === p.dia && x.lista === p.lista);
+  if (!h) { if (!p.series.length) return; h = { dia: p.dia, grupo: p.nomeLista, nome: p.nomeLista, lista: p.lista, parcial: true, ex: [] }; hist.push(h); }
+  let e = (h.ex || (h.ex = [])).find(x => trNorm(x.n) === ch);
+  if (!p.series.length) { if (e) h.ex.splice(h.ex.indexOf(e), 1); if (h.parcial && !h.ex.length) hist.splice(hist.indexOf(h), 1); return; }
+  if (!e) { e = { n: p.ex }; h.ex.push(e); }
+  e.series = p.series.map(s => [s[0], s[1]]);
+  const ks = e.series.map(s => s[0]).filter(k => k > 0); if (ks.length) e.kg = Math.max(...ks); else delete e.kg;
+  if (p.completo) delete h.parcial;
+}
+// ficha fechada (ou reaberta) no dia; só cria o dia se a ficha ainda não tem treino concluído nesta semana (desmarcar e marcar de novo não inventa outro treino)
+function trFechaDia(hist, l, dia, fechou) {
+  const h = hist.find(x => x.dia === dia && x.lista === l.id);
+  if (!fechou) { if (h) h.parcial = true; return; }
+  if (h) delete h.parcial;
+  else if (!hist.some(x => x.lista === l.id && x.parcial !== true && x.dia >= trSegunda(dia) && x.dia <= dia)) hist.push({ dia, grupo: semHojeFalso(l.nome), nome: semHojeFalso(l.nome), lista: l.id, ex: [] });
+}
+// dia antigo guardado como parcial: só conta como concluído se as marcas provam (todos os exercícios da ficha marcados na semana, o último no próprio dia). Só na tela: o arquivo não é reescrito
+function trProvaFeito(h, viagens, feitos) {
+  if (!h || h.parcial !== true || !h.lista || !/^\d{4}-\d{2}-\d{2}$/.test(h.dia || '')) return false;
+  const seg = trSegunda(h.dia);
+  return viagens.some(v => v.listas.some(l => {
+    if (l.id !== h.lista) return false;
+    const ds = []; l.grupos.forEach(g => g.itens.filter(itemVivo).forEach(it => ds.push(dataFeito(feitos[v.id + ':' + l.id + ':' + it[0]]))));
+    return ds.length > 0 && ds.every(x => x && x >= seg && x <= h.dia) && ds.includes(h.dia);
+  }));
+}
+// manda ao arquivo tudo que está pendente, na mesma fila das marcas (antes eram duas filas no mesmo arquivo)
+function trEnvia(msg) {
+  const arq = 'menu/treino.json';
+  return filaMarcas[arq] = (filaMarcas[arq] || Promise.resolve()).then(async () => {
+    const lote = Object.entries(trPend()).map(([k, p]) => [k, JSON.stringify(p)]);
+    if (!lote.length) return;
+    if (!(await gravaJson(arq, d => { d.historico = d.historico || []; lote.forEach(([, j]) => trAplica(d.historico, JSON.parse(j))); }, msg, null))) {
+      showNote('Série ainda não foi pro arquivo. ' + msgGrava('guardar a série') + (trPendGrava() ? ' Ela fica neste aparelho e vai junto na próxima série ou quando você abrir o Treino.' : ' O aparelho também não deixou guardar: não feche o app e conclua mais uma série com sinal.'), true); return;
+    }
+    lote.forEach(([k, j]) => { if (JSON.stringify(trPend()[k]) === j) delete trPend()[k]; }); trPendGrava();
+  }).catch(e => { registraErro('treino: guardar série', e); showNote('Série ainda não foi pro arquivo. Abra o Treino de novo com sinal pra ela ir.', true); });
+}
 function trLancaSerie(l, nome, serDia, completo) {
-  const hoje = diaLocal(), ch = trNorm(nome);
-  const aplica = hist => {
-    let h = hist.find(x => x.dia === hoje && x.lista === l.id);
-    if (!h) { h = { dia: hoje, grupo: semHojeFalso(l.nome), nome: semHojeFalso(l.nome), lista: l.id, parcial: true, ex: [] }; hist.push(h); }
-    let e = (h.ex || (h.ex = [])).find(x => trNorm(x.n) === ch); if (!e) { e = { n: nome }; h.ex.push(e); }
-    e.series = serDia.map(s => [s ? s[0] : null, s ? s[1] : null]);
-    const ks = e.series.map(s => s[0]).filter(k => k > 0); if (ks.length) e.kg = Math.max(...ks); else delete e.kg;
-    if (completo) delete h.parcial;
-  };
-  if (trD) { trD.historico = trD.historico || []; aplica(trD.historico); }
-  trFila = trFila.then(() => gravaJson('menu/treino.json', d => { d.historico = d.historico || []; aplica(d.historico); }, 'Série lançada pelo app: ' + nome, null)).then(ok => { if (!ok) showNote('Esta série não foi guardada. ' + msgGrava('guardar a série') + ' A próxima série grava junto.', true); }, () => {});
+  const dia = diaLocal(), p = { dia, lista: l.id, nomeLista: semHojeFalso(l.nome), ex: nome, completo: !!completo, series: serDia.map(s => [s ? s[0] : null, s ? s[1] : null]) };
+  trPend()[dia + '|' + l.id + '|' + trNorm(nome)] = p; trPendGrava();
+  if (trD) { trD.historico = trD.historico || []; trAplica(trD.historico, p); }
+  trEnvia('Série lançada pelo app: ' + nome);
 }
 // valor que já vem preenchido: a série anterior de hoje; senão a mesma série da última vez (ou a última); senão a repetição da ficha
 function trSugere(hist, ch, hojeSer, cur, serieTxt, det) {
@@ -9125,9 +9170,20 @@ function abreModoTreino(v, l) {
       const n = feitos.size, tot = exs.length, pend = exs.filter(e => !feitos.has(e.id)), vez = pend.find(e => !puladas.includes(e.id)) || (puladas.length ? (puladas.length = 0, pend[0]) : null);
       const pr = elD('p', 'tr-fh-n sem-maiusc'); pr.append(elD('b', '', String(n)), elD('span', '', ' de ' + qt(tot, 'exercício', 'exercícios'))); const bar = elD('div', 'trilho-prog p-barra'), bi = elD('i'); bi.style.width = (tot ? Math.round(100 * n / tot) : 0) + '%'; bar.append(bi); topo.append(pr, bar);
       if (flash) { const fl = elD('p', 'tr-flash', flash); selosF.forEach(t => fl.append(elD('em', 'tr-selo', '★ ' + t))); quadro.append(fl); flash = ''; selosF = []; }
+      if (trUlt && trUlt.lista === l.id && trUlt.dia === diaLocal()) {   // M2: desfaz só a última série concluída
+        const u = trUlt, dz = elD('button', 'tr-bt tr-pula', 'Desfazer ' + u.rot); dz.type = 'button';
+        dz.onclick = () => {
+          trUlt = null; const o = ser(); o.s[u.id] = u.cur; trGrava('treino-series', o);
+          const i = puladas.indexOf(u.id); if (i >= 0) puladas.splice(i, 1);
+          if (u.marcou && feitos.has(u.id)) { feitos.delete(u.id); guardaMarcados(v, l, feitos); }   // a marca antes da série: o dia volta a parcial e, se ficar vazio, sai
+          if (u.arr) { hojeSer[u.id] = u.arr.map(z => z.slice()); trLancaSerie(l, u.nome, u.arr, false); }
+          fim = 0; tick(); flash = 'Desfeito. Confira o valor e toque em Concluir.'; desenha();
+        };
+        quadro.append(dz);
+      }
       if (!vez) { topo.classList.add('ok'); desc.hidden = true; quadro.append(elD('p', 'tr-fh-msg', tot ? 'Treino concluído. Bom trabalho, bebe uma água.' : 'Sem exercícios nesta ficha ainda.')); return; }
       desc.hidden = false; topo.classList.remove('ok');
-      const sx = /^(\d+)\s?x/i.exec(vez.p.serie), nSer = sx ? Math.min(+sx[1], 12) : 1, cur = Math.max(ser().s[vez.id] || 0, (hojeSer[vez.id] || []).length), nomeEx = trNomeEx(vez.p.nome), chEx = trNorm(nomeEx);
+      const sx = /^(\d+)\s?x/i.exec(vez.p.serie), nSer = sx ? Math.min(+sx[1], 12) : 1, cur = Math.min(Math.max(ser().s[vez.id] || 0, (hojeSer[vez.id] || []).length), nSer - 1), nomeEx = trNomeEx(vez.p.nome), chEx = trNorm(nomeEx);
       const cd = elD('div', 'tr-mod-card'); cd.append(elD('small', 'tr-mod-g', vez.g), elD('b', 'tr-mod-nome', vez.p.nome));
       if (vez.p.serie) cd.append(elD('i', 'tr-ex-serie', vez.p.serie)); if (vez.p.det) cd.append(elD('small', 'tr-ex-det', vez.p.det));
       if (nSer > 1) { const dots = elD('div', 'tr-dots'); for (let i = 0; i < nSer; i++) dots.append(elD('span', i < cur ? 'on' : '')); cd.append(elD('small', 'tr-mod-s', 'Série ' + Math.min(cur + 1, nSer) + ' de ' + nSer), dots); }
@@ -9139,17 +9195,21 @@ function abreModoTreino(v, l) {
       quadro.append(cd);
       const ok = elD('button', 'tr-grande', nSer > 1 ? (cur + 1 >= nSer ? 'Concluir última série' : 'Concluir série ' + (cur + 1)) : 'Concluir exercício'); ok.type = 'button';
       ok.onclick = () => {
+        if (serM.dia !== diaLocal()) { serM = { dia: diaLocal(), s: {} }; exs.forEach(e => { hojeSer[e.id] = []; }); desenha(); showNote('Virou o dia: as séries agora contam no treino de hoje. Confira e toque em Concluir de novo.'); return; }   // tela aberta na virada: a série de ontem não entra no dia novo
+        if (Date.now() < trTrava) return;   // M2: toque duplo não conclui a série seguinte
         const kgT = temReg ? cKg.valor() : '', rpT = temReg ? cRp.valor() : '', kgV = trKg(kgT), rpV = trRp(rpT);
         const ruim = t => t && !isFinite(Number(String(t).replace(',', '.')));
         if (ruim(kgT) || ruim(rpT)) { showNote('Carga e repetições precisam ser números (ex.: 12,5 e 10). Confere o campo.', true); return; }
+        trTrava = Date.now() + 600;
         const o = ser(); o.s[vez.id] = cur + 1; trGrava('treino-series', o);
-        const acabou0 = cur + 1 >= nSer; let selos = [];
+        const acabou0 = cur + 1 >= nSer; let selos = [], arrAntes = null;
         if (temReg && (kgV != null || rpV != null)) {
-          const arr = hojeSer[vez.id]; while (arr.length < cur) arr.push([null, null]); const antes = trSeries(histT().filter(h => h.dia !== diaLocal()), chEx).concat(arr.slice(0, cur).map((z, i) => ({ dia: diaLocal(), kg: z[0], reps: z[1], ord: i }))); arr[cur] = [kgV, rpV];
+          const arr = hojeSer[vez.id]; arrAntes = arr.map(z => z.slice()); while (arr.length < cur) arr.push([null, null]); const antes = trSeries(histT().filter(h => h.dia !== diaLocal()), chEx).concat(arr.slice(0, cur).map((z, i) => ({ dia: diaLocal(), kg: z[0], reps: z[1], ord: i }))); arr[cur] = [kgV, rpV];
           selos = trSelos(antes, arr.slice(0, cur + 1).map(z => ({ kg: z[0], reps: z[1] })), { dia: diaLocal(), kg: kgV, reps: rpV }, acabou0);
           trLancaSerie(l, nomeEx, arr, acabou0 && exs.every(e => e.id === vez.id || feitos.has(e.id)));
         }
         selosF = selos;
+        trUlt = { lista: l.id, dia: diaLocal(), id: vez.id, cur, marcou: cur + 1 >= nSer, arr: arrAntes, nome: nomeEx, rot: nSer > 1 ? 'a série ' + (cur + 1) + ' de ' + nomeEx : nomeEx };
         const acabou = cur + 1 >= nSer; flash = acabou ? FESTA_TR[Math.floor(Math.random() * FESTA_TR.length)] : 'Série ' + (cur + 1) + ' feita.';
         if (acabou) { feitos.add(vez.id); guardaMarcados(v, l, feitos); }
         if (!exs.every(e => feitos.has(e.id))) { fim = Date.now() + base * 1000; tick(); } else fim = 0;
@@ -9749,6 +9809,8 @@ function montaTreino(c, d) {
   c.classList.add('treino-tela');   // cara das artes da Corpus (May 08/11 13:00 e 13:15, Sigma 16:27, layout do Hermes)
   const cab = elD('div', 'tr-cab'); cab.append(elD('span', 'tr-x'), elD('b', '', 'Treino'), elD('i', '', 'Bora pra cima'), elD('small', '', 'A semana de treino da May')); c.append(cab);
   zeraSemanaTreino(d.viagens); trD = d;   // v794: o modo treino lê e atualiza o histórico daqui
+  d.historico = d.historico || []; Object.values(trPend()).forEach(p => trAplica(d.historico, p)); d.historico.forEach(h => { if (trProvaFeito(h, d.viagens, d.feitos || {})) delete h.parcial; });
+  if (Object.keys(trPend()).length) trEnvia('Séries que faltavam, lançadas pelo app');
   const abas = elD('div', 'tr-abas'), corpo = elD('div', 'tr-corpo'); abas.setAttribute('role', 'tablist'); c.append(abas, corpo);
   const pinta = () => {
     abas.replaceChildren(); corpo.replaceChildren();
@@ -9971,9 +10033,10 @@ function abreChecklist(v, l) {
     const novoEx = g => { const k = Date.now().toString(36); edFormulario({ titulo: 'Novo ' + NOME_IT, campos: camposEx, aoSalvar: async f => { if (!(await muda(g, gg => { if (!gg.itens.some(it => it[0] === 'u-' + k)) gg.itens.push(['u-' + k, f.texto, { criado: edAgora() }]); }, NOME_IT_M + ' novo pelo app'))) throw { avisa: msgGrava('guardar') + ' O que você escreveu continua aqui.' }; } }); };
     const editaEx = (g, it) => edFormulario({ titulo: 'Editar ' + NOME_IT, campos: camposEx, v: { texto: it[1] }, aoSalvar: async f => { if (!(await muda(g, gg => { achou(gg.itens.find(y => y[0] === it[0]))[1] = f.texto; }, NOME_IT_M + ' editado pelo app'))) throw { avisa: msgGrava('guardar') + ' O que você escreveu continua aqui.' }; }, apagarForte: 'Apagar “' + curto(it[1]) + '”', aoApagar: () => apagaEx(g, it) });
     const apagaEx = async (g, it) => {
-      feitos.delete(it[0]); guardaMarcados(v, l, feitos);
-      if (!(await muda(g, gg => { const x = gg.itens.find(y => y[0] === it[0]); if (x) x[2] = Object.assign({}, x[2], { apagado: edAgora() }); }, NOME_IT_M + ' apagado pelo app (fica guardado)'))) return;
-      edFaixaDesfazer('“' + curto(it[1]) + '” apagado', () => muda(g, gg => { const x = gg.itens.find(y => y[0] === it[0]); if (x && x[2]) { delete x[2].apagado; } }, 'Apagado desfeito pelo app'));
+      const estava = feitos.has(it[0]), remarca = () => { if (estava) { feitos.add(it[0]); guardaMarcados(v, l, feitos, true); conta(); desenha(); } };   // v866: desfazer (ou falha) devolve o item marcado como estava
+      feitos.delete(it[0]); guardaMarcados(v, l, feitos, true);
+      if (!(await muda(g, gg => { const x = gg.itens.find(y => y[0] === it[0]); if (x) x[2] = Object.assign({}, x[2], { apagado: edAgora() }); }, NOME_IT_M + ' apagado pelo app (fica guardado)'))) { remarca(); return; }
+      edFaixaDesfazer('“' + curto(it[1]) + '” apagado', async () => { if (await muda(g, gg => { const x = gg.itens.find(y => y[0] === it[0]); if (x && x[2]) { delete x[2].apagado; } }, 'Apagado desfeito pelo app')) remarca(); });
     };
     const desenha = () => {
       cont.replaceChildren();
