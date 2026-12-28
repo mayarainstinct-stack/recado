@@ -3340,11 +3340,12 @@ function trataHashLembrete() {
   let qs = ''; try { qs = decodeURIComponent(location.hash.slice(10)); } catch (e) { qs = location.hash.slice(10); }
   history.replaceState(null, '', location.pathname + location.search);
   const fila = lemFila(); if (qs && !fila.includes(qs)) { fila.push(qs); lemGrava(fila); }
-  const conv = new URLSearchParams(qs).get('conv') || GERAL.arq; /* v821: sem conversa Trabalho; a notificação abre sempre na Geral */
-  document.querySelectorAll('.lem-fundo').forEach(o => o.remove()); mostraProximoLembrete();
+  // F15 M1: popup já aberto (resposta digitada, lote) não é derrubado pela notificação; o tocado fica na vez, quando ela responder ou fechar
+  if (qs) lemChamado = qs; mostraProximoLembrete();
   return true;
 }
 // Lote de fotos (Sigma 13/11 13:50: "47 popups seguidos é castigo"): 3 ou mais perguntas com foto do mesmo lote (id sem o número do fim) viram UM popup que abre uma grade; cada toque grava a resposta no lembretes.json e no fim vai 1 linha de resumo pra Lyra
+let lemChamado = '';   // lembrete da notificação tocada que ainda não apareceu
 const lemLoteAdiado = new Set();
 const lemLoteDe = x => x && x.foto && x.t === 'pergunta' ? String(x.id).replace(/-?\d+$/, '') : '';
 function lemLotes(trab) { const g = {}; lemArq.filter(x => !lemResp.has(x.id) && lemLoteDe(x)).forEach(x => (g[lemLoteDe(x)] = g[lemLoteDe(x)] || []).push(x)); Object.keys(g).forEach(k => { if (g[k].length < 3) delete g[k]; }); return g; }
@@ -3406,23 +3407,32 @@ function mostraProximoLembrete() {
   const daConv = qs => true;   // v821: todos os lembretes aparecem na Geral
   if (aberto) { if (aberto.dataset.qs && daConv(aberto.dataset.qs)) return; aberto.remove(); }
   const lotes = lemLotes(trab), noLote = new Set(Object.values(lotes).flat().map(x => x.id));
-  const qs = lemTodos().find(q => daConv(q) && !noLote.has(new URLSearchParams(q).get('lid'))), lk = Object.keys(lotes).find(k => !lemLoteAdiado.has(k));
+  const soltos = lemTodos().filter(q => daConv(q) && !noLote.has(new URLSearchParams(q).get('lid'))), idDe = q => new URLSearchParams(q).get('lid') || q;
+  const chamado = lemChamado ? soltos.find(q => idDe(q) === idDe(lemChamado)) : undefined, qs = chamado || soltos[0], lk = chamado ? undefined : Object.keys(lotes).find(k => !lemLoteAdiado.has(k));
   if (!qs && !lk) return;
-  const digitando = (document.activeElement && /TEXTAREA|INPUT/.test(document.activeElement.tagName)) || Date.now() - tecladoFechouEm < 1500;   // teclado aberto: espera ela terminar (Sigma #99/#113, 12/11/2026)
+  const digitando = document.activeElement && /TEXTAREA|INPUT/.test(document.activeElement.tagName);   // teclado aberto: espera ela terminar (Sigma #99/#113, 12/11/2026)
+  if (!digitando && Date.now() - tecladoFechouEm < 1500) { clearTimeout(mostraProximoLembrete.t); mostraProximoLembrete.t = setTimeout(mostraProximoLembrete, 1600); return; }   // F15 B5: teclado acabou de fechar e não há campo em foco: não vem focusout, tenta de novo sozinho
   if (digitando) { if (!mostraProximoLembrete.esperando) { mostraProximoLembrete.esperando = true; document.addEventListener('focusout', () => setTimeout(() => { mostraProximoLembrete.esperando = false; mostraProximoLembrete(); }, 1600), { once: true }); } return; }
   if (lk) { lemPopupLote(lk, lotes[lk], trab); return; }
   const h = new URLSearchParams(qs), conv = h.get('conv') || GERAL.arq;
   const perg = h.get('t') === 'pergunta', tela = perg ? 'Pergunta' : h.get('t') === 'fin' ? 'Finanças' : 'Checklist', cor = perg ? '#7C3AED' : h.get('t') === 'fin' ? '#16A34A' : '#1D4ED8';
+  if (chamado) lemChamado = '';
   let p, ta, gravando = false;
   const esconde = () => p.fecha();   // só esconde, continua na fila
   const bts = elD('div', 'lem-bts'), bt = (txt, cls, fn) => { const b = elD('button', 'pp-op ' + cls, txt); b.type = 'button'; b.dataset.t = txt; b.onclick = () => fn(b); bts.append(b); return b; };
   // pergunta não fecha no toque de fora (era o toque pra baixar o teclado, Sigma #99/#113); com resposta digitada, voltar, Esc e puxar avisam antes; gravando, só o toque fora esconde (como antes)
-  p = abrePopup({ corpo: [elD('small', 'lem-de', 'Lembrete · ' + tela), elD('div', 'pp-perg', h.get('q') || 'Lembrete'), bts], tema: 'lem-fundo', cor, fora: !perg, xDireto: true, rotuloX: 'Fechar o lembrete sem responder', sujo: () => !!ta && !!ta.value.trim(), trava: m => gravando && m !== 'fora' });
+  p = abrePopup({ corpo: [elD('small', 'lem-de', 'Lembrete · ' + tela), elD('div', 'pp-perg', h.get('q') || 'Lembrete'), bts], tema: 'lem-fundo', cor, fora: !perg, xDireto: true, rotuloX: 'Fechar o lembrete sem responder', sujo: () => !!ta && !!ta.value.trim(), trava: m => gravando && m !== 'fora', aoFechar: () => { if (lemChamado && idDe(lemChamado) === idDe(qs)) lemChamado = ''; else if (lemChamado) setTimeout(mostraProximoLembrete, 300); } });
   const ov = p.ov, card = p.card; card.classList.add('lem-card'); ov.dataset.qs = qs; ov.setAttribute('aria-label', 'Lembrete · ' + tela);
   card.append(card.querySelector('button.pp-x'));   // #571: sair sem responder (não marca nada; continua na fila e volta depois); o X fica no fim do cartão
   if (h.get('foto')) {   // pergunta com foto (Lyra 13/11, fotos de Capitólio uma por uma): a foto vem em cima da pergunta, do tamanho da tela; toque amplia
     const fb = elD('button', 'lem-foto esq'); fb.type = 'button'; fb.setAttribute('aria-label', 'Ver a foto maior'); const im = elD('img'); im.alt = 'Foto da pergunta'; fb.append(im); card.querySelector('.pp-perg').before(fb);
-    fotoUrl(h.get('foto'), true).then(u => { im.src = u; im.onload = () => fb.classList.remove('esq'); fb.onclick = () => abreZoom(u, h.get('foto')); }).catch(() => { fb.replaceWith(elD('small', 'lem-de', 'A foto não carregou.')); });
+    const foto = h.get('foto'), carrega = () => { fb.onclick = null; fotoUrl(foto, true).then(u => { im.src = u; im.onload = () => fb.classList.remove('esq'); fb.onclick = () => abreZoom(u, foto); }).catch(e => {   // F15 B3: diz o que houve; o toque tenta de novo
+      const sumiu = !!e && e.status === 404, t = elD('span', 'lote-falha', sumiu ? 'Foto apagada' : 'Não carregou, toca'); t.style.cssText = 'position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:8px;background:#111;color:#fff;font-size:13px';
+      fb.style.position = 'relative'; fb.classList.remove('esq'); fb.classList.add('falhou'); fb.append(t);
+      if (sumiu) return;
+      if (navigator.onLine !== false) registraErro('lembrete: carregar ' + foto, e, e && e.status);
+      fb.onclick = () => { t.remove(); fb.classList.remove('falhou'); fb.classList.add('esq'); carrega(); }; }); };
+    carrega();
   }
   // v819: o lembrete só some DEPOIS que a resposta foi gravada no lembretes.json; falhou = continua na tela, com o motivo, e dá pra tocar de novo (um toque por vez: gravando)
   const libera = () => { gravando = false; card.querySelectorAll('button').forEach(x => { x.disabled = false; if (x.dataset.t) x.textContent = x.dataset.t; }); };
