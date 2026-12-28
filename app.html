@@ -8330,7 +8330,9 @@ function finLista(S, M, hoje) {
   const agora = hoje.getTime() + 864e5, ja = y => finTs(y) < agora, doMes = (ls, f) => ls.reduce((n, p) => n + p.pagamentos.filter(y => y.chave === chave && ja(y)).reduce((s, y) => s + finNum(y.valor), 0), 0) + f.reduce((n, x) => n + x.pagos.filter(y => y.chave === chave && ja(y)).reduce((s, y) => s + finNum(y.valor), 0), 0);   // entrou e saiu só contam o que já aconteceu (pagamento com data futura na planilha não entra)
   const resumo = { entrou: doMes(S.pessoas.filter(p => p.lado === 'receber'), S.fixas.filter(f => f.tipo === 'entrada')), saiu: doMes(S.pessoas.filter(p => p.lado === 'pagar'), S.fixas.filter(f => f.tipo === 'fixa')), aPagar: its.filter(x => x.lado === 'pagar' && !x.pago && x.estado !== 'adiada').reduce((n, x) => n + x.valor, 0), aReceber: its.filter(x => x.lado === 'receber' && !x.pago).reduce((n, x) => n + x.valor, 0) };
   // saiu neste mês pra quitar mês anterior: a atrasada paga sai da lista, mas o dinheiro saiu agora
-  resumo.atrasoPago = [...S.pessoas.filter(p => p.lado === 'pagar').flatMap(p => p.pagamentos), ...S.fixas.filter(f => f.tipo === 'fixa').flatMap(f => f.pagos)].filter(y => y.chave < chave && finChaveDe(y.data) === chave && ja(y)).reduce((n, y) => n + finNum(y.valor), 0);
+  // o que já é o "pago" de um cartão deste mês (conta adiada marcada no mês antigo) já está no Pago: não desconta de novo
+  const noMes = new Set(its.map(x => x.pago).filter(Boolean));
+  resumo.atrasoPago = [...S.pessoas.filter(p => p.lado === 'pagar').flatMap(p => p.pagamentos), ...S.fixas.filter(f => f.tipo === 'fixa').flatMap(f => f.pagos)].filter(y => !noMes.has(y) && y.chave < chave && finChaveDe(y.data) === chave && ja(y)).reduce((n, y) => n + finNum(y.valor), 0);
   return { its, resumo };
 }
 // pergunta o valor (já preenchido, dá pra mudar) e a forma (opcional) ao marcar pago
