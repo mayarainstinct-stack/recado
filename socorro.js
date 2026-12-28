@@ -249,10 +249,20 @@ if (!window.ESCADA_GRAVACAO) { window.ESCADA_GRAVACAO = [600, 1200, 2500, 5000, 
     const solta = () => { if (!puxa) return; const d = puxa.d; puxa = null; if (d > 90 && !ta.value.trim()) fecha(); else { try { f.animate([{ transform: 'translateY(' + d + 'px)' }, { transform: 'none' }], { duration: 160, easing: 'cubic-bezier(.2,.8,.2,1)' }); } catch (e) {} f.style.transform = ''; } };
     t.addEventListener('pointerup', solta); t.addEventListener('pointercancel', solta);
     bts.append(x, ok); f.append(t, ...(quem.length ? [qd] : []), ta, msg, bts); ov.append(f); document.body.append(ov); setTimeout(() => ta.focus(), 60);
-    if (o.texto) { ta.value = o.texto; ok.disabled = false; msg.textContent = o.aviso || ''; }
+    if (o.texto) { ta.value = o.texto; ta.dataset.escreveu = '1'; ok.disabled = false; msg.textContent = o.aviso || ''; }
     try { f.animate([{ transform: 'translateY(100%)' }, { transform: 'none' }], { duration: 220, easing: 'cubic-bezier(.2,.8,.2,1)' }); } catch (e) {}   // sobe de baixo; se a animação não rodar, a folha já tá no lugar
   }
   window.Socorro = { dispara, reenvia, compoe };
+
+  // Jogos e Máquinas (etapa 7): o voltar do aparelho (deslizar da borda) com texto num popup não sai da página. No app, quem cuida disso é o popstate dele.
+  // No primeiro texto entra um passo a mais no histórico; o voltar gasta esse passo. Já sem texto, o passo que sobrou é repassado, pra ela não precisar voltar 2 vezes.
+  window.seguraVoltar = daPagina => {
+    const sujo = () => daPagina() || [...document.querySelectorAll('.sc-comp textarea')].some(t => t.value.trim());
+    let passo = false; const poe = () => { history.pushState({ guarda: 1 }, ''); passo = true; };
+    addEventListener('input', () => { if (!passo && sujo()) poe(); }, true);
+    addEventListener('popstate', () => { if (!passo) return; passo = false; if (sujo()) poe(); else history.back(); });
+    return sujo;
+  };
 
   // Modo de emergência (#174, May 21:28: "e quando não abrir nada?"): só no app. Se o script principal não ficar pronto em 8 s, ou der erro antes disso,
   // abre uma tela simples por cima: a última Geral guardada no aparelho, uma caixa que manda direto pra Geral, e um aviso @todos com o erro.
