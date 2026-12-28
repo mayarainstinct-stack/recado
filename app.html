@@ -9134,6 +9134,8 @@ function abreCheck(m) {
     const campos = [{ nome: 'texto', rotulo: 'O que fazer', tipo: 'texto', obrigatorio: true }, { nome: 'data', rotulo: 'Até quando', tipo: 'data' }, { nome: 'de', rotulo: 'De onde vem', tipo: 'texto', padrao: 'Eu' }];
     const hoje = diaLocal(), soma = n => { const x = new Date(hoje + 'T12:00'); x.setDate(x.getDate() + n); return x.toLocaleDateString('sv'); };
     const w = elD('div', 'ck-bloco'); c.append(w);
+    let marcouEm = 0;   // logo depois de marcar os itens trocam de lugar: o 2º toque no mesmo ponto não pode cair no vizinho
+    w.addEventListener('click', e => { if (Date.now() - marcouEm < 400) { e.stopPropagation(); e.preventDefault(); } }, true);
     const lanca = () => edFormulario({ titulo: 'Novo item', campos, aoSalvar: async v => { await E.lanca(v); pinta(); } });
     const apaga = async x => { await E.apaga(x.id, true); const envio = E.envio; pinta(); if (await envio) edFaixaDesfazer('Item apagado', async () => { await E.apaga(x.id, false); pinta(); }); };
     const edita = x => edFormulario({ titulo: 'Editar', campos, v: { ...x, data: x.data ?? x.quando ?? '' }, aoSalvar: async v => { await E.edita(x.id, v); pinta(); }, apagarForte: apagaNome(x.texto), aoApagar: () => apaga(x) });
@@ -9164,7 +9166,7 @@ function abreCheck(m) {
         b.querySelector('small').textContent = x.feito ? edRotuloFeito(x) : [x.data && nome !== 'Hoje' && nome !== 'Amanhã' ? dm(x.data) + (nome === 'Atrasado' && !trabCk ? ' (há ' + diasAtraso(x.data) + (diasAtraso(x.data) === 1 ? ' dia)' : ' dias)') : '') : '', x.de].filter(Boolean).join(' · ');
         if (!trabCk) b.append(edMini('note', 'Editar', () => edita(x)));
         const mede = () => { const q = b.querySelector('.ck-t').getClientRects()[0]; if (q) b.style.setProperty('--rw', Math.round(q.width + 8) + 'px'); };
-        b.onclick = async e => { if (trabCk && !e.target.closest('.ck-caixa')) { edita(x); return; } mede(); await E.feito(x.id, !x.feito); pinta(); };   // Trabalho: sem lápis em cada linha; tocar no quadrado marca, tocar no texto edita
+        b.onclick = async e => { if (trabCk && !e.target.closest('.ck-caixa')) { edita(x); return; } mede(); marcouEm = Date.now(); await E.feito(x.id, !x.feito); pinta(); };   // Trabalho: sem lápis em cada linha; tocar no quadrado marca, tocar no texto edita
         (ckAlvo || w).append(b); requestAnimationFrame(mede);
       };
       let ckAlvo = null; const ckCols = elD('div', 'ck-colunas'); w.append(ckCols);   // cada seção num grupo dentro das colunas: no celular os dois somem (display: contents); no PC as seções correm em colunas de jornal, equilibradas (Sigma #240)
@@ -10425,7 +10427,7 @@ function swExportar(m) {   // monta a página inteira do PDF num nó que só apa
   document.getElementById('sw-print')?.remove(); document.getElementById('diag-print')?.remove();
   const box = elD('div'); box.id = 'sw-print'; box.append(swRender(m, { pdf: true })); document.body.append(box);
   const t = document.title; document.title = 'Agenda ' + m.semana.replace(/\//g, '-');
-  setTimeout(() => { try { window.print(); } catch (e) { } document.title = t; }, 80);
+  setTimeout(() => { try { window.print(); } catch (e) { registraErro('agenda: exportar em PDF', e); showNote('Não abriu a tela de salvar em PDF. Abre o app no Safari e toca em Exportar de novo.', true); } document.title = t; }, 80);
 }
 function swRolaAteAgora(raiz) {   // posiciona na hora (sem animação) dentro da lista: hoje no "agora"; dia passado no fim do dia; senão no começo
   const sc = raiz.querySelector('.sw-rola') || pCorpo, alvo = raiz.querySelector('.sw-agora'); if (!alvo) return;
@@ -11213,7 +11215,7 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
       const sim = bt('pp-op rec', 'Mandar', () => { const n = ta.value.trim().replace(/\s+/g, ' '); if (!n) { ta.focus(); return; } ov.remove(); rlGrava(p, t, { status: 'ajuste', quando: edAgora(), nota: n }, repinta); });
       ops.style.marginTop = '16px'; ops.append(bt('pp-op volta-nao', 'Agora não', () => ov.remove()), sim); card.append(elD('div', 'pp-perg', 'O que ajustar?'), ta, ops); ov.append(card); ov.onclick = e => { if (e.target === ov && !ta.value.trim()) ov.remove(); }; document.body.append(ov); ta.focus();
     };
-    const rlCopia = s => { const velho = () => { try { const ta = elD('textarea'); ta.value = s; ta.style.cssText = 'position:fixed;top:-9999px;left:-9999px'; document.body.append(ta); ta.focus(); ta.select(); document.execCommand('copy'); ta.remove(); } catch (e) { showNote('Não copiou. Segura o dedo no texto pra selecionar.', true); } }; try { navigator.clipboard.writeText(s).catch(velho); } catch (e) { velho(); } showNote('Copiada'); };   // Safari do iPhone: writeText direto no toque, sem await antes
+    const rlCopia = s => { const velho = () => { let ok = false; const ta = elD('textarea'); try { ta.value = s; ta.style.cssText = 'position:fixed;top:-9999px;left:-9999px'; document.body.append(ta); ta.focus(); ta.select(); ok = document.execCommand('copy') === true; } catch (e) { registraErro('copiar legenda', e); } ta.remove(); showNote(ok ? 'Copiada' : 'Não copiou. Segura o dedo no texto pra selecionar.', !ok); }; try { navigator.clipboard.writeText(s).then(() => showNote('Copiada'), velho); } catch (e) { velho(); } };   // Safari do iPhone: writeText direto no toque, sem await antes
     const rlEdita = (p, repinta) => {
       const ov = elD('div', 'fixa-pop rl-pop'), card = elD('div', 'pp-card'), ops = elD('div', 'pp-ops'), ta = elD('textarea', 'rl-ta rl-ta-leg'); ov.style.setProperty('--c', '#D6245F'); rlTema(ov); ta.value = rlLegTx(p); ta.setAttribute('aria-label', 'Legenda'); const veio = ta.value;
       const sim = bt('pp-op rec', 'Guardar', async () => {
