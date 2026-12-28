@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="pt-BR">
 <head>
-<meta charset="utf-8"><script src="socorro.js?v=19"></script>
+<meta charset="utf-8"><script src="socorro.js?v=20"></script>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Recados">
@@ -1466,7 +1466,8 @@ function render(items, manterPosicao) {
         const b = document.createElement('button'); b.type = 'button'; b.className = 'opcao'; b.textContent = op;
         if (resp && resp.text.trim().toUpperCase().startsWith(op.split(')')[0].trim().toUpperCase())) b.classList.add('escolhida');
         if (resp) b.disabled = true;
-        b.addEventListener('click', () => { if (ocupado) return; responder(it); box.value = op; syncBtn(); form.requestSubmit(); });
+        if (respondendoNaFila(it)) b.disabled = true;   // a resposta ainda está no aparelho: não manda outra
+        b.addEventListener('click', () => { if (ocupado || b.disabled) return; el.querySelectorAll('.opcao').forEach(x => { x.disabled = true; }); mandaOpcao(it, op); });
         ops.append(b);
       });
     }
@@ -2321,12 +2322,31 @@ function guardaFoto(path, buf) {
   if (!('caches' in window) || buf.byteLength > 8e6) return;   // vídeo grande não entra
   caches.open(CACHE_FOTOS).then(c => c.put('/_foto/' + encodeURI(path), new Response(buf, { headers: { 'content-type': tipoDe(path) } }))).catch(() => {});
 }
+// F8 M1: o que derruba o download é PARAR de chegar (60 s pra começar, 30 s sem vir nada), nunca o tamanho: música e vídeo grandes chegam no 4G fraco. Teto de 1 h. Em segundo plano o relógio não conta
+async function baixaBytes(path) {
+  const corta = new AbortController(); let relogio = null, comecou = false;
+  const vigia = () => { clearTimeout(relogio); if (!document.hidden) relogio = setTimeout(() => corta.abort(), comecou ? 30000 : 60000); };
+  document.addEventListener('visibilitychange', vigia);
+  try {
+    vigia();
+    const r = await api(apiDe(path), { ...RAW, cache: 'default', tempo: 3600000, corta: corta.signal });
+    if (!r.ok) { const e = new Error('foto ' + r.status); e.status = r.status; e.gh = r.gh; throw e; }
+    comecou = true; vigia();
+    const rd = r.body && r.body.getReader();
+    if (!rd) return await r.arrayBuffer();
+    const partes = []; let n = 0;
+    for (;;) { const { done, value } = await rd.read(); if (done) break; partes.push(value); n += value.length; vigia(); }
+    const tudo = new Uint8Array(n); let i = 0; partes.forEach(p => { tudo.set(p, i); i += p.length; });
+    return tudo.buffer;
+  } catch (e) {
+    if (e.status || e.limite || e.timeout || e.rede) throw e;
+    throw Object.assign(new Error(corta.signal.aborted ? 'timeout' : 'rede'), corta.signal.aborted ? { timeout: true } : { rede: true });   // parou no meio do corpo: sai como demora ou rede, não como erro cru
+  } finally { clearTimeout(relogio); document.removeEventListener('visibilitychange', vigia); }
+}
 function fotoUrl(path, original) {   // original: pula a miniatura (ficha e zoom)
   const pg = !original && AVATAR_PAGES[path];
   if (pg) return fotos[pg] || (fotos[pg] = new Promise((ok, erro) => { const im = new Image(); im.onload = () => ok(pg); im.onerror = erro; im.src = pg; }).catch(() => fotoUrl(path, true)));
-  if (!fotos[path]) fotos[path] = fotoDoCache(path).then(buf => buf || api(apiDe(path), { ...RAW, cache: 'default', tempo: 60000 })   // foto não muda: guarda no aparelho e abre na hora da 2ª vez em diante
-    .then(r => { if (!r.ok) { const e = new Error('foto ' + r.status); e.status = r.status; throw e; } return r.arrayBuffer(); })
-    .then(b => { guardaFoto(path, b); return b; }))
+  if (!fotos[path]) fotos[path] = fotoDoCache(path).then(buf => buf || baixaBytes(path).then(b => { guardaFoto(path, b); return b; }))   // foto não muda: guarda no aparelho e abre na hora da 2ª vez em diante
     .then(buf => URL.createObjectURL(new Blob([buf], { type: tipoDe(path) })))
     .catch(e => { if (e.status !== 404) delete fotos[path]; throw e; });   // 404 = foto já apagada: não busca de novo
   return fotos[path];
@@ -3188,6 +3208,13 @@ function mostraFixa(items, fila) {   // cópia do balão no topo (o original fic
   // pergunta (❓) salta como popup por cima de qualquer tela do app, sem fechar o que ela está fazendo (May, 06/11/2026 19:06 e 19:18)
   const k = chaveDe(it);
   fixaEl.append(d); fixaEl.hidden = false;   // fora do feed: empurra a conversa pra baixo em vez de cobrir (Sigma, 06/11/2026)
+}
+// F8 M2: a alternativa vai como mensagem própria: não mexe no que ela está escrevendo, no rascunho nem na bandeja
+function respondendoNaFila(it) { const b = baseFixa(nomeCita(it), trechoDe(it)); return Object.values(pendentes).some(({ p }) => p.re && p.arq === FILE && baseFixa(p.re.nome, p.re.trecho) === b && it.opcoes.some(o => String(p.text || '').endsWith(o))); }
+function mandaOpcao(it, op) {
+  const antes = respondendo; respondendo = { nome: nomeCita(it), trecho: trechoDe(it) };
+  let x; try { x = novoPendente(op, [], FILE); } finally { respondendo = antes; }
+  enfileira(x.p, x.el).catch(e => registraErro('mandar alternativa', e));
 }
 function responder(it) {
   if (!it) { respondendo = null; citando.hidden = true; return; }

@@ -196,9 +196,10 @@ if (!window.ESCADA_GRAVACAO) { window.ESCADA_GRAVACAO = [600, 1200, 2500, 5000, 
   async function reenvia() { if (reenviando) return; reenviando = true; try { await reenvia0(); } finally { reenviando = false; } }
   async function reenvia0() {
     const f = fila(); if (!f.length) return;
-    const resto = []; for (const l of f) { incertas.add(l, undefined); if (!(await gravaLinha(l))) resto.push(l); }   // v834: item da fila pode ter chegado antes de a resposta se perder: confere
+    const foram = []; for (const l of f) { incertas.add(l, undefined); if (await gravaLinha(l)) foram.push(l); }   // v834: item da fila pode ter chegado antes de a resposta se perder: confere
    
-    grava(FILA, resto.length ? JSON.stringify(resto) : ''); if (!resto.length) mostra(true, true);
+    const resto = fila(); foram.forEach(l => { const i = resto.indexOf(l); if (i >= 0) resto.splice(i, 1); });   // F8 M3: relê a fila: o que entrou durante o reenvio fica
+    grava(FILA, resto.length ? JSON.stringify(resto) : ''); if (!resto.length && foram.length) mostra(true, true);
   }
   const mov = e => {   // chacoalhão = 4 trancos fortes em pouco mais de 1 s (andar e guardar no bolso não chegam nisso)
     const a = e.accelerationIncludingGravity || e.acceleration; if (!a) return;
@@ -223,6 +224,7 @@ if (!window.ESCADA_GRAVACAO) { window.ESCADA_GRAVACAO = [600, 1200, 2500, 5000, 
       const arrob = o.semArroba ? '' : pra().map(n => '@' + n).join(' ') + ' ', linha = '- [' + stamp(new Date()) + '] ' + (tela ? '📝 ' + tela + ': ' : '') + arrob + (o.sobre ? o.sobre + ' ' : '') + txt.replace(/\s*\n+\s*/g, ' ');
       let foi = false; try { foi = await gravaLinha(linha, 'Recado ' + (tela ? 'da tela ' + tela : art(robo) + robo), o.arq); } finally { voo = false; }
       if (foi) { fecha(); try { if (window.socorroFoi) window.socorroFoi(); if (o.depois) o.depois(); } catch (e) {} return; }
+      if (saindo || !ov.isConnected) { const marcados = quem.filter(b => b.classList.contains('on')).map(b => b.dataset.q); compoe(tela, robo, cor, Object.assign({}, o, { quem: o.quem && o.quem.map(q => [q[0], q[1], marcados.includes(q[0])]), texto: txt, aviso: 'O recado não foi: ' + (motivo || 'não consegui gravar') + '. O texto voltou pra cá, toca em Mandar de novo.' })); return; }   // F8 M4: fechou no meio do "Mandando…" e falhou: a folha volta com o texto
       ok.disabled = false; ok.textContent = rotOk(); msg.textContent = /demorou/.test(motivo) ? 'A internet demorou demais e o recado não saiu. O texto continua aí, toca para tentar de novo.' : 'Não foi: ' + (motivo || 'não consegui gravar') + '. O texto continua aí, toca de novo.';
     };
     const qd = document.createElement('div'); qd.className = 'sc-quem'; qd.append(...quem);
@@ -231,6 +233,7 @@ if (!window.ESCADA_GRAVACAO) { window.ESCADA_GRAVACAO = [600, 1200, 2500, 5000, 
     const solta = () => { if (!puxa) return; const d = puxa.d; puxa = null; if (d > 90 && !ta.value.trim()) fecha(); else { try { f.animate([{ transform: 'translateY(' + d + 'px)' }, { transform: 'none' }], { duration: 160, easing: 'cubic-bezier(.2,.8,.2,1)' }); } catch (e) {} f.style.transform = ''; } };
     t.addEventListener('pointerup', solta); t.addEventListener('pointercancel', solta);
     bts.append(x, ok); f.append(t, ...(quem.length ? [qd] : []), ta, msg, bts); ov.append(f); document.body.append(ov); setTimeout(() => ta.focus(), 60);
+    if (o.texto) { ta.value = o.texto; ok.disabled = false; msg.textContent = o.aviso || ''; }
     try { f.animate([{ transform: 'translateY(100%)' }, { transform: 'none' }], { duration: 220, easing: 'cubic-bezier(.2,.8,.2,1)' }); } catch (e) {}   // sobe de baixo; se a animação não rodar, a folha já tá no lugar
   }
   window.Socorro = { dispara, reenvia, compoe };
