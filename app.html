@@ -7367,6 +7367,7 @@ function abreContraste(m) {
     const diaDe = s => { const v = String(s || ''), br = v.match(/^(\d\d)\/(\d\d)\/(\d{4})$/), iso = v.match(/^(\d{4})-(\d\d)-(\d\d)$/); return br ? new Date(+br[3], +br[2] - 1, +br[1]) : iso ? new Date(+iso[1], +iso[2] - 1, +iso[3]) : null; };
     const prazoTx = p => { const dt = diaDe(p.prazo); if (!dt) return ['Sem prazo', '']; const n = Math.round((dt - hoje()) / 864e5); return n < 0 ? ['Atrasado ' + (-n) + (n === -1 ? ' dia' : ' dias'), 'atrasado'] : n === 0 ? ['Entrega hoje', 'perto'] : n <= 3 ? ['Faltam ' + n + (n === 1 ? ' dia' : ' dias'), 'perto'] : ['Até ' + edDataBr(p.prazo).slice(0, 5), '']; };
     const abertos = () => E.itens.filter(p => !p.apagado && !p.feito);
+    const valorDe = v => typeof v === 'number' ? v : edNumero(v);   // S3 v866: texto "1.500,00" é mil e quinhentos, não 1,50
     const form = (p) => edFormulario({ titulo: p ? 'Editar pedido' : 'Pedido novo', campos: E.campos, v: p || { etapa: ETAPAS[0] }, aoSalvar: async v => { if (p) await E.edita(p.id, v); else await E.lanca(v, 'Pedido novo da Contraste pelo app'); pinta(); }, apagarForte: 'Apagar pedido', aoApagar: p ? async () => { await E.apaga(p.id, true); pinta(); edFaixaDesfazer('Pedido de ' + p.cliente + ' apagado', async () => { await E.apaga(p.id, false); pinta(); }); } : null });
     const avancou = new Map();   // S2 v866: o botão novo nasce no mesmo lugar; 2º toque do mesmo pedido em 600 ms não anda outra etapa
     const avanca = async p => {
@@ -7379,7 +7380,7 @@ function abreContraste(m) {
     const cartao = p => {
       const k = elD('article', 'ctb-ped' + (p.feito ? ' pago' : '')), top = elD('div', 'ctb-ped-top'), tx = elD('div'), lap = elD('button', 'ctb-lapis'); lap.type = 'button'; lap.innerHTML = icone('pen'); lap.setAttribute('aria-label', 'Editar pedido'); lap.onclick = () => form(p);
       tx.append(elD('b', '', p.cliente || ''), elD('span', '', p.o_que || '')); top.append(tx, lap); k.append(top);
-      const [pz, cls] = prazoTx(p), info = elD('div', 'ctb-info'); if (!p.feito) info.append(elD('span', 'ctb-prazo ' + cls, pz)); if (p.valor) info.append(elD('span', 'ctb-valor', reais(String(p.valor).replace(',', '.')))); k.append(info);
+      const [pz, cls] = prazoTx(p), info = elD('div', 'ctb-info'); if (!p.feito) info.append(elD('span', 'ctb-prazo ' + cls, pz)); if (p.valor) info.append(elD('span', 'ctb-valor', isNaN(valorDe(p.valor)) ? String(p.valor) : reais(valorDe(p.valor)))); k.append(info);
       if (p.feito) { k.append(elD('div', 'ctb-pago', edRotuloFeito(p, 'Pago'))); return k; }
       const i = ETAPAS.indexOf(p.etapa || ETAPAS[0]), passos = elD('div', 'ctb-passos'); [...ETAPAS, 'pago'].forEach((e, j) => { const s = elD('span', j < i ? 'feito' : j === i ? 'agora' : '', e); passos.append(s); }); k.append(passos);
       const bt = elD('button', 'ctb-avanca', i < ETAPAS.length - 1 ? 'Passar pra ' + ETAPAS[i + 1] : 'Marcar pago'); bt.type = 'button'; bt.onclick = () => avanca(p); k.append(bt);
@@ -7392,7 +7393,7 @@ function abreContraste(m) {
       raiz.replaceChildren(); raiz.classList.toggle('ctb-colunas', PC);
       (PC ? Object.keys(ABAS) : [aba]).forEach(aba => { const corpo = PC ? elD('section', 'ctb-col ctb-col-' + aba) : raiz; if (PC) { corpo.append(elD('h2', 'ctb-col-tit', ABAS[aba])); raiz.append(corpo); }
       if (aba === 'pedidos') {
-        const ab = abertos(), receber = ab.reduce((s, p) => s + (parseFloat(String(p.valor || 0).replace(',', '.')) || 0), 0), atras = ab.filter(p => prazoTx(p)[1] === 'atrasado').length;
+        const ab = abertos(), receber = ab.reduce((s, p) => s + (+valorDe(p.valor) || 0), 0), atras = ab.filter(p => prazoTx(p)[1] === 'atrasado').length;
         const nums = elD('div', 'ctb-nums'); [[ab.length, ab.length === 1 ? 'pedido aberto' : 'pedidos abertos'], [receber ? reais(receber) : 'R$ 0', 'a receber'], [atras, atras === 1 ? 'atrasado' : 'atrasados']].forEach(([n, t], j) => { const b = elD('div', j === 2 && atras ? 'alerta' : ''); b.append(elD('b', '', String(n)), elD('small', '', t)); nums.append(b); }); corpo.append(nums);
         const ord = ab.sort((a, b) => (diaDe(a.prazo) || 9e15) - (diaDe(b.prazo) || 9e15));
         if (!ord.length) corpo.append(elD('p', 'ctb-vazio', 'Nenhum pedido aberto. Quando um cliente chamar, toca em + Pedido: anota quem, o quê, o prazo e o valor, e vai passando de etapa até o pago.'));
