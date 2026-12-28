@@ -3925,7 +3925,7 @@ function popupDeCima() {   // tira da pilha quem já saiu da tela (fechado por q
   return pilhaPopups[pilhaPopups.length - 1] || null;
 }
 // forma: 'centro' | 'folha' | 'alto'. motivo do aoFechar: 'x' | 'fora' | 'esc' | 'voltar' | 'puxar' | 'codigo'. sujo() verdadeiro = tem texto que se perderia.
-function abrePopup({ titulo, corpo, forma = 'centro', tema = '', cor, x = true, fora = true, sujo = () => false, aoFechar, rotuloX = 'Fechar', foco, xDireto = false, puxar = true, aviso, teclado = true } = {}) {   // xDireto: o X descarta na hora (voltar, Esc e puxar continuam protegendo o texto); aviso(motivo): o popup dá o próprio recado no lugar do aviso do app; teclado false: não muda de tamanho quando o teclado abre
+function abrePopup({ titulo, corpo, forma = 'centro', tema = '', cor, x = true, fora = true, sujo = () => false, aoFechar, rotuloX = 'Fechar', foco, xDireto = false, puxar = true, aviso, teclado = true, trava } = {}) {   // xDireto: o X descarta na hora (voltar, Esc e puxar continuam protegendo o texto); aviso(motivo): o popup dá o próprio recado no lugar do aviso do app; teclado false: não muda de tamanho quando o teclado abre
   const ov = elD('div', 'fixa-pop' + (forma === 'centro' ? '' : ' ' + forma) + (tema ? ' ' + tema : '')), card = elD('div', 'pp-card'), antes = document.activeElement, vv = teclado ? window.visualViewport : null;
   ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); if (titulo) ov.setAttribute('aria-label', titulo);
   if (cor) card.style.setProperty('--quem', cor);
@@ -3939,8 +3939,8 @@ function abrePopup({ titulo, corpo, forma = 'centro', tema = '', cor, x = true, 
   };
   // fechar a pedido dela: com texto, tocar fora não fecha; X, voltar, Esc e puxar pedem o 2º pedido (a regra do X do formulário, M5)
   const pede = motivo => {
-    if (fechado) return false;
-    if (sujo() && (!certo || motivo === 'fora')) {   // tocar fora nunca descarta, nem depois de um X, voltar ou Esc já avisado
+    if (fechado || (trava && trava(motivo))) return false;
+    if (sujo(motivo) && (!certo || motivo === 'fora')) {   // tocar fora nunca descarta, nem depois de um X, voltar ou Esc já avisado
       certo = x && motivo !== 'fora';
       if (aviso) aviso(motivo); else showNote(x ? 'O que você escreveu não foi guardado. Toca no X de novo pra descartar.' : 'O que você escreveu não foi guardado.', true); return false;
     }
@@ -7131,11 +7131,11 @@ function abreMusica(m) {
           aoSalvar: async f => { await grava(l => { const r = achaReg(l, x, sv); const v = { ultima: (f.ultima || '').trim(), cada_dias: +String(f.cada_dias).replace(',', '.') || cada, obs: (f.obs || '').trim() }; if (pers) v.nome = (f.nome || '').trim() || rot; if (!v.obs) delete v.obs; if (r) { if (!v.obs) delete r.obs; Object.assign(r, v, { atualizado: edAgora() }); } else l.push(Object.assign({ id: 'manut-' + x.id + '-' + sv, secao: 'manut', instrumento: x.id, servico: sv, criado: edAgora() }, v)); }, 'Música: ' + rot + ' de ' + x.nome + ' editada pelo app'); },
           apagarForte: 'Apagar cuidado', aoApagar: pers ? async () => { const qd = edAgora(); if (await grava(l => { const r = achaReg(l, x, sv); if (r) r.apagado = qd; }, 'Música: cuidado ' + rot + ' de ' + x.nome + ' apagado pelo app (fica guardado)')) edFaixaDesfazer('Cuidado apagado', () => grava(l => { const r = l.find(y => y.secao === 'manut' && y.instrumento === x.id && y.servico === sv && y.apagado === qd); if (r) delete r.apagado; }, 'Música: cuidado ' + rot + ' de volta')); } : null });
         const PRONTOS = [['Revisão elétrica', 365], ['Ajustes', 90]];   // 4a (#449, Sigma 13:54): as 2 categorias do texto dela viram opção pronta; intervalo é sugestão editável e a última começa vazia
-        const novoCuidado = x => { const ov = elD('div', 'fixa-pop tm-pr-pop'), card = elD('div', 'pp-card tm-pr-card'), xb = elD('button', 'pp-x'), bts = elD('div', 'tv-fiz-ops'); xb.type = 'button'; xb.innerHTML = icone('close'); xb.setAttribute('aria-label', 'Fechar'); xb.onclick = () => ov.remove(); ov.onclick = e => { if (e.target === ov) ov.remove(); };
+        const novoCuidado = x => { const bts = elD('div', 'tv-fiz-ops'); let p;
           const tem = nm => servicos(x).some(sv => String(sv[1]).toLowerCase() === nm.toLowerCase());
-          PRONTOS.forEach(([nm, dias]) => { const ja = tem(nm), b = elD('button', 'pp-op' + (ja ? ' desl' : ' rec'), ja ? nm + ' (já tem)' : nm + ' · a cada ' + qt(dias, 'dia', 'dias')); b.type = 'button'; b.disabled = ja; b.onclick = () => { ov.remove(); formCuidado(x, nm, dias); }; bts.append(b); });
-          const ou = elD('button', 'pp-op', 'Outro cuidado'); ou.type = 'button'; ou.onclick = () => { ov.remove(); formCuidado(x, '', 90); }; bts.append(ou);
-          card.append(xb, elD('b', 'tm-pr-tit', 'Que cuidado?'), elD('small', 'tm-pr-rot', x.nome), bts); ov.append(card); document.body.append(ov); };
+          PRONTOS.forEach(([nm, dias]) => { const ja = tem(nm), b = elD('button', 'pp-op' + (ja ? ' desl' : ' rec'), ja ? nm + ' (já tem)' : nm + ' · a cada ' + qt(dias, 'dia', 'dias')); b.type = 'button'; b.disabled = ja; b.onclick = () => { if (p.fecha()) formCuidado(x, nm, dias); }; bts.append(b); });
+          const ou = elD('button', 'pp-op', 'Outro cuidado'); ou.type = 'button'; ou.onclick = () => { if (p.fecha()) formCuidado(x, '', 90); }; bts.append(ou);
+          p = abrePopup({ tema: 'tm-pr-pop', teclado: false, corpo: [elD('b', 'tm-pr-tit', 'Que cuidado?'), elD('small', 'tm-pr-rot', x.nome), bts] }); p.card.classList.add('tm-pr-card'); p.ov.setAttribute('aria-label', 'Que cuidado?'); };
         const formCuidado = (x, nm, dias) => edFormulario({ titulo: 'Novo cuidado · ' + x.nome, campos: [{ nome: 'nome', rotulo: 'Nome do cuidado (ex.: Revisão elétrica)', tipo: 'texto', obrigatorio: true }, CAMPO_DATA, Object.assign({}, CAMPO_CADA, { padrao: String(dias) }), CAMPO_OBS], v: { nome: nm, cada_dias: String(dias) },
           aoSalvar: async f => { const sv = 'pers-' + Date.now().toString(36), v = { id: 'manut-' + x.id + '-' + sv, secao: 'manut', instrumento: x.id, servico: sv, nome: (f.nome || '').trim(), ultima: (f.ultima || '').trim(), cada_dias: +String(f.cada_dias || '').replace(',', '.') || 90, criado: edAgora() }; if ((f.obs || '').trim()) v.obs = f.obs.trim(); await grava(l => l.push(v), 'Música: cuidado novo (' + v.nome + ') de ' + x.nome + ' pelo app'); } });
         const quadros = (x, vit) => { const sv3 = elD('div', 'tc-serv' + (vit ? ' tv-serv' : '')), lista = servicos(x); if (vit && lista.length > 3) sv3.classList.add('muitos');
@@ -7159,9 +7159,9 @@ function abreMusica(m) {
         const fixoAnima = () => !matchMedia('(prefers-reduced-motion: reduce)').matches && !!fixo.animate, FIXO_FORA = 'translateY(calc(100% + 32px + env(safe-area-inset-bottom)))';
         const fixoSai = () => { if (fixo.hidden || !fixoAnima()) return pintaFixo(); fixo.animate([{ transform: 'none' }, { transform: FIXO_FORA }], { duration: 200, easing: 'cubic-bezier(.4,0,.8,.4)' }).onfinish = pintaFixo; };
         const fixoVolta = () => { const era = fixo.hidden; pintaFixo(); if (era && !fixo.hidden && fixoAnima()) fixo.animate([{ transform: FIXO_FORA }, { transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.2,.9,.25,1)' }); };
-        fixo.onclick = () => { const x = alvoFiz(); if (!x) return; const ov = elD('div', 'fixa-pop tm-pr-pop'), card = elD('div', 'pp-card tm-pr-card'), xb = elD('button', 'pp-x'), bts = elD('div', 'tv-fiz-ops'); xb.type = 'button'; xb.innerHTML = icone('close'); xb.setAttribute('aria-label', 'Fechar'); xb.onclick = () => ov.remove(); ov.onclick = e => { if (e.target === ov) ov.remove(); };
-          servicos(x).forEach(([sv, rot, dias]) => { const { cada, ult } = estado(x, sv, dias), feito = ult && ult.getTime() === hoje.getTime(), b = elD('button', 'pp-op' + (feito ? ' depois' : ' rec'), feito ? rot + ' (feito hoje)' : rot); b.type = 'button'; b.disabled = !!feito; b.onclick = () => { ov.remove(); grava(l => { const r = achaReg(l, x, sv); const qd = br(new Date()); if (r) { r.ultima = qd; r.atualizado = edAgora(); } else l.push({ id: 'manut-' + x.id + '-' + sv, secao: 'manut', instrumento: x.id, servico: sv, ultima: qd, cada_dias: cada, criado: edAgora() }); }, 'Música: ' + rot + ' de ' + x.nome + ' feita hoje pelo app'); }; bts.append(b); });
-          card.append(xb, elD('b', 'tm-pr-tit', 'O que você fez hoje?'), elD('small', 'tm-pr-rot', x.nome), bts); ov.append(card); document.body.append(ov); };
+        fixo.onclick = () => { const x = alvoFiz(); if (!x) return; const bts = elD('div', 'tv-fiz-ops'); let p;
+          servicos(x).forEach(([sv, rot, dias]) => { const { cada, ult } = estado(x, sv, dias), feito = ult && ult.getTime() === hoje.getTime(), b = elD('button', 'pp-op' + (feito ? ' depois' : ' rec'), feito ? rot + ' (feito hoje)' : rot); b.type = 'button'; b.disabled = !!feito; b.onclick = () => { if (p.fecha()) grava(l => { const r = achaReg(l, x, sv); const qd = br(new Date()); if (r) { r.ultima = qd; r.atualizado = edAgora(); } else l.push({ id: 'manut-' + x.id + '-' + sv, secao: 'manut', instrumento: x.id, servico: sv, ultima: qd, cada_dias: cada, criado: edAgora() }); }, 'Música: ' + rot + ' de ' + x.nome + ' feita hoje pelo app'); }; bts.append(b); });
+          p = abrePopup({ tema: 'tm-pr-pop', teclado: false, corpo: [elD('b', 'tm-pr-tit', 'O que você fez hoje?'), elD('small', 'tm-pr-rot', x.nome), bts] }); p.card.classList.add('tm-pr-card'); p.ov.setAttribute('aria-label', 'O que você fez hoje?'); };
         const SUBS = [['vitrine', 'Vitrine'], ['cuidados', 'Cuidados'], ['historico', 'Histórico']], subs = elD('div', 'tv-subs'), miolo = elD('div', 'tv-miolo'); subs.setAttribute('role', 'tablist');
         const reduz = matchMedia('(prefers-reduced-motion: reduce)').matches;
         const mostra = (id, dir) => { const ant = SUBS.findIndex(s => s[0] === cuSub), nov = SUBS.findIndex(s => s[0] === id); cuSub = id; store.set('mus-cuidar', id); subs.replaceChildren(...SUBS.map(([k, rot]) => { const b = elD('button', 'tv-sub', rot); b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(k === cuSub)); b.onclick = () => { if (k !== cuSub) mostra(k, 1); }; return b; }));
@@ -7714,7 +7714,7 @@ function abreIdeias(m) {
     const abertos = () => daTela('quadro'), telaDe = p => Object.keys(TELAS).find(t => TELAS[t].some(([e]) => e === p.estado)) || 'feitos';
     const feitos = () => d.postits.filter(p => !p.apagado && p.estado === 'concluido').sort((a, b) => quandoNum(b.feito) - quandoNum(a.feito) || b.ordem - a.ordem);   // o que terminou por último em cima (May 16:20)
     const PRIO = { 1: ['altíssima', '#DC2626'], 2: ['alta', '#F97316'], 4: ['baixa', '#64748B'], 5: ['sem pressa', '#94A3B8'] };
-    const pop = (titulo, corpo, cor) => { const ov = elD('div', 'fixa-pop'), card = elD('div', 'pp-card ie-card'), x = elD('button', 'pp-x'); card.style.setProperty('--quem', cor || '#FACC15'); x.type = 'button'; x.setAttribute('aria-label', 'Fechar'); x.innerHTML = icone('close'); const fecha = () => ov.remove(); x.onclick = fecha; ov.onclick = e => { if (e.target === ov) fecha(); }; card.append(x, elD('div', 'pp-perg', titulo), corpo); ov.append(card); document.body.append(ov); fechaPuxando(ov, fecha, () => card, () => card); return fecha; };   // o mesmo popup padrão, na cor do robô dono (May 17:02)
+    const pop = (titulo, corpo, cor) => { const p = abrePopup({ titulo, corpo, cor: cor || '#FACC15', xDireto: true, teclado: false, sujo: m => m === 'voltar' && !!textoEscrito(p.card) }); p.card.classList.add('ie-card'); return () => p.fecha(); };   // o mesmo popup padrão, na cor do robô dono (May 17:02)
     const postit = (p, k) => {
       const el = elD('div', 'ie-post' + (p.estado === 'concluido' ? ' feito' : '')), g = GRUPO[p.dono], gi = GIRO[k % GIRO.length];
       el.dataset.id = p.id; el.dataset.r = gi; el.style.setProperty('--p', papel(p)); el.style.setProperty('--r', gi + 'deg');
@@ -8355,7 +8355,7 @@ function abreFinancas(m) {
     nav.setAttribute('aria-label', 'Finanças'); fn.append(tri, nav); c.append(fn); marcaAba(0);
     const abertos = { pagas: false, devo: false, devem: false, outras: false };
     let filtro = 'todas';
-    const pop = (titulo, corpo) => { const ov = elD('div', 'fixa-pop fin-pop'), card = elD('div', 'pp-card fin-card'), x = elD('button', 'pp-x'); x.type = 'button'; x.setAttribute('aria-label', 'Fechar'); x.innerHTML = icone('close'); const fecha = () => ov.remove(); x.onclick = fecha; ov.onclick = e => { if (e.target === ov) fecha(); }; card.append(x, elD('div', 'pp-perg', titulo), corpo); ov.append(card); document.body.append(ov); fechaPuxando(ov, fecha, () => card, () => card); return fecha; };
+    const pop = (titulo, corpo) => { const p = abrePopup({ titulo, corpo, tema: 'fin-pop', xDireto: true, teclado: false, sujo: m => m === 'voltar' && !!textoEscrito(p.card) }); p.card.classList.add('fin-card'); return () => p.fecha(); };
     const repinta = () => { monta(); pinta(); };
     // ---- ações (tudo grava no contas/financas.json com dia e hora)
     const marcaRapido = async it => {   // 1 toque no círculo: paga com o valor da conta; dá pra desfazer
@@ -11058,8 +11058,8 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
       return base.map(x => x.legenda || !leg[x.id] ? x : { ...x, legenda: { texto: leg[x.id].texto, versao: 1, dono: (x.video && x.video.dono) || 'Hermes' } }).concat(((RM && RM.projetos) || []).filter(x => !ids.has(x.id)).map(x => ({ ...x, _dela: true, legenda: leg[x.id] ? { texto: leg[x.id].texto, versao: 1, dono: 'Hermes' } : null })));
     };
     const rlNovo = () => {   // #492: só o nome; vazio ou repetido não cria (Sigma 00:06)
-      const ov = elD('div', 'fixa-pop rl-pop'), card = elD('div', 'pp-card'), ops = elD('div', 'pp-ops'), inp = elD('input', 'rl-ta rl-nome-in'), msg = elD('small', 'rl-novo-msg');
-      ov.style.setProperty('--c', '#D6245F'); rlTema(ov); inp.type = 'text'; inp.maxLength = 60; inp.placeholder = 'Ex.: Zelda no Switch 2'; inp.setAttribute('aria-label', 'Nome do projeto');
+      const ops = elD('div', 'pp-ops'), inp = elD('input', 'rl-ta rl-nome-in'), msg = elD('small', 'rl-novo-msg');
+      let p; inp.type = 'text'; inp.maxLength = 60; inp.placeholder = 'Ex.: Zelda no Switch 2'; inp.setAttribute('aria-label', 'Nome do projeto');
       const chave = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
       const sim = bt('pp-op rec', 'Criar', async () => {
         const n = inp.value.trim().replace(/\s+/g, ' '); if (!n) { msg.textContent = 'Escreve o nome do projeto.'; inp.focus(); return; }
@@ -11070,12 +11070,12 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
         const d = new Date(), hoje = pad(d.getDate()) + '/' + pad(d.getMonth() + 1) + '/' + d.getFullYear();
         const nv = await gravaJson(RM_ARQ, dd => { dd.projetos = dd.projetos || []; if (!dd.projetos.some(x => x.id === id)) dd.projetos.push({ id, titulo: nome, data: hoje, criado: edAgora(), ...(RL_TIPO[rlAbaAt()] !== 'reel' ? { tipo: RL_TIPO[rlAbaAt()] } : {}) }); }, 'Reels: projeto novo ' + id + ' pelo app', { decisoes: {} });
         if (!nv) { sim.disabled = false; sim.textContent = 'Criar'; showNote(msgGrava('criar o projeto'), true); return; }
-        RM = nv; ov.remove(); rlMonta();
+        RM = nv; p.fecha(); rlMonta();
         gravaLinha(GERAL.arq, '- [' + stamp(new Date()) + '] @Hermes Projeto novo no Estúdio de criação: "' + nome + '" (id ' + id + '), ainda sem vídeo. Quando tiver o vídeo, cria no reels.json com esse MESMO id que o app junta os dois.');
         const pn = rlProjetos().find(x => x.id === id); if (pn) rlAbre(pn);
       });
       inp.onkeydown = e => { if (e.key === 'Enter') sim.click(); }; inp.oninput = () => { msg.textContent = ''; };
-      ops.style.marginTop = '16px'; ops.append(bt('pp-op volta-nao', 'Agora não', () => ov.remove()), sim); card.append(elD('div', 'pp-perg', 'Projeto novo'), inp, msg, ops); ov.append(card); ov.onclick = e => { if (e.target === ov && !inp.value.trim()) ov.remove(); }; document.body.append(ov); inp.focus();   // D1 (28/12): com algo escrito o toque fora não fecha (o "Agora não" descarta)
+      ops.style.marginTop = '16px'; ops.append(bt('pp-op volta-nao', 'Agora não', () => p.fecha()), sim); p = abrePopup({ titulo: 'Projeto novo', corpo: [inp, msg, ops], tema: 'rl-pop', x: false, teclado: false, sujo: () => !!inp.value.trim(), trava: m => m === 'fora' && !!inp.value.trim() }); p.ov.style.setProperty('--c', '#D6245F'); rlTema(p.ov); inp.focus();   // D1 (28/12): com algo escrito o toque fora não fecha (o "Agora não" descarta)
     };
     const RL_TIPO = { editando: 'reel', postado: 'reel', recursos: 'recurso' }, RL_TX = { editando: ['Editando', 'Reel e story em andamento. Toca pra ver e aprovar.', 'Nada em edição. Toca em Novo projeto pra começar a narração e a legenda antes do vídeo.'], postado: ['Postado', 'O que já foi pro Instagram, mais novo em cima.', 'Nada postado ainda. Abre um projeto e toca em Postei.'], recursos: ['Recursos', 'Vinheta, logo e loop pra usar dentro dos vídeos.', 'Nenhum recurso ainda.'] };   // #552 (May 30/11 22:49): Reels e Stories viraram Editando e Postado; o "tipo" segue no reels.json (sem tipo = reel) e vira etiqueta no card (Sigma 23:15)
     const rlPost = p => { const v = ((RM && RM.postados) || {})[p.id]; return v === undefined ? p.postado || null : v || null; };   // #552: "Postei" dela vai no reels-may.json (postados[id]); o reels.json pode trazer postado: "sem data" dos já postados antes do botão
@@ -11104,9 +11104,9 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
       const { c, out } = g, tot = out.reduce((s, x) => s + x.n, 0), atual = lugar.firstElementChild;
       if (!out.length) { if (atual && !atual.classList.contains('rl-limpa')) return; const z = elD('p', 'rl-limpa-zero'); z.append(elD('b', '', 'Vídeos baixados'), elD('small', '', '0 MB no celular')); z.setAttribute('role', 'status'); if (!atual) lugar.replaceChildren(z); else if (!atual.disabled) rlSai(atual, () => lugar.replaceChildren(z)); return; }   // May 08:21/08:22 ("não to vendo"): sempre à vista com quanto tem baixado, mesmo zerado; a pílula de MB livres fica os 4 s dela
       const b = bt('rl-bt rec rl-limpa', '', () => {
-        const ov = elD('div', 'fixa-pop rl-pop'), card = elD('div', 'pp-card'), ops = elD('div', 'pp-ops'); ov.style.setProperty('--c', '#D6245F'); rlTema(ov);
-        const sim = bt('pp-op rec', 'Apagar', async () => { ov.remove(); b.disabled = true; b.replaceChildren(elD('b', '', 'Limpando...')); await Promise.all(out.map(x => c.delete(x.k).catch(() => {}))); Object.keys(rlVideos).forEach(k => { try { URL.revokeObjectURL(rlVideos[k]); } catch (e) {} delete rlVideos[k]; }); const ok = elD('p', 'rl-limpa-ok'); ok.append(elD('b', '', rlTamTx(tot) + ' livres'), elD('small', '', 'no celular')); ok.setAttribute('role', 'status'); rlSai(b, () => { lugar.replaceChildren(ok); setTimeout(() => { if (ok.isConnected) rlSai(ok, rlLimpa); }, 4000); }); });
-        ops.style.marginTop = '16px'; ops.append(bt('pp-op volta-nao', 'Agora não', () => ov.remove()), sim); card.append(elD('div', 'pp-perg', 'Apagar do celular ' + (out.length === 1 ? 'o vídeo baixado' : 'os ' + out.length + ' vídeos baixados') + ' (' + rlTamTx(tot) + ')?'), elD('p', 'p-nota', 'O Estúdio fica igual; os salvos em HD ficam em Arquivos > Downloads e saem por lá.'), ops); ov.append(card); ov.onclick = e => { if (e.target === ov) ov.remove(); }; document.body.append(ov);
+        const ops = elD('div', 'pp-ops'); let p;
+        const sim = bt('pp-op rec', 'Apagar', async () => { if (!p.fecha()) return; b.disabled = true; b.replaceChildren(elD('b', '', 'Limpando...')); await Promise.all(out.map(x => c.delete(x.k).catch(() => {}))); Object.keys(rlVideos).forEach(k => { try { URL.revokeObjectURL(rlVideos[k]); } catch (e) {} delete rlVideos[k]; }); const ok = elD('p', 'rl-limpa-ok'); ok.append(elD('b', '', rlTamTx(tot) + ' livres'), elD('small', '', 'no celular')); ok.setAttribute('role', 'status'); rlSai(b, () => { lugar.replaceChildren(ok); setTimeout(() => { if (ok.isConnected) rlSai(ok, rlLimpa); }, 4000); }); });
+        ops.style.marginTop = '16px'; ops.append(bt('pp-op volta-nao', 'Agora não', () => p.fecha()), sim); p = abrePopup({ tema: 'rl-pop', x: false, teclado: false, titulo: 'Apagar do celular ' + (out.length === 1 ? 'o vídeo baixado' : 'os ' + out.length + ' vídeos baixados') + ' (' + rlTamTx(tot) + ')?', corpo: [elD('p', 'p-nota', 'O Estúdio fica igual; os salvos em HD ficam em Arquivos > Downloads e saem por lá.'), ops] }); p.ov.style.setProperty('--c', '#D6245F'); rlTema(p.ov);
       });
       b.append(elD('b', '', 'Limpar vídeos'), elD('small', '', rlTamTx(tot) + ' no celular')); b.setAttribute('aria-label', 'Limpar do celular ' + out.length + (out.length === 1 ? ' vídeo baixado, ' : ' vídeos baixados, ') + rlTamTx(tot)); if (atual && atual.classList.contains('rl-limpa') && !atual.disabled) { b.classList.add('rl-fica'); atual.replaceWith(b); } else if (!atual) lugar.replaceChildren(b); else if (atual.classList.contains('rl-limpa-zero')) rlSai(atual, () => lugar.replaceChildren(b));
     };
@@ -11159,20 +11159,20 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
       if (!desfazendo) edFaixaDesfazer(novo.status === 'aprovado' ? 'Aprovado' : 'Ajuste pedido', () => rlGrava(p, t, ant, repinta, true));
     };
     const rlAjuste = (p, t, repinta) => {
-      const ov = elD('div', 'fixa-pop rl-pop'), card = elD('div', 'pp-card'), ops = elD('div', 'pp-ops'), ta = elD('textarea', 'rl-ta'); ov.style.setProperty('--c', '#D6245F'); rlTema(ov); ta.placeholder = 'Ex.: música mais baixa na fala, trocar a capa'; ta.setAttribute('aria-label', 'O que ajustar');
-      const sim = bt('pp-op rec', 'Mandar', () => { const n = ta.value.trim().replace(/\s+/g, ' '); if (!n) { ta.focus(); return; } ov.remove(); rlGrava(p, t, { status: 'ajuste', quando: edAgora(), nota: n }, repinta); });
-      ops.style.marginTop = '16px'; ops.append(bt('pp-op volta-nao', 'Agora não', () => ov.remove()), sim); card.append(elD('div', 'pp-perg', 'O que ajustar?'), ta, ops); ov.append(card); ov.onclick = e => { if (e.target === ov && !ta.value.trim()) ov.remove(); }; document.body.append(ov); ta.focus();
+      const ops = elD('div', 'pp-ops'), ta = elD('textarea', 'rl-ta'); let pp; ta.placeholder = 'Ex.: música mais baixa na fala, trocar a capa'; ta.setAttribute('aria-label', 'O que ajustar');
+      const sim = bt('pp-op rec', 'Mandar', () => { const n = ta.value.trim().replace(/\s+/g, ' '); if (!n) { ta.focus(); return; } if (pp.fecha()) rlGrava(p, t, { status: 'ajuste', quando: edAgora(), nota: n }, repinta); });
+      ops.style.marginTop = '16px'; ops.append(bt('pp-op volta-nao', 'Agora não', () => pp.fecha()), sim); pp = abrePopup({ titulo: 'O que ajustar?', corpo: [ta, ops], tema: 'rl-pop', x: false, teclado: false, sujo: () => !!ta.value.trim(), trava: m => m === 'fora' && !!ta.value.trim() }); pp.ov.style.setProperty('--c', '#D6245F'); rlTema(pp.ov); ta.focus();
     };
     const rlCopia = s => { const velho = () => { try { const ta = elD('textarea'); ta.value = s; ta.style.cssText = 'position:fixed;top:-9999px;left:-9999px'; document.body.append(ta); ta.focus(); ta.select(); document.execCommand('copy'); ta.remove(); } catch (e) { showNote('Não copiou. Segura o dedo no texto pra selecionar.', true); } }; try { navigator.clipboard.writeText(s).catch(velho); } catch (e) { velho(); } showNote('Copiada'); };   // Safari do iPhone: writeText direto no toque, sem await antes
     const rlEdita = (p, repinta) => {
-      const ov = elD('div', 'fixa-pop rl-pop'), card = elD('div', 'pp-card'), ops = elD('div', 'pp-ops'), ta = elD('textarea', 'rl-ta rl-ta-leg'); ov.style.setProperty('--c', '#D6245F'); rlTema(ov); ta.value = rlLegTx(p); ta.setAttribute('aria-label', 'Legenda'); const veio = ta.value;
+      const ops = elD('div', 'pp-ops'), ta = elD('textarea', 'rl-ta rl-ta-leg'); let pp; ta.value = rlLegTx(p); ta.setAttribute('aria-label', 'Legenda'); const veio = ta.value;
       const sim = bt('pp-op rec', 'Guardar', async () => {
-        const n = ta.value.trim(); if (!n) { ta.focus(); return; } ov.remove(); if (n === rlLegTx(p)) return;
+        const n = ta.value.trim(); if (!n) { ta.focus(); return; } if (!pp.fecha()) return; if (n === rlLegTx(p)) return;
         const nv = await gravaJson(RM_ARQ, dd => { dd.legendas = dd.legendas || {}; dd.legendas[p.id] = { texto: n, quando: edAgora(), versao: p.legenda.versao || 1 }; }, 'Reels: editou a legenda de ' + p.id + ' pelo app', { decisoes: {} });
         if (!nv) { showNote(msgGrava('guardar a legenda'), true); return; }
         RM = nv; repinta(); gravaLinha(GERAL.arq, '- [' + stamp(new Date()) + '] @' + (p.legenda.dono || 'Orfeu') + ' Legenda editada no Estúdio de criação (' + p.titulo + '): ' + n.replace(/\s+/g, ' '));
       });
-      ops.style.marginTop = '16px'; ops.append(bt('pp-op volta-nao', 'Agora não', () => ov.remove()), sim); card.append(elD('div', 'pp-perg', 'Editar a legenda'), ta, ops); ov.append(card); ov.onclick = e => { if (e.target === ov && ta.value === veio) ov.remove(); }; document.body.append(ov); ta.focus();
+      ops.style.marginTop = '16px'; ops.append(bt('pp-op volta-nao', 'Agora não', () => pp.fecha()), sim); pp = abrePopup({ titulo: 'Editar a legenda', corpo: [ta, ops], tema: 'rl-pop', x: false, teclado: false, sujo: () => ta.value !== veio, trava: m => m === 'fora' && ta.value !== veio }); pp.ov.style.setProperty('--c', '#D6245F'); rlTema(pp.ov); ta.focus();
     };
     const rlLinha = (p, t, repinta) => {
       const L = elD('section', 'rl-lin'), top = elD('div', 'rl-lin-top'), tx = elD('div'), d = rlDec(p, t), ver = (t || p.video).versao, lg = t && t.id === 'legenda', ed = lg && ((RM && RM.legendas) || {})[p.id];
@@ -12046,12 +12046,10 @@ function abreProjetosMay(m) {
       const apagaX = async (campo, it, rot) => { const qd = edAgora(); let ent = null; if (!(await salvaX(id, d => { const l = d[campo] || [], pos = l.findIndex(z => z.id === it.id); if (pos < 0) return; const [y] = l.splice(pos, 1), a = { de: campo, pos, apagado: qd, porque: 'Apagado pelo app', item: y }; (d.apagados = d.apagados || []).push(a); ent = Object.assign({ doArq: true }, a); }, rot + ' apagado em ' + p.nome + ' (fica guardado)'))) return; pinta(); if (ent) edFaixaDesfazer(rot + ' apagado', async () => { if (await restaura(ent)) pinta(); }); };
       const verApagados = de => {
         const l = todosApagados(de); if (!l.length) return;
-        const ov = elD('div', 'fixa-pop'), card = elD('div', 'pp-card pjm-ap-card'), x = elD('button', 'pp-x'); x.type = 'button'; x.setAttribute('aria-label', 'Fechar'); x.innerHTML = icone('close');
-        card.style.background = k.fundo; card.style.color = k.texto; card.style.borderColor = k.destaque; card.style.setProperty('--quem', k.destaque);
-        const fecha = () => { ov.classList.add('saindo'); setTimeout(() => ov.remove(), 180); }; x.onclick = fecha; ov.onclick = e => { if (e.target === ov) fecha(); };
+        let p2; const fecha = () => p2.fecha();
         const ul = elD('ul', 'pjm-ap-lista');
         l.forEach(a => { const li = elD('li'), tx = elD('div', 'pjm-ap-tx'), r = elD('button', 'pjm-copia', 'Restaurar'); tx.append(elD('b', '', a.item.texto || a.item.nome || a.item.titulo || ''), elD('small', '', [a.apagado, a.porque].filter(Boolean).join(' · '))); r.type = 'button'; r.style.background = k.destaque; r.style.color = k.sobreDestaque; r.onclick = async () => { r.disabled = true; if (await restaura(a)) { fecha(); pinta(); } else r.disabled = false; }; li.append(tx, r); ul.append(li); });
-        card.append(x, elD('div', 'pp-perg', 'Apagados'), ul); ov.append(card); document.body.append(ov);
+        p2 = abrePopup({ titulo: 'Apagados', corpo: ul, xDireto: true, teclado: false }); const card = p2.card; card.classList.add('pjm-ap-card'); card.style.background = k.fundo; card.style.color = k.texto; card.style.borderColor = k.destaque; card.style.setProperty('--quem', k.destaque);
       };
       const linkApagados = de => { if (!p.painel) return; const n = todosApagados(de).length; if (!n) return; const b = elD('button', 'pjm-ap-link', 'Apagados (' + n + ')'); b.type = 'button'; b.style.color = k.destaque; b.onclick = () => verApagados(de); corpo.append(b); };
       const botao = (x, bt) => {
@@ -12392,13 +12390,12 @@ document.getElementById('p-mais').onclick = e => { e.stopPropagation(); document
 // Reavaliação semanal (May 13/11 16:1x e 16:3x, #226): toque no topo da Geral abre; um card por pessoa no estilo do cartão dela; abre na semana mais nova e deslizar pra esquerda mostra a anterior. Só lê casa/reavaliacao.json e casa/fichas.json
 const RV_ORDEM = ['may', 'lyra', 'orfeu', 'nyx', 'vega', 'hermes', 'sigma', 'gabriel'];
 function rvInsigniaGrande(tp, i, f, g) {   // insígnia grande pra ver os detalhes (May 13/11 18:13): desenho em 200 px, nome, data e a explicação do cartão
-  const ov = elD('div', 'fixa-pop rv-ins-pop'), card = elD('div', 'pp-card rv-ins-card'), x = elD('button', 'pp-x'), ic = elD('div', 'rv-ins-ic'); card.style.setProperty('--quem', g.cor || '#64748B'); x.type = 'button'; x.setAttribute('aria-label', 'Fechar'); x.innerHTML = icone('close'); x.setAttribute('aria-label', 'Fechar');
+  const ic = elD('div', 'rv-ins-ic');
   ic.innerHTML = tp === 'tr' ? svgTrofeu(i) : svgInsignia(i);
   const ent = (f.entregas || []).find(e => e.nome === i.nome), tx = String((f.explica || {})[i.nome] || i.motivo || (ent && ent.texto) || '').replace(/^Robô do mês \(\d+º\):\s*/, '').replace(/^\d+ de \d+ votos \([^)]*\)\.\s*/, '');
-  card.append(x, ic, elD('b', 'rv-ins-nome', i.nome || ''), elD('small', 'rv-ins-data', [tp === 'tr' ? 'Troféu' : 'Insígnia', i.data].filter(Boolean).join(' · ')));
-  if (tx) card.append(elD('p', 'rv-ins-tx', tx));
-  const fecha = () => ov.remove(); x.onclick = fecha; ov.onclick = e => { if (e.target === ov) fecha(); };
-  ov.append(card); document.body.append(ov);
+  const corpo = [ic, elD('b', 'rv-ins-nome', i.nome || ''), elD('small', 'rv-ins-data', [tp === 'tr' ? 'Troféu' : 'Insígnia', i.data].filter(Boolean).join(' · '))];
+  if (tx) corpo.push(elD('p', 'rv-ins-tx', tx));
+  const p = abrePopup({ corpo, tema: 'rv-ins-pop', cor: g.cor || '#64748B', xDireto: true, teclado: false }); p.card.classList.add('rv-ins-card'); p.ov.setAttribute('aria-label', i.nome || 'Insígnia');
 }
 async function abreReavaliacao() {
   if (document.querySelector('.rv-tela')) return;
