@@ -4735,10 +4735,14 @@ function dpMonta(raw) {
   const res = { pcs, dia, lido: raw.emCopia ? 0 : Date.now(), aviso, causa: raw.causa, causaTxt: raw.causa ? (DP_CAUSA_TXT[raw.causa] || DP_CAUSA_TXT.rede)[0] : '', copiaEm: raw.quando, cadastrados: ids.length, cfg, todos };
   res.al = dpGeraAlertas(pcs, cfg, res); return res;
 }
+let dpCfgGravada = null;   // o último config.json que este aparelho gravou: a leitura que já estava no ar não pode trazer o antigo de volta
+function dpCfgAplica(raw, novo) { raw.a[DP_CFG] = novo; if (raw.ruim) delete raw.ruim[DP_CFG]; if (raw.falhaArq) delete raw.falhaArq[DP_CFG]; raw.velhos = (raw.velhos || []).filter(x => x !== DP_CFG); return raw; }
 function dpCarrega() {
   if (dpCarga) return dpCarga;
   dpCarga = (async () => {
-    const raw = await dpBusca(dpCopiaLer()); dpRawUlt = raw; const d = dpMonta(raw);
+    const antes = dpCfgGravada, raw = await dpBusca(dpCopiaLer());
+    if (dpCfgGravada !== antes) { dpCfgAplica(raw, dpCfgGravada); const cp = dpCopiaLer(); if (cp) { cp.a[DP_CFG] = dpCfgGravada; dpCopiaGuardar(cp); } }
+    dpRawUlt = raw; const d = dpMonta(raw);
     if (d.vazio && raw.causa) d.aviso = dpFrase(raw.causa, 0); else if (d.vazio) d.aviso = raw.semCad ? 'O cadastro dos computadores não foi encontrado no repositório, e este aparelho ainda não guardou nenhuma cópia dele. Quando o cadastro voltar, toque em Atualizar.' : 'Nenhum computador cadastrado ainda.';
     dpDados = d; return d;
   })().finally(() => { dpCarga = null; });
@@ -5405,6 +5409,7 @@ function dpHistorico(pcs, dados) {
   if (!dpHDe) { const h = dpDiaMs(Date.now()); dpHDe = dpIsoDia(h - 6 * 864e5); dpHAte = dpIsoDia(h); }
   const hojeIso = dpIsoDia(Date.now());
   const desenha = () => {
+    if (dpHPc !== 'todos' && !pcs.some(x => x.id === dpHPc)) dpHPc = 'todos';   // o computador escolhido saiu do diagnóstico
     per.replaceChildren(...[['24h', '24 horas', '24 h'], ['7d', '7 dias', '7 dias'], ['30d', '30 dias', '30 dias'], ['per', 'Personalizado', 'Outro']].map(([k, t, curto]) => { const b = elD('button', 'dp-segb' + (dpHPer === k ? ' on' : '')); b.append(elD('span', 'dp-sl', t), elD('span', 'dp-sc', curto)); b.setAttribute('aria-label', k === 'per' ? 'Período personalizado' : t); b.type = 'button'; b.setAttribute('aria-pressed', String(dpHPer === k)); b.onclick = () => { dpHPer = k; desenha(); }; return b; }));
     cps.replaceChildren(...[['todos', 'Todos']].concat(pcs.map(x => [x.id, x.id])).map(([id, t]) => { const x = pcs.find(q => q.id === id), on = dpHPc === id, b = elD('button', 'dp-chip' + (on ? ' on' : '') + (x && !(x.med || x.uso) ? ' sem' : ''), t); b.type = 'button'; if (x) { b.style.setProperty('--pc', x.cor); b.dataset.pc = id; b.title = x.nome || id; } else b.style.setProperty('--pc', '#8B5CF6'); b.setAttribute('aria-pressed', String(on)); b.onclick = () => { dpHPc = id; desenha(); }; return b; }));
     pers.replaceChildren(); pers.hidden = dpHPer !== 'per';
@@ -5823,7 +5828,7 @@ async function dpCfgSalvar(r, dados) {   // lê o arquivo atual (sha), recusa se
     await apiOk(apiDe(DP_CFG), { method: 'PUT', body: JSON.stringify({ message: 'Diagnóstico Pro: configurações salvas pelo app', content: b64encode(JSON.stringify(novo, null, 1) + '\n'), ...(sha ? { sha } : {}) }) });
   } catch (e) { return { ok: false, t: dpCfgTxtGrava(e) }; }
   const raw = dpRawUlt || { quando: Date.now(), a: {}, ruim: {}, lista: {}, causa: null, velhos: [], temCopia: false, falhaArq: {} };
-  raw.a[DP_CFG] = novo; delete raw.ruim[DP_CFG]; if (raw.falhaArq) delete raw.falhaArq[DP_CFG]; raw.velhos = (raw.velhos || []).filter(x => x !== DP_CFG);
+  dpCfgGravada = novo; dpCfgAplica(raw, novo);
   dpRawUlt = raw; dpDados = Object.assign(dpMonta(raw), { lido: Date.now() }); dpCarrega().catch(() => {});   // vale já neste aparelho; a leitura de fundo confirma
   return { ok: true, t: 'Configurações salvas às ' + dpDataHora(Date.now()).slice(11) + ' em casa/diagnostico/config.json. Já valem em todas as áreas deste aparelho e nos outros que abrirem o diagnóstico.' };
 }
@@ -6153,7 +6158,11 @@ function abreProjetos(m) {
       [['Pedem atenção', atencao], ['Esperam por você', esperam]].forEach(([r, n]) => { const d = elD('div', 'nx-num'); d.append(elD('small', 'nx-rot', r), elD('b', 'nx-val', String(n))); resumo.append(d); });
       pcs.forEach(x => { const n = (x.peca || []).length; grade.append(cartaoGrade({ icone: pj(x)[1], nome: x.pc, sub: n ? n + (n === 1 ? ' coisa espera' : ' coisas esperam') + ' por você' : 'nada espera por você', estado: x.estado, aoTocar: () => abreProjetoDet(x, pj(x)[1]) })); });
       if (!pcs.length) grade.append(elD('p', 'nx-vazio', 'Ainda sem relatório dos projetos.'));
-    }).catch(() => { grade.removeAttribute('aria-busy'); grade.replaceChildren(elD('p', 'nx-vazio', 'Ainda sem relatório dos projetos.')); });
+    }).catch(e => {   // só 404 é "ainda sem relatório"; o resto diz a causa
+      registraErro('diagnóstico: abrir os projetos (' + m.arq + ')', e, e && e.status);
+      const conhecida = e && (e.status || e.rede || e.timeout || e.limite || e.inseguro || e instanceof SyntaxError);
+      const t = e && e.status === 404 ? 'Ainda sem relatório dos projetos.' : conhecida ? msgErro(e, 'abrir os projetos') : 'Não foi possível abrir os projetos: o relatório veio num formato que o app não entende. Abra de novo; se continuar, ele precisa ser regravado.';
+      resumo.replaceChildren(); grade.removeAttribute('aria-busy'); grade.replaceChildren(elD('p', 'nx-vazio', t)); });
   });
 }
 function abreProjetoDet(x, ic) {
