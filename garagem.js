@@ -99,6 +99,10 @@ const CSS = `
 .gr-tela .gr-ponto::after { content: ''; position: absolute; inset: 0; background: rgba(255,255,255,.35); clip-path: polygon(2px 0, 100% 0, calc(100% - 2px) 100%, 0 100%); transition: background-color .35s; }
 .gr-tela .gr-ponto.on { width: 30px; } .gr-tela .gr-ponto.on::after { background: var(--gr-am); }
 .gr-tela .gr-ponto::before { content: ''; position: absolute; left: -4px; right: -4px; top: 50%; height: 44px; transform: translateY(-50%); }   /* #568: o clip-path do ponto cortava a área de toque; agora o desenho (::after) é que é recortado e o ::before dá 44 px de altura */
+/* pontos: cada um fica com metade do vão (sem sobrepor o vizinho); os das pontas crescem pra fora até 44 px */
+.gr-tela .gr-ponto:first-child::before { left: auto; width: 44px; } .gr-tela .gr-ponto:last-child::before { right: auto; width: 44px; }
+.gr-tela :where(.gr-olho) { position: relative; } .gr-tela .gr-olho::after { content: ''; position: absolute; inset: -8px -4px; }
+.gr-tela .gr-form .gr-fases { display: grid; grid-template-columns: 1fr 1fr; } .gr-tela .gr-form .gr-fases .gr-chip { width: auto; height: auto; min-height: 44px; }   /* lançar: os 4 tipos em 2 colunas, nome inteiro */
 .gr-tela .gr-nome { flex: none; position: relative; padding: 12px 16px 12px; background: #1E1F23; border-top: 3px solid var(--v); box-shadow: 0 -6px 0 #141518 inset; }
 .gr-tela .gr-nome h3 { margin: 0; font: 700 40px/.9 var(--gr-imp); font-synthesis: none; text-transform: uppercase; letter-spacing: .03em; color: #F7F7F5; -webkit-mask-image: linear-gradient(to bottom, #000 47%, transparent 47%, transparent 53%, #000 53%); mask-image: linear-gradient(to bottom, #000 47%, transparent 47%, transparent 53%, #000 53%); }
 .gr-tela .gr-modelo { margin-top: 6px; font: 600 12px/1.25 var(--gr-mono); color: #C9CCD2; letter-spacing: .02em; }
@@ -147,8 +151,8 @@ const CSS = `
 @keyframes gr-pendula { 0% { transform: rotate(-14deg); } 30% { transform: rotate(8deg); } 55% { transform: rotate(-4deg); } 78% { transform: rotate(1.5deg); } 100% { transform: rotate(0); } }
 .gr-tela .gr-tag b { display: block; font: 700 15px/1.05 var(--gr-imp); font-synthesis: none; letter-spacing: .04em; text-transform: uppercase; }
 .gr-tela .gr-tag .gr-val { display: block; margin-top: 7px; font: 700 13px/1.2 var(--gr-mono); color: #111; }
-.gr-tela .gr-tag .gr-val.ok { color: #1F7A3A; }
-.gr-tela .gr-tag .gr-val.falta { color: #8C8A82; font-style: italic; }
+.gr-tela .gr-tag .gr-val.ok { color: #186030; }
+.gr-tela .gr-tag .gr-val.falta { color: #5F5D57; font-style: italic; }
 .gr-tela .gr-tag small { display: block; margin-top: 5px; font-size: 11px; line-height: 1.3; color: #5E5B52; }
 .gr-tela .gr-pend { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; }
 .gr-tela .gr-pend + .gr-pend { border-top: 1px dashed #4C5058; }
@@ -160,7 +164,7 @@ const CSS = `
 .gr-tela .gr-pend .gr-alerta svg path:first-child { display: none; }
 .gr-tela .gr-pend p { margin: 0; font-size: 14px; font-weight: 700; line-height: 1.3; }
 .gr-tela .gr-pend small { display: block; margin-top: 2px; font-size: 12px; font-weight: 500; color: #9EA2AA; }
-.gr-tela .gr-vazio { margin: 0; font-size: 13px; color: #8A8F98; font-style: italic; }
+.gr-tela .gr-vazio { margin: 0; font-size: 13px; color: #9CA1AA; font-style: italic; }
 .gr-tela .gr-odo { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .gr-tela .gr-rolos { display: inline-flex; gap: 2px; padding: 4px; background: #0D0E10; border: 2px solid #4C5058; box-shadow: 0 0 0 2px #111 inset; }
 .gr-tela .gr-rolo { width: 22px; height: 32px; overflow: hidden; background: linear-gradient(#0E0F11, #2A2C31 45%, #2A2C31 55%, #0E0F11); }
@@ -216,7 +220,7 @@ const CSS = `
 .gr-tela .gr-ctl .gr-angs { margin: 0; }
 .gr-tela .gr-ctl .gr-legenda { margin: 6px 0 0; font-size: 11px; }
 .gr-tela .gr-muda { list-style: none; margin: 10px 0 0; padding: 10px 12px; display: grid; gap: 7px; background: rgba(255,255,255,.04); border-left: 3px solid var(--gr-am); } .gr-tela .gr-muda[hidden] { display: none; }
-.gr-tela .gr-muda-t { font: 700 11px/1.2 var(--gr-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--gr-am); } .gr-tela .gr-muda-i { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font: 500 13px/1.35 var(--gr-mono); color: #E6E8EC; } .gr-tela .gr-muda-i small { flex: none; color: var(--e); font-size: 11px; }
+.gr-tela .gr-muda-t { font: 700 11px/1.2 var(--gr-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--gr-am); } .gr-tela .gr-muda-i { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font: 500 13px/1.35 var(--gr-mono); color: #E6E8EC; } .gr-tela .gr-muda-i small { flex: none; color: color-mix(in srgb, var(--e) 75%, #fff); font-size: 11px; }
 .gr-tela .gr-mais { flex: none; width: 34px; height: 30px; min-width: 0; border-radius: 0; margin-left: auto; padding: 0; border: 2px solid #111; background: var(--gr-am); color: #111; font: 700 24px/1 var(--gr-imp); font-synthesis: none; display: grid; place-items: center; clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px); }
 .gr-tela .gr-tit .gr-mais { margin-left: auto; }
 .gr-tela .gr-tit small:empty { display: none; }
