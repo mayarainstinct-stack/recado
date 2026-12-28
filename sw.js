@@ -84,7 +84,7 @@ self.addEventListener('fetch', e => {
     const salvo = await c.match(e.request);
     if (salvo) return salvo;   // cache-first: a 2ª vez abre na hora, até sem internet
     const r = await fetch(e.request);
-    if (r.ok) { c.put(e.request, r.clone()).catch(err => reg('guardar estatico', err)); c.keys().then(ks => { if (ks.length > MAX_ESTATICO) ks.slice(0, ks.length - MAX_ESTATICO).forEach(k => c.delete(k)); }); }
+    if (r.ok) { c.put(e.request, r.clone()).catch(err => reg('guardar estatico', err)); c.keys().then(ks => Promise.all(ks.slice(0, Math.max(0, ks.length - MAX_ESTATICO)).map(k => c.delete(k)))).catch(err => reg('limpar estatico', err)); }
     return r;
   }).catch(err => { reg('estatico ' + u.pathname, err); return fetch(e.request); }));
 });
@@ -122,7 +122,7 @@ self.addEventListener('notificationclick', e => {
       try { await c.focus(); } catch (err) {}
       // navigate só vale pra janela controlada por este sw; sem ele (ou se falhar) fica o postMessage de antes
       if ('navigate' in c) { try { if (await c.navigate(url)) return; } catch (err) {} }
-      c.postMessage({ responder: conv, foto }); return;
+      c.postMessage({ responder: conv, foto, hash: url.slice(2) }); return;
     }
     return self.clients.openWindow(url);
   }));

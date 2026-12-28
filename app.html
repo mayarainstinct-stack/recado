@@ -1636,7 +1636,7 @@ const PEND_KEY = 'pendentes';
 function lerPendentes() { try { const l = JSON.parse(store.get(PEND_KEY) || '[]'); return Array.isArray(l) ? l : []; } catch (e) { return []; } }
 // v828: foto/vídeo/arquivo que ainda não subiu também fica no aparelho (o arquivo no IndexedDB, chave <id>/f<k>; aqui só os dados pra montar de novo). Já subiu = só o caminho, como antes.
 const fotoParaGuardar = x => x.nome ? (x.rot !== undefined ? { nome: x.nome, rot: x.rot } : x.nome) : { gid: x.gid, ext: x.ext || 'jpg', ...(x.rot !== undefined ? { rot: x.rot } : {}), ...(x.video ? { video: true, titulo: x.titulo || '', tam: x.tam || 0, reduzido: !!x.reduzido } : {}), ...(x.tirada ? { tirada: x.tirada } : {}), ...(x.dest ? { dest: x.dest } : {}), ...(x.tentou ? { tentou: true } : {}) };
-const paraGuardar = p => ({ id: p.id, arq: p.arq, text: p.text, re: p.re, fotos: p.fotos.filter(x => x.nome || x.guardou).map(fotoParaGuardar), perdidas: (p.perdidas || 0) + p.fotos.filter(x => !x.nome && !x.guardou).length, gtem: !!p.gtem, audio: p.audio ? { nome: p.audio.nome, subiu: !!p.audio.subiu, tentou: !!p.audio.tentou } : null, linhas: p.linhas || null, ...(p.linhasAntes && p.linhasAntes.length ? { linhasAntes: p.linhasAntes } : {}), em: p.em, falha: p.falha || null });
+const paraGuardar = p => ({ id: p.id, arq: p.arq, text: p.text, re: p.re, fotos: p.fotos.filter(x => x.nome || x.guardou).map(fotoParaGuardar), perdidas: (p.perdidas || 0) + p.fotos.filter(x => !x.nome && !x.guardou).length, gtem: !!p.gtem, audio: p.audio ? { nome: p.audio.nome, subiu: !!p.audio.subiu, tentou: !!p.audio.tentou } : null, linhas: p.linhas || null, ...(p.linhasAntes && p.linhasAntes.length ? { linhasAntes: p.linhasAntes } : {}), ...(p.antes ? { antes: p.antes } : {}), em: p.em, falha: p.falha || null });
 function guardaPendente(p) { if (p.descartado) return true; return store.set(PEND_KEY, JSON.stringify([...lerPendentes().filter(x => x.id !== p.id), paraGuardar(p)])); }
 function tiraPendente(id) { const t = lerPendentes(), l = t.filter(x => x.id !== id); if (t.some(x => x.id === id && x.audio)) tiraAudio(id); if (t.some(x => x.id === id && x.gtem) || (pendentes[id] && pendentes[id].p.gtem)) tiraFotos(id); store.set(PEND_KEY, l.length ? JSON.stringify(l) : ''); }
 // Áudio do pendente no IndexedDB (localStorage não aguenta binário): { buf, tipo } por id. Falhou = fica só na memória (perde no reload).
@@ -1705,13 +1705,15 @@ async function guardaFotos(p, el) {
 }
 function poeAvisoGuarda(el, msg) { const d = document.createElement('div'); d.className = 'aviso-guarda'; d.style.cssText = 'font-size:12px;opacity:.85;margin-top:4px'; d.textContent = msg; const m = el.querySelector('.meta'); el.insertBefore(d, m || null); }
 // A linha já está na caixa? (o PUT pode ter gravado e a resposta se perdido: troca de Wi-Fi pra 4G, túnel). "ultimas" = só no fim do arquivo.
-function jaGravado(md, linhas, ultimas) {
+// B1 (F1): "antes" = quantas linhas iguais a cada uma já havia na caixa antes do PUT (mesmo texto no mesmo minuto): só conta como gravada se houver uma a mais.
+function jaGravado(md, linhas, ultimas, antes) {
   if (!linhas || !linhas.length) return false;
   const l = md.split(/\r?\n/).map(x => x.replace(/\s\{lida\}\s*$/, '').trimEnd()), fim = ultimas ? l.slice(-ultimas) : l;
+  if (antes) return linhas.every(x => l.filter(y => y === x).length > (antes[x] || 0));
   return linhas.every(x => fim.includes(x));
 }
 // A linha é refeita com a hora nova a cada tentativa; a de uma tentativa anterior pode ter gravado sem a resposta chegar. Confere TODAS as já tentadas, não só a última.
-function jaGravadoAlgum(md, p) { return [p.linhas, ...(p.linhasAntes || [])].some(l => jaGravado(md, l)); }
+function jaGravadoAlgum(md, p) { return [p.linhas, ...(p.linhasAntes || [])].find(l => jaGravado(md, l, 0, p.antes)); }
 function trocaLinhas(p, novas) { if (p.linhas && p.linhas.length && p.linhas.join('\n') !== novas.join('\n')) p.linhasAntes = [...(p.linhasAntes || []), p.linhas].slice(-6); p.linhas = novas; }
 function rotuloPend(p) {
   if (/^🎤 /.test(p.text)) return ['Áudio', 'mic'];
@@ -1918,8 +1920,7 @@ function enfileira(p, el) {
   if (naFilaQtd > 0) { infoPend(el, 'Na fila'); el.querySelector('.tick').title = 'Na fila, sai depois da anterior'; }
   naFilaQtd++;
   const vez = filaEnvio.then(async () => {
-    if (!pendentes[p.id]) return false;   // descartado enquanto esperava a vez
-    try { return await enviar(p, el); }
+    try { if (!pendentes[p.id]) return false; return await enviar(p, el); }   // descartado enquanto esperava a vez: o contador da fila desce do mesmo jeito (B4)
     catch (e) { registraErro('envio: item da fila', e); p.falha = { motivo: 'não deu pra enviar agora' }; try { guardaPendente(p); marcaPend(el, p, true); } catch (e2) {} return false; }
     finally { p.naFila = false; naFilaQtd--; }
   });
@@ -1993,8 +1994,9 @@ async function enviar(p, el) {
         const f = tentativa === 0 && ultimaLeitura && ultimaLeitura.arq === p.arq ? ultimaLeitura.f : await (await apiOk(url, { corta })).json();
         caixa = f.size || 0;
         largou(); let md = conteudoSeguro(f);
-        if (jaGravadoAlgum(md, p)) { ok = adotaEscrita(p.arq, md, f.sha, null); break; }   // reenvio de uma que tinha ido sim (em qualquer tentativa anterior)
+        const foi = jaGravadoAlgum(md, p); if (foi) { p.linhas = foi; ok = adotaEscrita(p.arq, md, f.sha, null); break; }   // reenvio de uma que tinha ido sim (em qualquer tentativa anterior)
         largou(); trocaLinhas(p, linhasDoRecado(p, stamp(new Date())));
+        const jaLa = md.split(/\r?\n/).map(x => x.replace(/\s\{lida\}\s*$/, '').trimEnd()); p.antes = p.antes || {}; p.linhas.forEach(x => { p.antes[x] = jaLa.filter(y => y === x).length; });
         guardaPendente(p);   // linhas no aparelho antes do PUT: morreu no meio, o jaGravado da próxima abertura evita a duplicata
         md = md.replace(/\n- \s*$/, '\n');
         md = md.replace(/\s*$/, '') + '\n' + p.linhas.join('\n') + '\n';
@@ -2007,7 +2009,7 @@ async function enviar(p, el) {
         p.pondoLinha = false;
         // sem resposta ou GitHub 5xx depois do PUT: confere se gravou antes de repetir ou de dizer que não foi (evita mensagem em dobro)
         if (pus && !err.inseguro && err.status !== 409 && (!err.status || err.status >= 500)) {
-          try { const f2 = await (await apiOk(url)).json(), md2 = conteudoSeguro(f2); if (jaGravado(md2, p.linhas, 15)) { ok = adotaEscrita(p.arq, md2, f2.sha, p.linhas); break; } conf = 'a linha não está na conversa'; } catch (e2) { conf = 'conferir depois do PUT falhou: ' + tipoErro(e2); }
+          try { const f2 = await (await apiOk(url)).json(), md2 = conteudoSeguro(f2); if (jaGravado(md2, p.linhas, 15, p.antes)) { ok = adotaEscrita(p.arq, md2, f2.sha, p.linhas); break; } conf = 'a linha não está na conversa'; } catch (e2) { conf = 'conferir depois do PUT falhou: ' + tipoErro(e2); }
         }
         if (p.descartado) { erro = err; break; }   // descartou no meio: não repete nem avisa falha
         trilha.push({ n: tentativa + 1, passo, ms: Date.now() - t0, tipo: tipoErro(err), ...(err.gh ? { gh: String(err.gh).slice(0, 130) } : {}), ...(kb ? { kb } : {}), ...(caixa ? { caixa } : {}), ...(sha ? { sha } : {}), ...(conf ? { conf } : {}) });
@@ -2018,6 +2020,8 @@ async function enviar(p, el) {
     }
   } finally {
     p.pondoLinha = false; p.corta = null;
+    // B1: esta linha agora é desta mensagem: outra pendente com o mesmo texto passa a contar uma a mais antes de se dar por gravada
+    if (ok) Object.values(pendentes).forEach(({ p: q }) => { if (q === p || q.arq !== p.arq) return; const iguais = (p.linhas || []).filter(l => [q.linhas, ...(q.linhasAntes || [])].some(x => x && x.includes(l))); if (!iguais.length) return; q.antes = q.antes || {}; iguais.forEach(l => { q.antes[l] = (q.antes[l] || 0) + 1; }); guardaPendente(q); });
     if (ok) { apagaDaFila(p); delete pendentes[p.id]; tiraPendente(p.id); el.remove(); desenhaEscrita(p.arq, ok); Som.foi(); relataFalhas(); if (p.arq === GERAL.arq && FILE === GERAL.arq) mostraJuntando(); if (seloFalhou) { seloFalhou = false; checaStatus(true); } }   // v854: o GitHub acabou de aceitar a mensagem: se o selo do topo ainda mostra falha, relê agora e mostra a resposta de verdade   // v853: "Juntando" só depois que o GitHub aceitou a mensagem (envio normal, áudio e reenvio); falhou = só o balão "não foi: motivo" e o aviso com o motivo
     else if (p.descartado) { p.fotos.forEach(f => { delete f.b64; }); }   // descartado: calado, sem balão "não foi" nem registro de falha; solta a memória do arquivo
     else { registraFalha(p, erro, trilha); guardaPendente(p); marcaPend(el, p, true); if (FILE === p.arq && !el.isConnected) recolocaPendentes(); if (FILE === p.arq) showNote(erro && erro.audioPerdido ? 'O áudio não ficou guardado no aparelho. Descarta e grava de novo.' : erro && erro.arquivoPerdido ? 'A foto ou o vídeo não ficou guardado no aparelho e se perdeu. Descarta este balão e escolhe de novo.' : msgErro(erro || {}, p.audio && !p.audio.subiu ? 'mandar o áudio' : 'salvar'), true); }   // v827: o aviso só aparece na conversa do item (o balão dele já mostra o motivo)
@@ -2028,15 +2032,16 @@ async function enviar(p, el) {
 // os que não foram em outra abertura do app voltam como balão "não foi"
 lerPendentes().forEach(r => {
   if (!r || !r.id || !r.arq || pendentes[r.id]) return;
-  const p = { id: r.id, arq: r.arq, text: r.text || '', re: r.re || null, fotos: (r.fotos || []).map(n => typeof n === 'string' ? { nome: n } : n.gid ? { gid: n.gid, guardou: true, ext: n.ext || 'jpg', ...(n.rot !== undefined ? { rot: n.rot } : {}), ...(n.video ? { video: true, titulo: n.titulo || '', tam: n.tam || 0, reduzido: !!n.reduzido } : {}), ...(n.tirada ? { tirada: n.tirada } : {}), dest: n.dest || '', tentou: !!n.tentou } : { nome: n.nome, rot: n.rot || '' }), perdidas: r.perdidas || 0, gtem: !!r.gtem, audio: r.audio && r.audio.nome ? { nome: r.audio.nome, subiu: !!r.audio.subiu, tentou: !!r.audio.tentou, guardou: true } : null, linhas: r.linhas || null, linhasAntes: Array.isArray(r.linhasAntes) ? r.linhasAntes : [], em: r.em || Date.now(), falha: r.falha && r.falha.motivo ? r.falha : null };   // áudio: o arquivo volta do IndexedDB no reenvio
+  const p = { id: r.id, arq: r.arq, text: r.text || '', re: r.re || null, fotos: (r.fotos || []).map(n => typeof n === 'string' ? { nome: n } : n.gid ? { gid: n.gid, guardou: true, ext: n.ext || 'jpg', ...(n.rot !== undefined ? { rot: n.rot } : {}), ...(n.video ? { video: true, titulo: n.titulo || '', tam: n.tam || 0, reduzido: !!n.reduzido } : {}), ...(n.tirada ? { tirada: n.tirada } : {}), dest: n.dest || '', tentou: !!n.tentou } : { nome: n.nome, rot: n.rot || '' }), perdidas: r.perdidas || 0, gtem: !!r.gtem, audio: r.audio && r.audio.nome ? { nome: r.audio.nome, subiu: !!r.audio.subiu, tentou: !!r.audio.tentou, guardou: true } : null, linhas: r.linhas || null, linhasAntes: Array.isArray(r.linhasAntes) ? r.linhasAntes : [], antes: r.antes || null, em: r.em || Date.now(), falha: r.falha && r.falha.motivo ? r.falha : null };   // áudio: o arquivo volta do IndexedDB no reenvio
   const el = bolhaPendente(p); pendentes[p.id] = { p, el };
   if (p.fotos.some(f => !f.nome && f.guardou)) { marcaPend(el, p, false); infoPend(el, navigator.onLine === false ? 'Esperando a internet' : 'Na fila'); }   // v828: tem arquivo guardado pra subir: sai sozinho (retomaGuardados)
+  else if (!p.falha && Date.now() - p.em < 864e5) { p.retoma = true; marcaPend(el, p, false); infoPend(el, navigator.onLine === false ? 'Esperando a internet' : 'Na fila'); }   // B2: o app fechou no meio (sem falha, menos de 24 h): sai sozinha pela fila, que confere se já gravou
   else marcaPend(el, p, true);
 });
 // v828: o que ficou guardado no aparelho (foto, vídeo, arquivo) sobe sozinho ao reabrir o app e quando a internet volta, pela mesma fila do envio, na ordem em que foi escrito
 function retomaGuardados() {
   if (!token || navigator.onLine === false) return;
-  Object.values(pendentes).filter(x => !x.p.naFila && x.p.fotos.some(f => !f.nome && f.guardou)).sort((a, b) => a.p.em - b.p.em).forEach(x => { enfileira(x.p, x.el).catch(e => registraErro('retomar envio guardado', e)); });
+  Object.values(pendentes).filter(x => !x.p.naFila && (x.p.fotos.some(f => !f.nome && f.guardou) || (x.p.retoma && !x.p.falha))).sort((a, b) => a.p.em - b.p.em).forEach(x => { enfileira(x.p, x.el).catch(e => registraErro('retomar envio guardado', e)); });
 }
 addEventListener('online', () => setTimeout(retomaGuardados, 1500));
 // Status fora do load() (05/11/2026): antes ia junto de cada busca de 4 s. online.txt a cada 45 s; na Geral (grupo) quem diz é o heartbeat de cada um (60 s).
@@ -3384,7 +3389,8 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) setT
 window.addEventListener('hashchange', () => { if (token && !chaveVencida) trataHashLembrete(); });
 
 // sw antigo (ou iPhone sem client.navigate) ainda manda postMessage
-if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => { const d = e.data || {}; if (d === 'responder' || d.responder !== undefined) { pushEm = Date.now(); store.set('push-conv', (d.responder || GERAL.arq) + '|' + pushEm); abreRespondendo(d.responder, d.foto); } });
+if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => { const d = e.data || {}; if (d.hash) { history.replaceState(history.state, '', location.pathname + location.search + d.hash); if (token && !chaveVencida && !trataHashPush()) trataHashLembrete(); return; }   // B6: o mesmo caminho do endereço (lembrete, tela a abrir)
+  if (d === 'responder' || d.responder !== undefined) { pushEm = Date.now(); store.set('push-conv', (d.responder || GERAL.arq) + '|' + pushEm); abreRespondendo(d.responder, d.foto); } });
 // Proteção do toque duplo (May, 05/11/2026: "usa o toque duplo: mantém, com proteção de rolagem"): só conta toque curto,
 // parado, fora de botão/link/foto e sem rolagem durante nem logo antes (o toque que freia a rolagem não vale).
 let toqueAnt = null, ultimoToque = 0;
