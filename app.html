@@ -13228,12 +13228,13 @@ let CAT_OV = null, catOvErro = null;
 function novoItemCatalogo(cat0) {   // v811 (#565): + Item no Catálogo, na categoria da tela ou escolhendo uma
   if (!CAT_OV) { showNote(msgErro(catOvErro || {}, 'guardar agora') + ' Abre a tela de novo.', true); return; }
   const cats = catalogo.categorias, num2 = v => parseFloat(String(v).replace(/\./g, '').replace(',', '.')), daqui = pilha[pilha.length - 1];
+  let idItem;   // um id por formulário aberto: o 2º Guardar não cria outro item
   edFormulario({ titulo: 'Item novo', campos: [{ nome: 'categoria', rotulo: 'Categoria', tipo: 'escolha', opcoes: [['', 'Escolhe a categoria']].concat(cats.map(z => z.nome)), padrao: cat0 ? cat0.nome : '', precisa: true }, { nome: 'nome', rotulo: 'Nome do item', tipo: 'texto', precisa: true }, { nome: 'preco', rotulo: 'Preço (R$)', tipo: 'valor', valida: 'numero', erro: 'O preço é um número, por exemplo 349,90.', meia: true }, { nome: 'unidade', rotulo: 'Unidade', tipo: 'texto', meia: true }, { nome: 'medidas', rotulo: 'Medidas', tipo: 'texto' }, { nome: 'link', rotulo: 'Link da loja', tipo: 'texto' }, { nome: 'detalhe', rotulo: 'Detalhe', tipo: 'texto_longo' }], aoSalvar: async v => {
     const cat = cats.find(z => z.nome === v.categoria), nome = String(v.nome || '').trim(), link = String(v.link || '').trim(), preco = v.preco === '' ? 0 : typeof v.preco === 'number' ? v.preco : num2(v.preco);   // o campo valor ja devolve numero
     if (!cat) throw { avisa: 'Essa categoria não existe mais no catálogo. Escolhe outra.' }; if (!nome) throw { avisa: 'Falta preencher o nome do item.' };
     if (!(preco >= 0)) throw { avisa: 'O preço precisa ser um número, por exemplo 349,90.' }; if (link && !linkSeguro(link)) throw { avisa: 'O link precisa começar com http:// ou https://.' };
     if (cat.itens.some(i => i.nome.toLowerCase() === nome.toLowerCase())) throw { avisa: 'Já tem "' + nome + '" em ' + cat.nome + '. Muda o nome.' };
-    const item = { id: 'cat|' + edNovoId(nome), novo: true, categoria: cat.nome, nome, preco, unidade: String(v.unidade || '').trim(), medidas: String(v.medidas || '').trim(), detalhe: String(v.detalhe || '').trim(), link, criado: edAgora() };
+    const item = { id: idItem || (idItem = 'cat|' + edNovoId(nome)), novo: true, categoria: cat.nome, nome, preco, unidade: String(v.unidade || '').trim(), medidas: String(v.medidas || '').trim(), detalhe: String(v.detalhe || '').trim(), link, criado: edAgora() };
     const antes = JSON.parse(JSON.stringify(CAT_OV.itens)); edAplica(CAT_OV.itens, { tipo: 'lanca', item }, true);
     const ok = await gravaJson('catalogo/edicoes.json', dd => { dd.itens = dd.itens || []; edAplica(dd.itens, { tipo: 'lanca', item }, true); }, 'Item novo no catálogo pelo app', { itens: [] });
     if (!ok) { CAT_OV.itens.splice(0, CAT_OV.itens.length, ...antes); throw { avisa: msgGrava('guardar no catálogo') + ' O que você escreveu continua aqui.' }; }
