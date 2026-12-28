@@ -3620,7 +3620,7 @@ function cabecalho({ icone: ic, sub, acao } = {}) {
 function botaoNovo(rotulo, fn, sec) { const b = elD('button', 'nv-mais' + (sec ? ' nv-mais-2' : ''), '+ ' + rotulo); b.type = 'button'; b.onclick = fn; return b; }   // botão de criar com palavra, junto da lista (mesmo desenho do "+ Música" da Música; Sigma #564: o "+" redondo sozinho não dizia o que fazia)
 function cabecalhoGenerico() { pTopo.classList.remove('proprio'); pTopo.querySelector('.p-ic')?.remove(); pTopo.querySelector('.p-acao')?.remove(); pSub.textContent = ''; pSub.hidden = true; pMais.hidden = false; }
 function desenhaTela() {
-  sincTrab(); leituraTela = {}; atualizaSeloPainel();   // v823: a tela nova começa sem selo; ele volta se algo que ela ler vier da cópia
+  sincTrab(); pcBarraSinc(); leituraTela = {}; atualizaSeloPainel();   // v823: a tela nova começa sem selo; ele volta se algo que ela ler vier da cópia
   const nAnt = desenhaTela.n || 0; desenhaTela.n = pilha.length; pCorpo.classList.remove('tela-dir', 'tela-esq');
   if (pilha.length !== nAnt && nAnt && !painel.hidden && pCorpo.firstChild && !matchMedia('(prefers-reduced-motion: reduce)').matches) {   // trocar de tela: uma empurra a outra (#110, Sigma 21:36): a velha sai pro lado oposto enquanto a nova entra
     const vai = pilha.length > nAnt ? 'tela-sai-esq' : 'tela-sai-dir', r = pCorpo.getBoundingClientRect(), g = pCorpo.cloneNode(true); g.removeAttribute('id'); g.classList.add('tela-velha', vai); g.setAttribute('aria-hidden', 'true'); g.inert = true;
@@ -3788,6 +3788,9 @@ function abreInfoConversa() {
   feed.addEventListener('touchend', e => { if (gx === null) return; const t = e.changedTouches[0], dx = t.clientX - gx, dy = t.clientY - gy; gx = null; if (dx < -70 && Math.abs(dy) < -dx * .6 && Date.now() - gt < 700) { abreMenu.click(); if (painel.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) painel.animate([{ transform: 'translateX(100%)' }, { transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.2,.8,.2,1)' }); } }, { passive: true });
   feed.addEventListener('touchcancel', () => { gx = null; }, { passive: true }); }
 abreMenu.onclick = () => {
+  if (pcBarraOn()) { pcAbreMenu(); return; }   // #337: no PC o Menu é a barra de cima com a tela aberta embaixo
+  abreMenuGrade(); };
+const abreMenuGrade = () => {
   menu.hidden = true; painel.hidden = false; pilha = []; painel.style.removeProperty('--c'); Som.pagina();
   tela('Menu', c => {
     const h = document.createElement('div'); h.className = 'p-hero'; if (FILE === TRAB.arq) { h.className = 'p-hero nx-hero'; const cb = cabNx('Simplificação', 'Trabalho', 'O seu dia de trabalho, num lugar só.'); h.append(cb); } else h.innerHTML = '<div class="logo" aria-hidden="true" style="background-image:url(' + (FILE === TRAB.arq ? '' : FOTO_GERAL) + ');background-color:' + (FILE === TRAB.arq ? '#FFFFFF' : '#0E0F12') + '"></div><div><b>' + (FILE === TRAB.arq ? 'Trabalho' : nomeApp()) + '</b><span>' + (FILE === TRAB.arq ? 'Simplificação · o dia de trabalho' : 'Atalhos da casa') + '</span></div>'; const eng = elD('button', 'p-engrenagem'); eng.type = 'button'; eng.innerHTML = icone('gear'); eng.setAttribute('aria-label', 'Configurações'); eng.onclick = abreConfig; h.append(eng); c.append(h);   // engrenagem no canto de cima, à direita (May 09/11)
@@ -3818,6 +3821,45 @@ abreMenu.onclick = () => {
 const EST_PC = { ok: ['Em ordem', '#22C55E'], atencao: ['Atenção', '#F59E0B'], investigando: ['Investigando', '#3B82F6'], peca: ['Precisa de peça', '#EF4444'] }, TOM_PC = { ok: '#22C55E', atencao: '#F59E0B', investigando: '#3B82F6', ruim: '#EF4444' };   // investigando = sem causa ainda, peça só depois do teste de graça (Sigma, 06/11/2026)
 const elD = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
 const fotoRobo = g => { const im = elD('img'); im.alt = ''; im.src = AVATAR_PAGES[g.foto] || ''; return im; };
+// #337 (May 16/11 08:27: "uma barra em cima com ícone e nome e embaixo a tela"): no PC (tela larga com mouse) o Menu da Geral é uma barra fixa no topo do painel; a tela escolhida fica aberta embaixo e trocar é um clique. Celular e tela estreita não entram aqui (pcBarraOn falso).
+const pcBarraOn = () => MODO_WEB && innerWidth >= 1280 && FILE !== TRAB.arq && !diagDeLink;
+const pcBarra = elD('nav', 'pc-barra'), pcLista = elD('div', 'pc-itens'); pcBarra.hidden = true; pcBarra.setAttribute('aria-label', 'Telas do Menu'); painel.prepend(pcBarra);
+const PC_CURTO = [[/m[aá]quina/i, 'Máquinas'], [/m[uú]sica/i, 'Música'], [/est[uú]dio/i, 'Estúdio']];   // nome curto: 15 telas cabem em 1366 px (condição 1 do Sigma)
+const PC_FICA = m => m && m.tipo !== 'pagina' && m.tipo !== 'carteirinha';   // página própria (Jogos, Máquinas) sai do app: não vira "última tela", senão o Menu jogaria pra fora toda vez
+let pcItens = null, pcCarga = null, pcAtual = '';
+const pcBt = (cls, ic, txt, dica, fn) => { const b = elD('button', 'pc-b ' + cls); b.type = 'button'; const i = elD('span', 'ic'); i.innerHTML = ic; b.append(i, elD('span', 't', txt)); b.title = dica; b.setAttribute('aria-label', dica); b.onclick = fn; return b; };
+function pcTroca(m) {   // troca de tela pela barra: desfaz os passos do histórico da tela anterior antes de abrir a nova (o voltar do navegador não acumula telas velhas)
+  if (navigator.onLine === false && !SEM_REDE_OK.includes(m.nome)) { showNote('Sem internet: abrem a Saúde, a Agenda, o Checklist e os Planos.'); return; }
+  if (!PC_FICA(m)) { abreItemMenu(m); return; }   // Jogos e Máquinas são páginas próprias: abrem por cima sem desmontar a tela atual
+  const n = history.state && history.state.painel, abre = () => { menu.hidden = true; painel.hidden = false; pilha = []; painel.style.removeProperty('--c'); abreItemMenu(m); };
+  if (!n || !pilha.length) { abre(); return; }
+  let feito = false; const vai = () => { if (feito) return; feito = true; removeEventListener('popstate', vai); abre(); };
+  pilha = []; fechandoPainel = true; addEventListener('popstate', vai); try { history.go(-n); } catch (e) { fechandoPainel = false; } setTimeout(() => { if (!feito) { fechandoPainel = false; vai(); } }, 500);
+}
+function pcBarraMonta() {
+  let ordem = []; try { ordem = JSON.parse(store.get('menu-ordem') || '[]').map(n => n === 'Ideias' ? 'Tarefas' : n); } catch (e) {}
+  const pos = n => { const i = ordem.indexOf(n); return i < 0 ? 999 : i; };
+  pcLista.replaceChildren(...pcItens.map((m, i) => [m, i]).sort((a, b) => pos(a[0].nome) - pos(b[0].nome) || a[1] - b[1]).map(([m]) => {
+    const curto = (PC_CURTO.find(([re]) => re.test(m.nome)) || [])[1] || m.nome, b = pcBt('', icDoMenu(m.nome) || icone(m.icone), curto, m.nome + (m.sub ? ': ' + maiusc(m.sub) : ''), () => pcTroca(m));
+    b.dataset.nome = m.nome; const cor = (COR_ASSUNTO.find(([re]) => re.test(m.nome)) || [])[1]; if (cor) b.style.setProperty('--c', cor); return b; }));
+  pcBarra.replaceChildren(pcBt('pc-volta', icone('back'), 'Conversas', 'Voltar para as conversas', () => { fechaPainel(); fechouPainel(); }), pcLista, pcBt('pc-cfg', icone('gear'), 'Ajustes', 'Configurações', () => { if (!pilha.some(p => p[0] === 'Configurações')) abreConfig(); }));
+}
+arrumaArrastando(pcLista, { sel: '.pc-b', aviso: 'Barra arrumada: fica assim neste computador' });   // segurar e arrastar muda a ordem, igual aos azulejos do Menu (mesma chave menu-ordem)
+function pcBarraSinc() {   // chamada a cada tela desenhada: mostra a barra, marca a tela escolhida na cor do assunto e tira a seta de voltar da raiz (condições 3 e 4)
+  const on = pcBarraOn();
+  if (on && !pcItens && !pcCarga) pcCarga = menuComTrabalho().then(its => { pcCarga = null; its = its.filter(m => m && m.nome && !m.apagado); if (!its.length) return; pcItens = its; pcBarraMonta(); if (!painel.hidden && pilha.length) pcBarraSinc(); }).catch(e => { pcCarga = null; registraErro('barra do PC: menu.json', e, e && e.status); });
+  const vis = on && !!pcItens; pcBarra.hidden = !vis; painel.classList.toggle('pc-com-barra', vis); painel.classList.toggle('pc-raiz', vis && pilha.length === 1);
+  if (vis) pcLista.querySelectorAll('.pc-b').forEach(b => { const at = b.dataset.nome === pcAtual; b.classList.toggle('on', at); if (at) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+}
+async function pcAbreMenu() {   // botão Menu no PC: abre na última tela usada (na 1ª vez, a Agenda), com a barra em cima; menu que não carrega cai na grade de sempre
+  let its; try { its = pcItens || (await menuComTrabalho()).filter(m => m && m.nome && !m.apagado); } catch (e) { its = null; }
+  if (!its || !its.length || !pcBarraOn()) { abreMenuGrade(); return; }
+  let ult = ''; try { ult = store.get('pc-ultima-tela') || ''; } catch (e) {}
+  const sr = navigator.onLine === false, serve = m => PC_FICA(m) && (!sr || SEM_REDE_OK.includes(m.nome)), m = its.find(x => x.nome === ult && serve(x)) || its.find(x => x.tipo === 'agenda' && serve(x)) || its.find(serve);
+  if (!m) { abreMenuGrade(); return; }
+  Som.pagina(); pcTroca(m);
+}
+addEventListener('resize', () => { if (!painel.hidden && pilha.length && MODO_WEB) pcBarraSinc(); });   // janela que encolhe abaixo de 1280: a barra sai e a seta de voltar volta
 // Botao de emergencia no cartao do robo (18/11/2026): grava casa/pcs/remoto/comando-<PC>.txt; o vigia do PC le em ate 1 min (formato em inst/casa/pcs/remoto/LEIA-ME.md)
 const RELIGA_PCS = { PC1: 'Orfeu', PC2: 'Nyx', PC5: 'Lyra' };   // mesmo mapa do vigia-comando.ps1; PC sem robo ali = guarda desligada
 function horaBrasilia() {
@@ -8202,6 +8244,7 @@ function abreGeralAntiga(m) {   // os dias arquivados da Geral (_geral/recados/a
   });
 }
 function abreItemMenu(m) {
+  if (!pilha.length && MODO_WEB) { pcAtual = m.nome || ''; if (PC_FICA(m) && pcBarraOn()) { try { store.set('pc-ultima-tela', pcAtual); } catch (e) {} } }   // #337: a barra do PC marca esta tela e o Menu reabre nela
   iconeTela = m.icone || ''; iconeTelaHtml = icDoMenu(m.nome || '') || iconeTelaHtml;
   if (m.donos && m.donos.length) donosTela = m.donos;   // dono da tela (e o item de dentro herda do grupo se não tiver o seu)
   painel.style.setProperty('--c', (COR_ASSUNTO.find(([re]) => re.test(m.nome)) || [])[1] || 'var(--accent)');   // a tela fica na cor do assunto, igual o azulejo dela
@@ -12064,7 +12107,7 @@ function start() {
   const semRede = navigator.onLine === false;
   if (semRede && !MODO_WEB) { document.body.classList.remove('modo-trab'); abreMenu.click(); }   // sem internet: cai direto no Menu Geral, só a Saúde funciona (May, 10/11/2026)
   else setTimeout(guardaSaude, 6000);
-  if (!start.guardando) { start.guardando = setInterval(() => { if (navigator.onLine !== false && !document.hidden) guardaSaude(); }, 15 * 60000); addEventListener('online', () => setTimeout(guardaSaude, 3000)); }   // aberto (Geral ou Trabalho): renova a cópia a cada 15 min e quando a internet volta (May, 10/11/2026)   // com internet: guarda a Saúde inteira no aparelho pra abrir sem rede
+  if (!start.guardando) { start.guardando = setInterval(() => { if (navigator.onLine !== false && !document.hidden) guardaSaude(); }, 15 * 60000); addEventListener('online', () => setTimeout(guardaSaude, 3000)); addEventListener('online', () => setTimeout(() => { if (!FILE && !MODO_WEB && token && navigator.onLine !== false) { try { Promise.resolve(abrir(ultimaConv())).catch(e => registraErro('rede voltou: abrir a Geral', e, e && e.status)); } catch (e) { registraErro('rede voltou: abrir a Geral', e); } } }, 1500)); }   // G5 (revisão 28/12): abriu sem internet e a rede voltou = a Geral carrega por trás do Menu; não fecha o painel nem troca a tela em que ela está (só entra se nenhuma conversa estiver aberta)   // aberto (Geral ou Trabalho): renova a cópia a cada 15 min e quando a internet volta (May, 10/11/2026)   // com internet: guarda a Saúde inteira no aparelho pra abrir sem rede
   // sem o "volta onde tava": reabria as telas sozinho e jogava a May pra outro lugar (May 14/11 01:37: "desliga")
   if (!veioDoPush && !semRede) { if (MODO_WEB) mostraLista(); else abrir(ultimaConv()).then(() => { if (CFG.telaInicial === 'menu' && painel.hidden && !abreMenu.hidden) abreMenu.click(); }).catch(() => {}); }   // celular: Trabalho no horário de trabalho, senão Geral
   if (!MODO_WEB && !veioDoPush) abreTreinoSeHora();   // na hora da academia, abre direto no treino de hoje (não se veio de notificação)
