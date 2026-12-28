@@ -314,9 +314,10 @@ async function api(url, op = {}) {
   const ctl = new AbortController(), envio = op.method && op.method !== 'GET';
   setTimeout(() => ctl.abort(), op.tempo || (envio ? 90000 : 20000));
   if (op.corta) op.corta.addEventListener('abort', () => ctl.abort());   // v858: quem pediu pode cancelar
+  const abortado = () => op.corta && op.corta.aborted ? Object.assign(new Error('cancelado'), { cortado: true }) : Object.assign(new Error('timeout'), { timeout: true });   // cancelado de propósito não é demora (nem se repete)
   let r;
   try { r = await fetch(url, { cache: 'no-cache', ...op, headers: { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json', ...(op.headers || {}) }, signal: ctl.signal }); }
-  catch (e) { throw Object.assign(new Error(e.name === 'AbortError' ? 'timeout' : 'rede'), e.name === 'AbortError' ? { timeout: true } : { rede: true }); }
+  catch (e) { throw e.name === 'AbortError' ? abortado() : Object.assign(new Error('rede'), { rede: true }); }
   { const tam = +r.headers.get('content-length') || 0; if (tam) { baixado.push([Date.now(), tam]); while (baixado.length && baixado[0][0] < Date.now() - 3600000) baixado.shift(); } }   // quanto a Geral baixou (dados móveis, Sigma 22:57)
   if (r.ok && !envio) ultimaLeituraOk = Date.now();   // qualquer leitura que voltou ok conta, não só a da Geral (Sigma 16:15)
   const resta = r.headers.get('x-ratelimit-remaining'); if (resta !== null) limiteResta = resta + ' de ' + (r.headers.get('x-ratelimit-limit') || '?');   // pro Diagnóstico
@@ -329,6 +330,8 @@ async function api(url, op = {}) {
     throw erroDe(r.status, { limite: true, gh: r.gh });
   }
   if (r.status >= 500) pausaPollAte = Date.now() + 30000;   // GitHub fora: o polling dá um respiro de 30 s
+  // o relógio continua valendo enquanto o corpo desce: parou ou caiu no meio sai como demora ou rede (o gravaJson repete), nunca como erro cru. Arquivo com defeito continua SyntaxError
+  for (const m of ['json', 'text', 'blob', 'arrayBuffer']) { const le = r[m]; if (typeof le === 'function') r[m] = () => le.call(r).catch(e => { throw e && e.name === 'AbortError' ? abortado() : e && e.name === 'TypeError' ? Object.assign(new Error('rede'), { rede: true }) : e; }); }
   return r;
 }
 async function apiOk(url, op) { const r = await api(url, op); if (!r.ok) throw erroDe(r.status, { gh: r.gh }); return r; }
@@ -2457,6 +2460,7 @@ async function hdBaixa(j, daFila) {
   } catch (e) {
     if (motivo === 'cancelou') j.estado = 'parado';
     else {
+      if (motivo === 'travou') e.timeout = true;   // o relógio do download cortou: no Diagnóstico é demora, não cancelamento
       const ate = j.n ? (j.tot ? ' em ' + mbTx(j.n) + ' de ' + mbTx(j.tot) + ' MB' : ' em ' + mbTx(j.n) + ' MB') : '';
       const geral = msgCatch('baixar o vídeo', e, 'baixar o vídeo');
       j.estado = 'erro';
@@ -3374,7 +3378,7 @@ function lemTelaLote(k, its, trab) {
   const salvaTudo = async () => { let ok; do ok = await salva(); while (ok && Object.keys(pend).length); return ok; };   // e o que ela tocar enquanto espera
   its.forEach((x, i) => {
     const c = elD('div', 'lote-c'), fb = elD('button', 'lote-foto esq'), im = elD('img'), ops = elD('div', 'lote-ops'); fb.type = 'button'; im.alt = 'Foto ' + (i + 1); im.loading = 'lazy'; fb.append(im, elD('span', 'lote-n', String(i + 1)));
-    const abre = () => fotoUrl(x.foto, true).then(o => abreZoom(o, x.foto)).catch(e => showNote(msgCatch('lote: abrir foto', e, 'abrir a foto'), true));   // tocar abre a foto inteira desde o primeiro toque (Sigma 15:02)
+    const abre = () => fotoUrl(x.foto, true).then(o => { if ((fb.getClientRects && !fb.getClientRects().length) || Date.now() - fb.abriu < 1000) return; fb.abriu = Date.now(); abreZoom(o, x.foto); }).catch(e => showNote(msgCatch('lote: abrir foto', e, 'abrir a foto'), true));   // tocar abre a foto inteira desde o primeiro toque (Sigma 15:02)
     const carrega = () => { fb.onclick = abre; fotoUrl(x.foto).then(u => { im.src = u; im.onload = () => fb.classList.remove('esq'); }).catch(e => {   // B1: diz que não veio; o toque no quadro tenta de novo
       const sumiu = !!e && e.status === 404, t = elD('span', 'lote-falha', sumiu ? 'Foto apagada' : 'Não carregou, toca'); t.style.cssText = 'position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:8px;background:#111;color:#fff;font-size:13px';
       fb.classList.remove('esq'); fb.classList.add('falhou'); fb.append(t);
@@ -6356,7 +6360,7 @@ function abreMaquina(x) {
     if (f.childElementCount) d.append(f);
     if ((x.conquistas || []).length) { d.append(elD('div', 'p-sec', 'Insígnias')); const i = elD('div', 'mq-ins'); x.conquistas.forEach(t => i.append(elD('span', '', t))); d.append(i); }
     if ((x.acessorios || []).length) { d.append(elD('div', 'p-sec', 'Acessórios')); const a = elD('div', 'mq-chips'); x.acessorios.forEach(t => a.append(elD('span', '', t))); d.append(a); }
-    if ((x.fotos || []).length) { d.append(elD('div', 'p-sec', 'Fotos')); const fs = elD('div', 'mq-fotos'); x.fotos.forEach(pth => { const b = elD('button'); b.type = 'button'; b.setAttribute('aria-label', 'Abrir foto'); fundoFoto(b, pth); b.onclick = () => fotoUrl(pth, true).then(u => { fundoFoto(b, pth); abreZoom(u, pth, x.fotos); }).catch(e => { registraErro('máquinas: abrir a foto ' + pth, e, e && e.status); showNote(msgErro(e, 'abrir a foto'), true); }); fs.append(b); }); d.append(fs); }
+    if ((x.fotos || []).length) { d.append(elD('div', 'p-sec', 'Fotos')); const fs = elD('div', 'mq-fotos'); x.fotos.forEach(pth => { const b = elD('button'); b.type = 'button'; b.setAttribute('aria-label', 'Abrir foto'); fundoFoto(b, pth); b.onclick = () => fotoUrl(pth, true).then(u => { fundoFoto(b, pth); if ((b.getClientRects && !b.getClientRects().length) || Date.now() - b.abriu < 1000) return; b.abriu = Date.now(); abreZoom(u, pth, x.fotos); }).catch(e => { registraErro('máquinas: abrir a foto ' + pth, e, e && e.status); showNote(msgErro(e, 'abrir a foto'), true); }); fs.append(b); }); d.append(fs); }
     if ((x.falta || []).length) { d.append(elD('div', 'p-sec', 'A descobrir')); const ul = elD('ul', 'mq-falta'); x.falta.forEach(t => ul.append(elD('li', '', t))); d.append(ul); }
   });
 }
@@ -6618,16 +6622,19 @@ function edCampoDia(p, comHora) {
   d.type = 'date'; d.value = p.d; d.setAttribute('aria-label', 'Dia'); el.append(d);
   if (h) { h.type = 'time'; h.value = p.h; h.setAttribute('aria-label', 'Hora'); el.append(h); }
   Object.defineProperty(el, 'value', { get: () => edDiaTxt(d.value, h ? h.value : ''), set() {} });
+  el.cru = () => d.value + ' ' + (h ? h.value : ''); el.soHora = () => !!(h && h.value && !d.value);   // hora sem dia vale '' no value: conta como mexido e não grava calado
   return el;
 }
 function apagaNome(t) { t = String(t || '').trim().split('\n')[0]; return t ? 'Apagar ' + (t.length > 26 ? t.slice(0, 25).trim() + '…' : t) : 'Apagar item'; }   // #471: o botão diz o que apaga pelo nome do item
 function edFormulario({ titulo, campos, v = {}, aoSalvar, aoApagar, rodape, apagarForte }) {   // apagarForte: texto do botão vermelho separado no fim (Finanças, Sigma 25/11); sem ele fica o link Apagar
   // v866: abre pelo abrePopup (X, Esc, voltar, puxar pra baixo e a saída animada vêm de lá); o recado de "não guardado" continua dentro do formulário
   const avisa = motivo => { erro.textContent = motivo === 'fora' ? 'Pra sair sem guardar, toca no X.' : 'O que você escreveu não foi guardado. Toca no X de novo pra descartar.'; erro.hidden = false; erro.scrollIntoView({ block: 'center' }); };
-  const p = abrePopup({ titulo, tema: 'ed-pop', sujo: () => mudou(), aviso: avisa, teclado: false }), ov = p.ov, card = p.card, form = elD('form', 'ed-form'), els = {}, fecha = () => p.fecha();   // fecha() devolve false da 2ª vez em diante
+  const p = abrePopup({ titulo, tema: 'ed-pop', sujo: () => mudou(), aviso: avisa, teclado: false,
+    trava: () => { if (!ok.disabled) return false; erro.textContent = 'Ainda estou guardando. Espera terminar pra fechar.'; erro.hidden = false; erro.scrollIntoView({ block: 'center' }); return true; },   // fechar no meio da gravação sumia com o aviso de falha
+    aoFechar: () => Object.values(els).forEach(e => { if (e && e.previa) URL.revokeObjectURL(e.previa); }) }), ov = p.ov, card = p.card, form = elD('form', 'ed-form'), els = {}, fecha = () => p.fecha();   // fecha() devolve false da 2ª vez em diante
   card.classList.add('ed-card');
   // M5 (28/12): com algo escrito, o toque fora não fecha (esbarrão ou toque pra baixar o teclado apagava o texto); o X pede o 2º toque pra descartar
-  const marca = e => e.type === 'file' ? ((e.files && e.files.length) || 0) : e.lista ? e.lista().map(f => f && typeof f === 'object' ? f.arq || f.name || 'novo' : f).join('|') : e.value, retrato = () => JSON.stringify(Object.keys(els).map(k => marca(els[k]))); let aberto = null;
+  const marca = e => e.type === 'file' ? ((e.files && e.files.length) || 0) + '|' + (e.dataset.atual || '') : e.lista ? e.lista().map(f => f && typeof f === 'object' ? f.arq || f.name || 'novo' : f).join('|') : e.cru ? e.cru() : e.value, retrato = () => JSON.stringify(Object.keys(els).map(k => marca(els[k]))); let aberto = null;
   const mudou = () => aberto !== null && retrato() !== aberto;
   { const tl = document.querySelector('#p-corpo .tela'), cor = (tl && getComputedStyle(tl).getPropertyValue('--vs-c').trim()) || getComputedStyle(painel).getPropertyValue('--c').trim(); if (cor) card.style.setProperty('--quem', cor); if (painel.classList.contains('tema-musica')) ov.classList.add('escuro'); else if (painel.classList.contains('tema-claro') || painel.classList.contains('tema-saude') || painel.classList.contains('tema-planos') || document.querySelector('#p-corpo .vs-tela, #p-corpo .gr-saude')) { ov.classList.add('claro'); const f = (tl && getComputedStyle(tl).getPropertyValue('--vs-f').trim()) || (painel.classList.contains('tema-planos') ? '#FBF3E2' : ''); if (f) card.style.setProperty('--fundo-claro', f); } }   // tela filha herda a mãe (Sigma #396): o formulário vem na cor da tela que abriu, e escuro na Música
   { const pj = document.querySelector('#p-corpo .pjm-tela.pjm-painel'); if (pj) { ov.classList.remove('escuro', 'claro'); ov.classList.add('pjm-pop'); ['--pj-f', '--pj-t', '--pj-d', '--pj-sd'].forEach(n => card.style.setProperty(n, pj.style.getPropertyValue(n))); card.style.setProperty('--quem', pj.style.getPropertyValue('--pj-d')); } }   // #457: no E-controle e na S.L. o formulário herda as cores do projeto (destaque já cai pro texto se não contrastar)
@@ -6645,7 +6652,7 @@ function edFormulario({ titulo, campos, v = {}, aoSalvar, aoApagar, rodape, apag
     else if (c.tipo === 'texto_longo') { el = elD('textarea'); el.rows = 3; }
     else if (c.tipo === 'escolha') { el = elD('select'); (c.opcoes || []).forEach(o => { const [val, tx] = Array.isArray(o) ? o : [o, o]; const op = elD('option', '', maiusc(tx)); op.value = val; el.append(op); }); }
     else if (c.tipo === 'chips') { const sel = new Set(Array.isArray(v[c.nome]) ? v[c.nome] : []); el = elD('div', 'ed-chips'); (c.opcoes || []).forEach(([val, tx]) => { const b = elD('button', 'ed-chip' + (sel.has(val) ? ' on' : ''), tx); b.type = 'button'; b.setAttribute('aria-pressed', String(sel.has(val))); b.onclick = () => { sel.has(val) ? sel.delete(val) : sel.add(val); b.classList.toggle('on', sel.has(val)); b.setAttribute('aria-pressed', String(sel.has(val))); }; el.append(b); }); Object.defineProperty(el, 'value', { get: () => [...sel].join(', '), set() {} }); el.lista = () => [...sel]; }   // várias escolhas por toque (instrumentos da música, 2c-2)
-    else if (c.tipo === 'foto') { el = elD('input'); el.type = 'file'; el.accept = 'image/*'; el.dataset.atual = v[c.nome] || ''; const im = elD('img', 'ed-previa'); im.alt = ''; im.hidden = true; if (v[c.nome]) fotoUrl(v[c.nome]).then(u => { im.src = u; im.hidden = false; }).catch(() => {}); const fb = elD('button', 'ed-foto-bt', v[c.nome] ? 'Trocar foto' : 'Escolher foto'); fb.type = 'button'; fb.onclick = () => el.click(); el.classList.add('ed-foto-arq'); el.addEventListener('change', () => { const f = el.files && el.files[0]; if (f) { im.src = URL.createObjectURL(f); im.hidden = false; fb.textContent = 'Trocar foto'; } }); lb.append(im, fb); }
+    else if (c.tipo === 'foto') { el = elD('input'); el.type = 'file'; el.accept = 'image/*'; el.dataset.atual = v[c.nome] || ''; const im = elD('img', 'ed-previa'); im.alt = ''; im.hidden = true; if (v[c.nome]) fotoUrl(v[c.nome]).then(u => { im.src = u; im.hidden = false; }).catch(() => {}); const fb = elD('button', 'ed-foto-bt', v[c.nome] ? 'Trocar foto' : 'Escolher foto'); fb.type = 'button'; fb.onclick = () => el.click(); el.classList.add('ed-foto-arq'); el.addEventListener('change', () => { const f = el.files && el.files[0]; if (f) { const velha = el.previa; im.src = el.previa = URL.createObjectURL(f); if (velha) URL.revokeObjectURL(velha); im.hidden = false; fb.textContent = 'Trocar foto'; } }); lb.append(im, fb); }
     else if (c.tipo === 'fotos') {   // várias fotos (#449 4a, Sigma 13:57): a 1ª é a capa, ‹ › muda de lugar, ✕ tira (o arquivo fica no repo); reduz no aparelho ao escolher e avisa o total acima de 10 MB
       const lista = [v[c.capa]].concat(v[c.nome] || []).filter(Boolean).map(a => ({ arq: a })), grade = elD('div', 'ed-fotos'), arq = elD('input'), fb = elD('button', 'ed-foto-bt', '+ Fotos'), diz = elD('small', 'ed-fotos-diz'), volta = elD('div', 'ed-fotos-volta'), anima = !matchMedia('(prefers-reduced-motion: reduce)').matches;
       arq.type = 'file'; arq.accept = 'image/*'; arq.multiple = true; arq.className = 'ed-foto-arq'; fb.type = 'button'; fb.onclick = () => arq.click(); volta.hidden = true; let tirada = null, tmVolta = 0, falhas = [];   // P5-16: fotos escolhidas que não abriram na última escolha
@@ -6686,10 +6693,11 @@ function edFormulario({ titulo, campos, v = {}, aoSalvar, aoApagar, rodape, apag
   form.onsubmit = async e => {
     e.preventDefault(); if (ok.disabled || ov.classList.contains('saindo')) return;   // gravando, ou já fechando: Enter ou toque repetido não grava 2 vezes nem grava o que foi descartado
     const out = {}, fotosDepois = [], umaFoto = [];
+    for (const c of campos) { const el = els[c.nome]; if (!el || !el.soHora || !el.soHora() || lbs[c.nome].hidden) continue; marcaErro(c); erro.textContent = 'Escolhe também o dia em ' + lbs[c.nome].firstChild.textContent.replace(' *', '') + '.'; erro.hidden = false; return; }
     for (const c of campos) { if (!lbs[c.nome] || lbs[c.nome].hidden || !c.precisa || String(els[c.nome].value).trim()) continue; marcaErro(c); erro.textContent = 'Falta preencher ' + edRotulo(c) + '.'; erro.hidden = false; return; }
-    for (const c of campos) { if (!els[c.nome]) continue; if (c.tipo === 'chips' || c.tipo === 'audios') { out[c.nome] = els[c.nome].lista(); continue; } if (c.tipo === 'fotos') { fotosDepois.push(c); continue; } if (c.tipo === 'foto') { const f = els[c.nome].files && els[c.nome].files[0]; if (!f && c.obrigatorio && !els[c.nome].dataset.atual) { erro.textContent = 'Falta escolher a foto.'; erro.hidden = false; return; } out[c.nome] = els[c.nome].dataset.atual || ''; if (f) umaFoto.push([c.nome, f]); continue; } let val = els[c.nome].value.trim(); if (c.tipo === 'numero' || c.tipo === 'valor') { const n = edNumero(val); if (n !== '' && isNaN(n) && !(lbs[c.nome] && lbs[c.nome].hidden) && val !== String(v[c.nome] != null ? edNumTxt(v[c.nome]) : '').trim()) { marcaErro(c); erro.textContent = c.erro || ('Confere o campo ' + edRotulo(c) + (c.tipo === 'valor' ? ': só o número, por exemplo 349,90.' : ': só o número.')); erro.hidden = false; return; } val = n === '' ? '' : (isNaN(n) ? val : n); } if (c.obrigatorio && val === '') { erro.textContent = 'Falta preencher: ' + edRotulo(c); erro.hidden = false; return; } out[c.nome] = val; }
+    for (const c of campos) { if (!els[c.nome]) continue; if (c.tipo === 'chips' || c.tipo === 'audios') { out[c.nome] = els[c.nome].lista(); continue; } if (c.tipo === 'fotos') { fotosDepois.push(c); continue; } if (c.tipo === 'foto') { const f = els[c.nome].files && els[c.nome].files[0]; if (!f && c.obrigatorio && !els[c.nome].dataset.atual) { erro.textContent = 'Falta escolher a foto.'; erro.hidden = false; return; } out[c.nome] = els[c.nome].dataset.atual || ''; if (f) umaFoto.push([c.nome, f]); continue; } let val = els[c.nome].value.trim(); if (c.tipo === 'numero' || c.tipo === 'valor') { const n = edNumero(val); if (n !== '' && isNaN(n) && !(lbs[c.nome] && lbs[c.nome].hidden) && val !== String(v[c.nome] != null ? edNumTxt(v[c.nome]) : '').trim()) { marcaErro(c); erro.textContent = c.erro || ('Confere o campo ' + edRotulo(c) + (c.tipo === 'valor' ? ': só o número, por exemplo 349,90.' : ': só o número.')); erro.hidden = false; return; } val = n === '' ? '' : (isNaN(n) ? val : n); } if (c.obrigatorio && val === '') { marcaErro(c); erro.textContent = 'Falta preencher: ' + edRotulo(c); erro.hidden = false; return; } out[c.nome] = val; }
     for (const c of campos) if (c.valida && out[c.nome] && !VALIDA[c.valida](String(out[c.nome]).trim())) { marcaErro(c); erro.textContent = c.erro || ('Confere o campo ' + edRotulo(c) + '.'); erro.hidden = false; return; }   // campo com valida (data DD/MM/AAAA de verdade, número); "padrao" é o valor inicial, nunca regra (Sigma #151 rodada 2)
-    for (const [nome, f] of umaFoto) { try { ok.disabled = true; ok.textContent = 'Subindo a foto…'; out[nome] = await edSobeFoto(f); } catch (er) { ok.disabled = false; ok.textContent = 'Guardar'; erro.textContent = msgCatch('foto do formulário', er, 'subir a foto') + ' O que você digitou continua aqui.'; erro.hidden = false; return; } }   // como as fotos: sobe só depois de tudo validado (antes, campo faltando depois da subida deixava o Guardar travado em "Subindo a foto…")
+    for (const [nome, f] of umaFoto) { try { ok.disabled = true; ok.textContent = 'Subindo a foto…'; out[nome] = await edSobeFoto(f); els[nome].dataset.atual = out[nome]; els[nome].value = ''; } catch (er) { ok.disabled = false; ok.textContent = 'Guardar'; erro.textContent = msgCatch('foto do formulário', er, 'subir a foto') + ' O que você digitou continua aqui.'; erro.hidden = false; return; } }   // como as fotos: sobe só depois de tudo validado (antes, campo faltando depois da subida deixava o Guardar travado em "Subindo a foto…")
     for (const c of fotosDepois) { const l = els[c.nome].lista(), nov = l.filter(f => f.rd); try { ok.disabled = true; for (let k = 0; k < nov.length; k++) { ok.textContent = 'Subindo foto ' + (k + 1) + ' de ' + nov.length + '…'; nov[k].arq = await edSobeFoto(nov[k].file, nov[k].rd); delete nov[k].rd; } } catch (er) { ok.disabled = false; ok.textContent = 'Guardar'; erro.textContent = msgCatch('fotos do formulário', er, 'subir uma das fotos') + ' As que já subiram ficam.'; erro.hidden = false; return; } ok.textContent = 'Guardar'; const arqs = l.map(f => f.arq); if (c.capa) { out[c.capa] = arqs[0] || ''; out[c.nome] = arqs.slice(1); } else out[c.nome] = arqs; }   // as fotos sobem só depois de tudo validado (4a)
     ok.disabled = true; ok.textContent = 'Guardando…'; erro.hidden = true; const colhe = edColhe = [];
     try { try { await aoSalvar(out); } finally { if (edColhe === colhe) edColhe = null; } if (colhe.length && !(await Promise.all(colhe)).every(Boolean)) throw { avisa: msgGrava('guardar') + ' O que você escreveu continua aqui.' }; }   // A3: espera a gravação de verdade (antes fechava na hora e, se falhasse, o texto sumia)
@@ -10006,12 +10014,15 @@ function abrePlanos(m) {   // Planos desenhado (#211, May 11/11 e 12/11 22:07-22
     const vivasV = () => (V.viagens || []).filter(v => !v.apagado);
     const ordenadas = () => { const vg = vivasV(); return [...ordemVai(vg.filter(v => !passou(v))), ...vg.filter(passou).sort((a, b) => datasV(b).volta - datasV(a).volta)]; };
     const abreV = v => { const fotos = (v.lembrancas || []).filter(l => !l.apagado); return passou(v) && fotos.length ? abreAlbumViagem(v, comTx(v)) : abreViagem(v); };   // o pino abre igual ao cartão
-    let desfeitas = 0;   // F16 2.3: a falha de uma gravação volta a tela pra foto de antes dela; a seguinte que gravar reaplica a própria mudança
-    const mudaV = async (fn, msg) => {   // muda a viagem na tela na hora e grava no viagens.json; não gravou, volta como estava
-      V.viagens = V.viagens || []; const antes = V.viagens.map(x => ({ ...x })), vez = desfeitas; fn(V.viagens); pinta();
+    const emVoo = [], retratoV = () => V.viagens.map(x => [x, { ...x }]);
+    const mudaV = async (fn, msg) => {   // muda a viagem na tela na hora e grava no viagens.json; não gravou, volta como estava SÓ essa mudança
+      V.viagens = V.viagens || []; const eu = { antes: retratoV(), fn }; emVoo.push(eu); fn(V.viagens); pinta();
       const ok = await gravaJson(VARQ, dd => { dd.viagens = dd.viagens || []; fn(dd.viagens); }, msg, null);
-      if (!ok) { desfeitas++; V.viagens.splice(0, V.viagens.length, ...antes); pinta(); showNote(msgGrava('guardar') + ' Voltou como estava.', true); }
-      else if (vez !== desfeitas) { try { fn(V.viagens); } catch (e) { registraErro('viagens: reaplicar na tela (' + msg + ')', e); } pinta(); }
+      const i = emVoo.indexOf(eu); emVoo.splice(i, 1);
+      if (!ok) {   // volta o retrato nos MESMOS objetos (a tela aberta segura eles) e refaz as mudanças feitas depois desta, que ainda vão gravar ou já gravaram
+        V.viagens.splice(0, V.viagens.length, ...eu.antes.map(([x, c]) => { Object.keys(x).forEach(k => delete x[k]); return Object.assign(x, c); }));
+        emVoo.slice(i).forEach(q => { q.antes = retratoV(); try { q.fn(V.viagens); } catch (e) { registraErro('viagens: refazer a mudança na tela', e); } });
+        pinta(); showNote(msgGrava('guardar') + ' Voltou como estava.', true); }
       return !!ok;
     };
     const CIDADES = Object.keys(MAPA_CIDADES).sort((a, b) => a.localeCompare(b, 'pt'));
@@ -10021,7 +10032,8 @@ function abrePlanos(m) {   // Planos desenhado (#211, May 11/11 e 12/11 22:07-22
       const dt = datasV(!v || (f.sub || '') !== (v.sub || '') ? { sub: f.sub, fim: f.fim, criado: edAgora() } : f.fim ? { ...v, fim: f.fim } : v);   // P5-20/22: o ano da ida fica gravado na viagem. "Quando" novo ou mudado sem ano escrito = a próxima vez que a data chega a partir de hoje; "quando" igual = o ano que já valia
       if (dt.ruim) throw { avisa: 'A data ' + dt.ruim + ' não existe. Confere o dia e o mês em “Quando e o quê”.' };
       const outra = f.cidade === 'outra', lugar = outra ? (f.cidade_outra || f.nome) : f.cidade; let mapa = null;
-      if (outra || (f.cidade && f.ponto === 'mapa')) { if (marcado && marcado.lugar === lugar) mapa = marcado.p; else { mapa = await mapaEscolhe(lugar, (v && v.mapa) || (MAPA_CIDADES[f.cidade] ? MAPA_PROJ(...MAPA_CIDADES[f.cidade]) : null)); if (mapa) marcado = { lugar, p: mapa }; else if (v && v.mapa) mapa = v.mapa; if (!mapa) showNote('Ficou sem ponto no mapa: dá pra marcar depois pelo lápis da viagem.'); } }
+      if (outra || (f.cidade && f.ponto === 'mapa')) { if (marcado && marcado.lugar === lugar) mapa = marcado.p; else { const antigo = v && v.cidade === lugar ? v.mapa : null;   // o ponto guardado só vale pro mesmo lugar: cidade trocada abre no lugar novo
+        mapa = await mapaEscolhe(lugar, antigo || (MAPA_CIDADES[f.cidade] ? MAPA_PROJ(...MAPA_CIDADES[f.cidade]) : null)); if (mapa) marcado = { lugar, p: mapa }; else if (antigo) mapa = antigo; if (!mapa) showNote('Ficou sem ponto no mapa: dá pra marcar depois pelo lápis da viagem.'); } }
       const dados = { nome: f.nome, sub: f.sub, com: f.com, fim: f.fim, cidade: lugar, ano: dt.escrita ? dt.ida.getFullYear() : '' }, poe = x => { Object.entries(dados).forEach(([k, val]) => { if (val) x[k] = val; else delete x[k]; }); if (mapa) x.mapa = { x: mapa.x, y: mapa.y }; else delete x.mapa; };
       const naoGravou = () => { throw { avisa: msgGrava('guardar') + ' O que você escreveu continua aqui.' }; };   // P5-21b: não gravou = o formulário fica aberto com o motivo
       if (v) { const q = edAgora(); if (!(await mudaV(l => { const x = achou(l.find(y => y.id === v.id)); poe(x); x.atualizado = q; }, 'Viagem editada pelo app'))) naoGravou(); return; }
@@ -10079,7 +10091,7 @@ function abreAlbumViagem(v, comTx) {   // álbum da viagem que já foi (May 13/1
       const f = elD('figure', 'pl2-polaroide'), im = elD('img'); im.alt = l.legenda || ''; f.style.setProperty('--gira', [-2, 1.6, -.8, 2.2][i % 4] + 'deg');
       f.append(im); if (l.legenda) f.append(elD('figcaption', '', l.legenda));
       f.carrega = () => fotoUrl(l.foto).then(u => { im.src = u; }).catch(e => { registraErro('álbum: carregar a foto ' + l.foto, e, e && e.status); f.falhou = e && e.status === 404 ? 'apagada' : 'sim'; f.classList.add('sem'); const av = elD('small', '', e && e.status === 404 ? 'Essa foto foi apagada' : 'Não carregou, toca'); f.append(av); const abre = f.onclick; f.onclick = e && e.status === 404 ? null : () => { av.remove(); f.classList.remove('sem'); f.onclick = abre; return f.carrega(); }; });
-      f.onclick = () => fotoUrl(l.foto, true).then(u => abreZoom(u, l.foto, fotos.map(x => x.foto))).catch(e => showNote(msgCatch('álbum: abrir foto', e, 'abrir a foto'), true));
+      f.onclick = () => fotoUrl(l.foto, true).then(u => { if ((f.getClientRects && !f.getClientRects().length) || Date.now() - f.abriu < 1000) return; f.abriu = Date.now(); abreZoom(u, l.foto, fotos.map(x => x.foto)); }).catch(e => showNote(msgCatch('álbum: abrir foto', e, 'abrir a foto'), true));
       grade.append(f); if (io) io.observe(f); else f.carrega();
     });
   });
