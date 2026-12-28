@@ -13236,16 +13236,18 @@ function abreZoom(src, path, listaFotos) {   // listaFotos: as fotos do álbum (
   const meioTela = () => ({ x: tela.w / 2, y: tela.h / 2 });
   const desamplia = p => { if (v) pousa(zoomFim(zoomAncora(v, 1, p || meioTela(), p || meioTela()), max, p || meioTela(), base, tela, rola())); };
   const duplo = p => { interrompe(); if (v && v.s > 1.02) { desamplia(p); return; } if (!liga()) return; pousa(zoomPrende(zoomAncora(v, zoomDuplo(base, im.naturalWidth, devicePixelRatio), p, p), base, tela)); };
+  let relogio = 0, fixo = '', preparando = false;   // um relógio só: aviso novo não é apagado pelo prazo do anterior
   const aviso = (texto, some) => {   // no próprio visor: o aviso do app fica atrás da tela preta
-    let a = palco.querySelector('.zerro'); if (!texto) { if (a) a.remove(); return; }
+    clearTimeout(relogio); let a = palco.querySelector('.zerro'); if (!texto) { if (a) a.remove(); return; }
     if (!a) { a = document.createElement('p'); a.className = 'zerro'; a.setAttribute('role', 'alert'); palco.append(a); }
-    a.textContent = texto; if (some) setTimeout(() => a.remove(), 5000);
+    a.textContent = texto; if (some) relogio = setTimeout(() => { if (falhou && fixo) a.textContent = fixo; else a.remove(); }, 5000);
   };
-  im.addEventListener('load', () => { zera(); palco.scrollTop = 0; falhou = false; im.style.visibility = ''; aviso(''); });
+  im.addEventListener('load', () => { zera(); palco.scrollTop = 0; falhou = false; im.style.visibility = ''; salvar.disabled = preparando; aviso(''); });
   im.addEventListener('error', () => {
     zera(); falhou = true; im.style.visibility = 'hidden';
     registraErro('foto: visor', 'a foto não abriu: ' + (path || (lista && lista[i]) || String(src).slice(0, 60)) + ' · ' + (navigator.onLine === false ? 'sem internet' : 'com internet') + ' · origem ' + String(im.src).slice(0, 5));
-    aviso(navigator.onLine === false ? 'Sem internet: a foto não carregou. Feche e abra de novo quando voltar.' : 'Esta foto não abriu: o arquivo pode estar estragado ou em um formato que o aparelho não lê.');
+    fixo = navigator.onLine === false ? 'Sem internet: a foto não carregou. Feche e abra de novo quando voltar.' : 'Esta foto não abriu: o arquivo pode estar estragado ou em um formato que o aparelho não lê.';
+    salvar.disabled = true; aviso(fixo);
   });
   const gira = () => { zera(); palco.scrollTop = 0; classifica(); };   // girar o aparelho zera o zoom
   addEventListener('resize', gira);
@@ -13262,18 +13264,30 @@ function abreZoom(src, path, listaFotos) {   // listaFotos: as fotos do álbum (
   let ocupado = false;
   const vai = async dir => {   // dir: -1 anterior, +1 seguinte; pula foto que já saiu do repo (404); outra falha diz o que houve
     if (i < 0 || ocupado) return; ocupado = true;
-    try { for (let k = i + dir; k >= 0 && k < lista.length; k += dir) { try { const u = await fotoUrl(lista[k], true); i = k; im.src = u; mostraCont(); if (im.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) im.animate([{ transform: 'translateX(' + (dir * 60) + '%) scale(.96)' }, { transform: 'none' }], { duration: 280, easing: 'cubic-bezier(.2,.8,.2,1)' }); break; } catch (e) { if (e && e.status === 404) continue; aviso(msgCatch('foto: trocar', e, 'abrir a outra foto'), true); break; } } }   // a foto nova entra deslizando do lado (May, 07/11/2026 12:52)
-    finally { ocupado = false; }
+    let apagadas = i + dir >= 0 && i + dir < lista.length;   // havia foto pra lá; só fica true se todas derem 404
+    const carrega = setTimeout(() => { cont.style.visibility = ''; cont.textContent = 'Carregando…'; }, 300);
+    try { for (let k = i + dir; k >= 0 && k < lista.length; k += dir) { try { const u = await fotoUrl(lista[k], true); apagadas = false; i = k; im.src = u; if (im.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) im.animate([{ transform: 'translateX(' + (dir * 60) + '%) scale(.96)' }, { transform: 'none' }], { duration: 280, easing: 'cubic-bezier(.2,.8,.2,1)' }); break; } catch (e) { if (e && e.status === 404) continue; apagadas = false; aviso(msgCatch('foto: trocar', e, 'abrir a outra foto'), true); break; } }   // a foto nova entra deslizando do lado (May, 07/11/2026 12:52)
+      if (apagadas) aviso(dir > 0 ? 'As próximas fotos foram apagadas.' : 'As fotos anteriores foram apagadas.', true); }
+    finally { clearTimeout(carrega); mostraCont(); ocupado = false; }
   };
   salvar.onclick = async e => {
     e.stopPropagation();
+    if (preparando || falhou) return;
+    if (soltaFolha) { aviso(FOLHA_ABERTA, true); return; }   // a mesma trava do Compartilhar do app inteiro
     const nome = ((i >= 0 ? lista[i] : path) || 'foto.jpg').split('/').pop();
+    const naoGuardou = err => aviso(msgFalha('guardar foto', err, 'guardar a foto', 'A foto não foi guardada no aparelho. Toca de novo.'), true);
     try {
-      const blob = await (await fetch(im.src)).blob();
+      let blob; preparando = salvar.disabled = true; salvar.textContent = 'Preparando…';
+      try { const r = await fetch(im.src); if (!r.ok) throw erroDe(r.status); blob = await r.blob(); }
+      finally { preparando = false; salvar.disabled = falhou; salvar.textContent = 'Salvar'; }
       const arq = new File([blob], nome, { type: blob.type || tipoDe(nome) });
-      if (navigator.canShare && navigator.canShare({ files: [arq] })) { await navigator.share({ files: [arq] }); return; }   // iOS: folha de compartilhar → "Salvar imagem"
+      if (navigator.canShare && navigator.canShare({ files: [arq] })) {   // iOS: folha de compartilhar → "Salvar imagem"
+        if (soltaFolha) { aviso(FOLHA_ABERTA, true); return; }
+        await naFolha(navigator.share({ files: [arq] }), err => { if (!err || err.name === 'AbortError') return; if (err.name === 'InvalidStateError') aviso(FOLHA_PRESA, true); else naoGuardou(err); });
+        return;
+      }
       baixaArquivo(blob, nome);
-    } catch (err) { if (err && err.name !== 'AbortError') showNote(msgFalha('guardar foto', err, 'guardar a foto', 'A foto não foi guardada no aparelho. Toca de novo.'), true); }
+    } catch (err) { if (err && err.name !== 'AbortError') naoGuardou(err); }
   };
   x.onclick = e => { e.stopPropagation(); fecha(); };
   const fecha = () => { document.removeEventListener('keydown', esc); removeEventListener('resize', gira); clearTimeout(fechaT); if (z.classList.contains('saindo')) return; z.classList.add('saindo'); setTimeout(() => z.remove(), 260); };   // a foto desce e encolhe antes de sair (#110), nunca some do nada
