@@ -6735,11 +6735,10 @@ function abreMusica(m) {
     const painelGrava = async () => {
       if (!navigator.mediaDevices || !window.MediaRecorder) { showNote('Este navegador não grava áudio. Abre pelo ícone da tela de início.', true); return; }
       let stream; try { stream = await pegaMic(); } catch (e) { soltaMicStream(); showNote(e && e.name === 'NotAllowedError' ? 'Sem acesso ao microfone. Libera em Ajustes → Apps → Safari → Microfone (Permitir).' : 'Microfone não abriu (' + ((e && e.name) || 'erro') + ').', true); return; }
-      const tipo = tipoAudio(), segs = [], ov = elD('div', 'fixa-pop ed-pop escuro tm-gp'), card = elD('div', 'pp-card ed-card'), x = elD('button', 'pp-x'), miolo = elD('div', 'tm-gp-miolo');
+      const tipo = tipoAudio(), segs = [], miolo = elD('div', 'tm-gp-miolo'); let p;
       let rec = null, partes = [], pausado = false, acum = 0, t0 = Date.now(), relogio = null, url = '', fim = null, feito = 0; const durs = [], urlsP = [];   // P5-15: durs = duração de cada parte (pelo relógio da tela)
-      const fecha = () => { clearInterval(relogio); if (rec && rec.state !== 'inactive') { rec.onstop = null; try { rec.stop(); } catch (e) {} } soltaMicStream(); if (url) URL.revokeObjectURL(url); urlsP.forEach(u => URL.revokeObjectURL(u)); ov.remove(); };
+      const fecha = () => { clearInterval(relogio); if (rec && rec.state !== 'inactive') { rec.onstop = null; try { rec.stop(); } catch (e) {} } soltaMicStream(); if (url) URL.revokeObjectURL(url); urlsP.forEach(u => URL.revokeObjectURL(u)); p.fecha(); };
       const descarta = () => pergunta(fim || urlsP.length ? 'Descartar esta gravação?' : 'Parar e descartar a gravação?', 'Descartar', fecha);
-      x.type = 'button'; x.setAttribute('aria-label', 'Fechar'); x.innerHTML = icone('close'); x.setAttribute('aria-label', 'Fechar'); x.onclick = descarta; ov.onclick = e => { if (e.target === ov) descarta(); };
       const novoRec = () => { partes = []; rec = new MediaRecorder(stream, tipo ? { mimeType: tipo } : undefined); rec.ondataavailable = e => { if (e.data.size) partes.push(e.data); }; rec.start(1000); };
       const fimSeg = () => new Promise(ok => { const r = rec; r.onstop = () => { segs.push(new Blob(partes, { type: r.mimeType || tipo || 'audio/mp4' })); durs.push(Math.max(0, Math.round((acum - feito) / 1000))); feito = acum; ok(); }; r.stop(); });
       const seg = () => Math.floor((acum + (pausado ? 0 : Date.now() - t0)) / 1000);
@@ -6779,7 +6778,8 @@ function abreMusica(m) {
           info.textContent = 'Não subiu, e o aparelho não deixou guardar. Não feche o app e toca em "Tentar de novo".'; sv.textContent = 'Tentar de novo'; sv.disabled = dc.disabled = false; };
         ops.append(dc, sv); miolo.replaceChildren(elD('div', 'pp-perg', 'Ouvir antes de guardar'), au, info, lb('Nome', nm), lb('Vai pra', ds), lb('Obs', ob), ops);
       };
-      card.append(x, miolo); ov.append(card); document.body.append(ov);
+      p = abrePopup({ corpo: [miolo], tema: 'ed-pop escuro tm-gp', puxar: false, teclado: false, trava: () => { descarta(); return true; } });   // X, toque fora, Esc e voltar não fecham: perguntam antes de descartar
+      p.card.classList.add('ed-card'); p.ov.setAttribute('aria-label', 'Gravar ideia');
       try { novoRec(); t0 = Date.now(); if (CFG.vibracao !== false && navigator.vibrate) navigator.vibrate(20); desenhaGrav(); } catch (e) { fecha(); showNote('Não deu pra gravar (' + ((e && e.name) || 'erro') + ').', true); }
     };
     const anxFalta = new Map();   // MU6: anexo que subiu e não ligou na música fica aqui pra tentar só a ligação de novo
@@ -7589,12 +7589,10 @@ function abreObra(m) {
         const pc = MODO_WEB && innerWidth >= 1280; parede.classList.toggle('ob-pc', pc);   // PC: o Diário no meio e Agora e Compras numa coluna à direita, sem trocar de aba (Sigma #240)
         if (pc) { const lado = elD('div', 'ob-lado'); parede.append(lado); ['agora', 'pecas'].forEach(id => { const z = abas.find(q => q.id === id); if (!z) return; const sec = elD('section', 'ob-lado-sec'), gg = elD('div', 'ob-grade ob-grade-lado'); sec.append(elD('h3', 'ob-lado-tit', z.nome)); (z.cartoes || []).forEach((x, k) => gg.append(cartao(x, k, []))); sec.append(gg); lado.append(sec); }); }
         const anota = (dd, dia, sobre, rot) => {   // dia null = ela escolhe a data (lançar um dia que passou)   // o popup padrão do app, na cor da Obra: escreve e prega a anotação embaixo da coisa
-          const ov = elD('div', 'fixa-pop'), card = elD('div', 'pp-card ob-pop'), x = elD('button', 'pp-x'), ta = elD('textarea'), b = elD('button', 'pp-op rec', 'Anotar'); card.style.setProperty('--quem', '#F97316');
-          x.type = b.type = 'button'; x.setAttribute('aria-label', 'Fechar'); x.innerHTML = icone('close'); ta.rows = 3; ta.placeholder = dia ? 'Escreve aqui…' : 'O que teve nesse dia (quem veio, o que fez, o que comprou)…';
+          const ta = elD('textarea'), b = elD('button', 'pp-op rec', 'Anotar'); let p;
+          b.type = 'button'; ta.rows = 3; ta.placeholder = dia ? 'Escreve aqui…' : 'O que teve nesse dia (quem veio, o que fez, o que comprou)…';
           const dtIn = elD('input', 'ob-data-in'), sem = elD('small', 'ob-data-sem'); dtIn.type = 'date'; dtIn.max = diaLocal(); dtIn.value = dtIn.max;   /* P5-28 (28/12): o dia é o do relógio dela; toISOString é a hora de Londres e, das 21h em diante, já vinha o dia de amanhã (e o máximo deixava escolher amanhã) */ const mostraSem = () => { const v = dtIn.value; sem.textContent = v ? ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'][new Date(v + 'T12:00').getDay()] : ''; }; dtIn.oninput = mostraSem; mostraSem();
-          const fecha = () => ov.remove(); let certo = false; const tem = () => !!ta.value.trim();   // P5-12 (28/12): com texto escrito, o toque fora e o puxar pra baixo não fecham mais (esbarrão perdia o texto); o X fecha, pedindo o 2º toque (igual ao formulário, M5)
-          x.onclick = () => { if (tem() && !certo) { certo = true; showNote('O que você escreveu não foi anotado. Toca no X de novo pra descartar.', true); return; } if (certo) showNote(''); fecha(); };
-          ov.onclick = e => { if (e.target !== ov) return; if (!tem()) return fecha(); certo = false; showNote('Pra sair sem anotar, toca no X.', true); };
+          const fecha = () => p.fecha(); let avisou = false; const tem = () => !!ta.value.trim();   // P5-12 (28/12): com texto escrito, o toque fora e o puxar pra baixo não fecham mais (esbarrão perdia o texto); o X fecha, pedindo o 2º toque (igual ao formulário, M5)
           b.onclick = async () => {
             const t = ta.value.trim().replace(/\s+/g, ' '); if (!t) { ta.focus(); return; }
             const dt = new Date(), quando = String(dt.getDate()).padStart(2, '0') + '/' + String(dt.getMonth() + 1).padStart(2, '0') + '/' + dt.getFullYear() + ' ' + String(dt.getHours()).padStart(2, '0') + ':' + String(dt.getMinutes()).padStart(2, '0');
@@ -7605,7 +7603,9 @@ function abreObra(m) {
             if (!ok) { b.disabled = false; b.textContent = 'Anotar'; showNote(msgGrava('anotar'), true); return; }
             cacheFonte[a.fonte] = ok; fecha(); monta(ok); showNote('Anotado no dia ' + data.slice(0, 5) + ': o Orfeu passa a limpo');
           };
-          card.append(x, elD('div', 'pp-perg', dia ? 'Anotar sobre ' + (rot.length > 60 ? rot.slice(0, 58) + '…' : rot) : 'Lançar um dia da obra'), ...(dia ? [] : [dtIn, sem]), ta, b); ov.append(card); document.body.append(ov); fechaPuxando(ov, fecha, () => tem() ? { scrollTop: 1 } : card, () => card); ta.focus();
+          p = abrePopup({ titulo: dia ? 'Anotar sobre ' + (rot.length > 60 ? rot.slice(0, 58) + '…' : rot) : 'Lançar um dia da obra', corpo: [...(dia ? [] : [dtIn, sem]), ta, b], cor: '#F97316', teclado: false, sujo: tem, foco: ta, aoFechar: () => { if (avisou) showNote(''); },
+            aviso: m => { avisou = true; showNote(m === 'fora' ? 'Pra sair sem anotar, toca no X.' : 'O que você escreveu não foi anotado. Toca no X de novo pra descartar.', true); } });
+          p.card.classList.add('ob-pop');
         };
         const obVisto = new Set(), obAbertos = new Set();   // v807: quais dias já viram cartão e quais estão abertos (sobrevive ao refazer a tela depois de anotar)
         const monta = dd => {
