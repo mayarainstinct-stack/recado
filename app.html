@@ -9027,6 +9027,7 @@ function abreModoTreino(v, l) {
       quadro.append(cd);
       const ok = elD('button', 'tr-grande', nSer > 1 ? (cur + 1 >= nSer ? 'Concluir última série' : 'Concluir série ' + (cur + 1)) : 'Concluir exercício'); ok.type = 'button';
       ok.onclick = () => {
+        if (serM.dia !== diaLocal()) { serM = { dia: diaLocal(), s: {} }; exs.forEach(e => { hojeSer[e.id] = []; }); desenha(); showNote('Virou o dia: as séries agora contam no treino de hoje. Confira e toque em Concluir de novo.'); return; }   // tela aberta na virada: a série de ontem não entra no dia novo
         if (Date.now() < trTrava) return;   // M2: toque duplo não conclui a série seguinte
         const kgT = temReg ? cKg.valor() : '', rpT = temReg ? cRp.valor() : '', kgV = trKg(kgT), rpV = trRp(rpT);
         const ruim = t => t && !isFinite(Number(String(t).replace(',', '.')));
@@ -9864,9 +9865,10 @@ function abreChecklist(v, l) {
     const novoEx = g => { const k = Date.now().toString(36); edFormulario({ titulo: 'Novo ' + NOME_IT, campos: camposEx, aoSalvar: async f => { if (!(await muda(g, gg => { if (!gg.itens.some(it => it[0] === 'u-' + k)) gg.itens.push(['u-' + k, f.texto, { criado: edAgora() }]); }, NOME_IT_M + ' novo pelo app'))) throw { avisa: msgGrava('guardar') + ' O que você escreveu continua aqui.' }; } }); };
     const editaEx = (g, it) => edFormulario({ titulo: 'Editar ' + NOME_IT, campos: camposEx, v: { texto: it[1] }, aoSalvar: async f => { if (!(await muda(g, gg => { achou(gg.itens.find(y => y[0] === it[0]))[1] = f.texto; }, NOME_IT_M + ' editado pelo app'))) throw { avisa: msgGrava('guardar') + ' O que você escreveu continua aqui.' }; }, apagarForte: 'Apagar “' + curto(it[1]) + '”', aoApagar: () => apagaEx(g, it) });
     const apagaEx = async (g, it) => {
+      const estava = feitos.has(it[0]), remarca = () => { if (estava) { feitos.add(it[0]); guardaMarcados(v, l, feitos, true); conta(); desenha(); } };   // v866: desfazer (ou falha) devolve o item marcado como estava
       feitos.delete(it[0]); guardaMarcados(v, l, feitos, true);
-      if (!(await muda(g, gg => { const x = gg.itens.find(y => y[0] === it[0]); if (x) x[2] = Object.assign({}, x[2], { apagado: edAgora() }); }, NOME_IT_M + ' apagado pelo app (fica guardado)'))) return;
-      edFaixaDesfazer('“' + curto(it[1]) + '” apagado', () => muda(g, gg => { const x = gg.itens.find(y => y[0] === it[0]); if (x && x[2]) { delete x[2].apagado; } }, 'Apagado desfeito pelo app'));
+      if (!(await muda(g, gg => { const x = gg.itens.find(y => y[0] === it[0]); if (x) x[2] = Object.assign({}, x[2], { apagado: edAgora() }); }, NOME_IT_M + ' apagado pelo app (fica guardado)'))) { remarca(); return; }
+      edFaixaDesfazer('“' + curto(it[1]) + '” apagado', async () => { if (await muda(g, gg => { const x = gg.itens.find(y => y[0] === it[0]); if (x && x[2]) { delete x[2].apagado; } }, 'Apagado desfeito pelo app')) remarca(); });
     };
     const desenha = () => {
       cont.replaceChildren();
