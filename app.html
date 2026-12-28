@@ -8274,12 +8274,12 @@ const finParte = f => f.tipo === 'fixa' && f.metade ? f.valor / 2 : f.valor;   /
 const finCobre = (y, o, iso, multi, outroMes) => y.venc ? y.venc === iso || (!multi && y.venc.slice(0, 7) === finChave(o)) : !multi && !outroMes && y.chave === finChave(o);
 // A1: desde quando o app tem registro da conta (o mês inteiro do cadastro, ou do 1º pagamento; o "Início" só empurra pra frente). Sem nenhum dos dois não se cobra mês passado
 const finDesde = (x, pagos) => { const c = finData(x.criado) || (pagos[0] ? finData(pagos[0].data) : null), m = c && new Date(c.getFullYear(), c.getMonth(), 1), i = finData(x.inicio); return m && i && i > m ? i : m; };
-// vencimentos de meses anteriores (até 12) sem pagamento registrado, do mais antigo pro mais novo
-function finAtrasos(x, hoje) {
+// vencimentos de meses anteriores (até 12; a planilha de um ano passado pede mais) sem pagamento registrado, do mais antigo pro mais novo
+function finAtrasos(x, hoje, meses = 12) {
   const out = [], atual = finChave(hoje), mesDe = k => new Date(hoje.getFullYear(), hoje.getMonth() - k, 1);
   if (x.pagos) {
     const desde = finDesde(x, x.pagos), multi = x.repete === 'semanal' || x.repete === 'dias'; if (!desde) return out;
-    for (let k = 12; k > 0; k--) finVenc(x, mesDe(k).getFullYear(), mesDe(k).getMonth()).forEach(o => {
+    for (let k = meses; k > 0; k--) finVenc(x, mesDe(k).getFullYear(), mesDe(k).getMonth()).forEach(o => {
       const iso = finIsoD(o), nv = finData(x.adiada[iso]), q = nv || o, outroMes = !!nv && finChave(nv) !== finChave(o);
       if (o < desde || finChave(q) >= atual || x.pagos.some(y => finCobre(y, o, iso, multi, outroMes))) return;
       out.push({ q, iso, de: outroMes ? o : null, valor: finParte(x) });
@@ -8290,8 +8290,8 @@ function finAtrasos(x, hoje) {
   const desde = x.dia && x.falta > 0.005 ? finDesde(x, x.pagamentos) : null; if (!desde) return out;
   const vp = x.vp || finNum((x.pagamentos[x.pagamentos.length - 1] || {}).valor) || x.falta, doMes = k => x.pagamentos.filter(y => y.chave === finChave(mesDe(k)));
   let sobra = 0, resta = x.falta;
-  for (let k = 12; k >= 0; k--) if (finChave(mesDe(k)) >= finChave(desde)) sobra += Math.max(0, doMes(k).reduce((n, y) => n + finNum(y.valor), 0) - vp);
-  for (let k = 12; k > 0; k--) {
+  for (let k = meses; k >= 0; k--) if (finChave(mesDe(k)) >= finChave(desde)) sobra += Math.max(0, doMes(k).reduce((n, y) => n + finNum(y.valor), 0) - vp);
+  for (let k = meses; k > 0; k--) {
     const q = finDiaMes(mesDe(k).getFullYear(), mesDe(k).getMonth(), x.dia); if (q < desde || doMes(k).length) continue;
     const abate = Math.min(sobra, vp); sobra -= abate;
     const valor = Math.round(Math.min(vp - abate, resta) * 100) / 100; if (valor <= 0.005) continue;
@@ -8306,7 +8306,7 @@ function finMesDoPagamento(p, valor, hoje) {
   return finNum(valor) >= atr.reduce((n, a) => n + a.valor, 0) + vp - 0.005 ? finChave(hoje) : finChave(atr[0].q);
 }
 // o que vence (ou foi pago) no mês M, cada item com o estado: paga, atrasada, vence hoje ou a vencer
-function finLista(S, M, hoje) {
+function finLista(S, M, hoje, meses) {
   const chave = finChave(M), atual = chave === finChave(hoje), passado = chave < finChave(hoje), its = [];
   const estadoDe = (pago, q) => pago ? 'paga' : q < hoje ? 'atrasada' : q.getTime() === hoje.getTime() ? 'hoje' : 'vencer';
   // atrasadas de antes: no mês de hoje vêm todas; num mês passado, só as dele. "mes" é o do vencimento (é nele que o pagamento grava)
@@ -8319,10 +8319,10 @@ function finLista(S, M, hoje) {
     const pago = f.pagos.filter(y => finCobre(y, o, iso, multi, de)).slice(-1)[0] || null; if (passado && !pago && !para) return;
     its.push({ id: f.id, ent: f, tipo: 'f', cat: f.tipo, lado: ent ? 'receber' : 'pagar', nome: f.nome, quando: q, venc: iso, para, de, valor: finParte(f), pago, estado: para && !pago ? 'adiada' : estadoDe(pago, q), sub: pago ? finPagoTxt(pago, ent ? 'receber' : 'pagar', true) : (f.metade ? 'sua metade ' + reaisFin(f.valor / 2) + ' · ' : '') + (f.de ? 'última: ' + f.de : '') + (f.nota ? (f.de ? ' · ' : '') + f.nota : ''), hist: f.pagos.length > (pago ? 1 : 0) ? 'Antes: ' + f.pagos.filter(y => y !== pago).slice(-3).map(y => String(y.data).slice(0, 5)).join(', ') : '' });
     });
-    if (atual || passado) antigas(f, { tipo: 'f', cat: f.tipo, lado: ent ? 'receber' : 'pagar' }, finAtrasos(f, hoje));
+    if (atual || passado) antigas(f, { tipo: 'f', cat: f.tipo, lado: ent ? 'receber' : 'pagar' }, finAtrasos(f, hoje, meses));
   });
   S.pessoas.forEach(p => {
-    const atr = finAtrasos(p, hoje), resta = Math.round((p.falta - atr.reduce((n, a) => n + a.valor, 0)) * 100) / 100;
+    const atr = finAtrasos(p, hoje, meses), resta = Math.round((p.falta - atr.reduce((n, a) => n + a.valor, 0)) * 100) / 100;
     if (atual || passado) antigas(p, { tipo: 'p', cat: p.cat, lado: p.lado }, atr);
     const doM = p.pagamentos.filter(y => y.chave === chave), pagoM = doM.length > 1 ? { ...doM[doM.length - 1], valor: Math.round(doM.reduce((s, y) => s + finNum(y.valor), 0) * 100) / 100, varios: doM.length, ultV: finNum(doM[doM.length - 1].valor) } : doM[0] || null, ult = p.pagamentos[p.pagamentos.length - 1], lq = p.lembrar ? finData(p.lembrar) : null; let q, pago = null;
     if (p.inicio && chave < String(p.inicio).slice(0, 7) && !pagoM) return;   // dívida que só começa depois (PS5: 1ª parcela em 12/2026)
@@ -8581,7 +8581,10 @@ function abreFinancas(m) {
     const baixa = (nome, txt, tipo) => { const u = URL.createObjectURL(new Blob([txt], { type: tipo })), a = elD('a'); a.href = u; a.download = nome; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); };
     const backup = async () => { const d = new Date(); try { baixa('financas-' + pad(d.getDate()) + '-' + pad(d.getMonth() + 1) + '-' + d.getFullYear() + '.json', await lerArquivo(FIN_ARQ), 'application/json'); showNote('Cópia baixada.'); } catch (e) { showNote(msgCatch('finanças: baixar cópia', e, 'baixar a cópia'), true); } };
     const csvDe = meses => { const num = v => String(Math.round(finNum(v) * 100) / 100).replace('.', ','), q = s => '"' + String(s == null ? '' : s).replace(/"/g, '""') + '"', L = ['Mês;Conta;Tipo;Vencimento;Valor;Pago em;Valor pago;Forma'];
-      meses.forEach(M => finLista(S, M, hoje).its.filter(it => meses.length === 1 || !it.antigo).forEach(it => L.push([q(mesNome(finChave(M))), q(it.nome), it.lado === 'receber' ? 'Entrada' : 'Saída', dataBr(it.quando), num(it.valor), it.pago ? (it.pago.data || '') : '', it.pago && it.pago.valor !== '' ? num(it.pago.valor) : '', q(it.pago ? it.pago.forma : '')].join(';'))));
+      // exportando mês de mais de 12 atrás, olha até ele; conta adiada sai uma vez só (na data nova); atrasada de antes leva o nome do mês dela
+      const fundo = Math.max(12, (hoje.getFullYear() - meses[0].getFullYear()) * 12 + hoje.getMonth() - meses[0].getMonth());
+      const linhas = meses.flatMap(M => finLista(S, M, hoje, fundo).its.filter(it => meses.length === 1 || !it.antigo).map(it => ({ it, mes: it.mes || finChave(M) }))), naNova = new Set(linhas.filter(l => !l.it.para).map(l => l.it.id + '|' + l.it.venc));
+      linhas.filter(l => !(l.it.para && naNova.has(l.it.id + '|' + l.it.venc))).forEach(({ it, mes }) => L.push([q(mesNome(mes)), q(it.nome), it.lado === 'receber' ? 'Entrada' : 'Saída', dataBr(it.quando), num(it.valor), it.pago ? (it.pago.data || '') : '', it.pago && it.pago.valor !== '' ? num(it.pago.valor) : '', q(it.pago ? it.pago.forma : '')].join(';')));
       return '\ufeff' + L.join('\r\n'); };   // ; e vírgula decimal: abre certo no Excel e no Numbers em português
     const exporta = () => {
       const cp = elD('div', 'fin-det'), bts = elD('div', 'ed-acoes fin-bts'), ano = mesAt.getFullYear(), mk = (tx, fn) => { const b = elD('button', 'pp-op larga', tx); b.type = 'button'; b.onclick = () => { fecha(); fn(); }; bts.append(b); };
