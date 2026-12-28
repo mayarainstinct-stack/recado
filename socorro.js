@@ -131,8 +131,21 @@ if (!window.ESCADA_GRAVACAO) { window.ESCADA_GRAVACAO = [600, 1200, 2500, 5000, 
     delete(linha, arq) { const k = chaveInc(linha, arq); naMemoria.delete(k); const o = lerInc(); if (k in o) { delete o[k]; gravaInc(o); } return true; }
   };
   // v826: todo fetch daqui tem tempo limite, o mesmo do app (20 s pra ler, 90 s pra enviar); estourou = demora, que repete pela escada
-  const tf = (url, op) => { const ctl = new AbortController(), envio = op && op.method && op.method !== 'GET', ms = envio ? 90000 : 20000, tm = setTimeout(() => ctl.abort(), window.socorroTempo || ms);
-    return fetch(url, Object.assign({}, op, { signal: ctl.signal })).finally(() => clearTimeout(tm)); };
+  // F8 S5: o corpo da leitura também tem prazo, por FALTA DE PROGRESSO (30 s sem chegar nenhum byte): corpo parado no meio prendia a fila e o "Mandando…" pra sempre; caixa grande em rede lenta continua chegando
+  const tf = async (url, op) => { const ctl = new AbortController(), envio = op && op.method && op.method !== 'GET'; let tm = null;
+    const prazo = ms => { clearTimeout(tm); tm = setTimeout(() => ctl.abort(), window.socorroTempo || ms); };
+    prazo(envio ? 90000 : 20000);
+    try {
+      const r = await fetch(url, Object.assign({}, op, { signal: ctl.signal }));
+      if (envio || !r.ok) return r;
+      const rd = r.body && r.body.getReader && r.body.getReader();
+      let j;
+      if (!rd) { prazo(90000); j = await r.json(); return { ok: true, status: r.status, json: async () => j }; }
+      const dec = new TextDecoder(); let txt = '';
+      for (;;) { prazo(30000); const { done, value } = await rd.read(); if (done) break; txt += dec.decode(value, { stream: true }); }
+      txt += dec.decode();
+      return { ok: true, status: r.status, json: async () => JSON.parse(txt) };
+    } finally { clearTimeout(tm); } };
   let reg = false; const regSoc = (m, st) => { reg = true; registraErro('socorro: gravar na caixa', m + (motivo ? ' (' + motivo + ')' : ''), st); };
   async function gravaLinha(linha, msg, arq) {
     reg = false; const ok = await gravaLinha0(linha, msg, arq); if (!ok && !reg) registraErro('socorro: gravar na caixa', motivo || 'não gravou'); return ok;   // v834: o que o miolo já registrou (PUT recusado, tempo) não sobe de novo
@@ -176,29 +189,33 @@ if (!window.ESCADA_GRAVACAO) { window.ESCADA_GRAVACAO = [600, 1200, 2500, 5000, 
     s.textContent = '.socorro-pop{position:fixed;inset:0;z-index:2147483000;display:grid;place-items:center;padding:16px;background:rgba(0,0,0,.6);font-family:inherit}.socorro-pop .sc-card{width:min(360px,100%);background:#171A21;color:#F1F2F4;border:2px solid #10B981;border-radius:28px;padding:22px 20px 18px;box-shadow:0 20px 50px rgba(0,0,0,.5);animation:sc-cresce .26s cubic-bezier(.2,.8,.2,1) both}.socorro-pop.nao .sc-card{border-color:#F87171}.socorro-pop p{margin:4px 4px 16px;font-size:17px;line-height:1.4;text-align:center}.socorro-pop button{display:block;width:100%;height:48px;border:0;border-radius:999px;background:#059669;color:#fff;font:inherit;font-size:17px;font-weight:700}.socorro-pop.nao button{background:#B91C1C}@keyframes sc-cresce{from{transform:scale(.6)}to{transform:none}}';
     s.textContent += '.sc-comp{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:flex-end;background:rgba(0,0,0,.55);font-family:inherit}.sc-comp .sc-folha{width:100%;box-sizing:border-box;background:#171A21;color:#F1F2F4;border-top:2px solid var(--sc-cor,#10B981);border-radius:22px 22px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom,0px));display:grid;gap:10px}.sc-comp b{touch-action:none;cursor:grab;display:block;padding-top:14px;position:relative;font-size:15px}.sc-comp b::before{content:"";position:absolute;top:0;left:50%;width:40px;height:4px;margin-left:-20px;border-radius:2px;background:#3A3F4B}.sc-comp textarea{width:100%;box-sizing:border-box;min-height:96px;border-radius:12px;border:1px solid #3A3F4B;background:#0F1116;color:#F1F2F4;font:inherit;font-size:16px;padding:10px 12px;resize:none}.sc-comp .sc-bts{display:flex;gap:8px}.sc-comp button{flex:1;min-height:46px;border:0;border-radius:12px;font:inherit;font-weight:700;font-size:15px}.sc-comp .sc-x{background:#2A2E38;color:#F1F2F4}.sc-comp .sc-ok{background:var(--sc-cor,#10B981);color:#fff}.sc-comp .sc-ok:disabled{opacity:.45}.sc-comp textarea:focus{outline:0;border-color:var(--sc-cor,#10B981);box-shadow:0 0 0 3px color-mix(in srgb,var(--sc-cor,#10B981) 30%,transparent)}.sc-comp .sc-msg{font-size:13px;color:#F59E0B;min-height:1em}.sc-comp .sc-quem{display:flex;flex-wrap:wrap;gap:8px}.sc-comp .sc-quem .sc-q{flex:0 1 auto;min-height:38px;padding:0 14px;border-radius:999px;border:2px solid #3A3F4B;background:transparent;color:#F1F2F4;font-size:14px}.sc-comp .sc-quem .sc-q.on{background:var(--sc-cor,#10B981);color:#fff;border-color:var(--sc-cor,#10B981)}';
     document.head.append(s); };
-  const mostra = (foi, depois) => {
+  const mostra = (foi, depois, naoGuardou) => {
     estilo(); const ov = document.createElement('div'), card = document.createElement('div'), p = document.createElement('p'), ok = document.createElement('button');
     ov.className = 'socorro-pop' + (foi ? '' : ' nao'); card.className = 'sc-card'; ok.type = 'button'; ok.textContent = 'Ok';
-    p.textContent = foi ? (depois ? 'O pedido de ajuda que tinha ficado guardado foi agora. Os robôs já vão olhar o que foi.' : 'Recebemos teu pedido de ajuda. Já vamos olhar o que foi.') : 'O pedido de ajuda NÃO foi: ' + (motivo || 'não consegui gravar') + '. Guardei e mando sozinho assim que der.';
+    p.textContent = foi ? (depois ? 'O pedido de ajuda que tinha ficado guardado foi agora. Os robôs já vão olhar o que foi.' : 'Recebemos teu pedido de ajuda. Já vamos olhar o que foi.') : 'O pedido de ajuda NÃO foi: ' + (motivo || 'não consegui gravar') + (naoGuardou ? '. ' + naoGuardou + ': pede de novo quando a internet voltar.' : '. Guardei e mando sozinho assim que der.');
     const fecha = () => ov.remove(); ok.onclick = fecha; ov.onclick = e => { if (e.target === ov) fecha(); };
     card.append(p, ok); ov.append(card); document.body.append(ov); if (navigator.vibrate) navigator.vibrate(foi ? 60 : [60, 80, 60]);
   };
   const fila = () => { try { return JSON.parse(ler(FILA) || '[]'); } catch (e) { return []; } };
   let ultimo = 0, picos = [], ligado = false;
+  const MAX_FILA = 5;   // F8 B8: cheia, o recado novo é recusado com aviso; o antigo nunca sai da fila calado
+  const enfileiraSoc = l => { const f = fila(); if (f.includes(l)) return true; if (f.length >= MAX_FILA) return false; grava(FILA, JSON.stringify(f.concat(l))); return fila().includes(l); };
+  const semFila = () => fila().length >= MAX_FILA ? 'Já tem ' + MAX_FILA + ' recados esperando e este não coube' : 'O aparelho não deixou guardar';
   async function dispara() {
     if (Date.now() - ultimo < 20000) return; ultimo = Date.now();   // um chacoalhão manda um pedido só
     const l = '- [' + stamp(new Date()) + '] 🆘 @todos chacoalhei o celular: tem algo errado aqui (tela: ' + String(onde()).replace(/[\[\]]/g, '') + (versao() ? ', app ' + versao() : '') + ')';
     const foi = await gravaLinha(l);
-    if (!foi) grava(FILA, JSON.stringify(fila().concat(l).slice(-5)));
-    mostra(foi); try { if (foi && window.socorroFoi) window.socorroFoi(); } catch (e) {}
+    const guardou = foi || enfileiraSoc(l);
+    mostra(foi, false, guardou ? '' : semFila()); try { if (foi && window.socorroFoi) window.socorroFoi(); } catch (e) {}
   }
   let reenviando = false;
   async function reenvia() { if (reenviando) return; reenviando = true; try { await reenvia0(); } finally { reenviando = false; } }
   async function reenvia0() {
     const f = fila(); if (!f.length) return;
-    const resto = []; for (const l of f) { incertas.add(l, undefined); if (!(await gravaLinha(l))) resto.push(l); }   // v834: item da fila pode ter chegado antes de a resposta se perder: confere
+    const foram = []; for (const l of f) { incertas.add(l, undefined); if (await gravaLinha(l)) foram.push(l); }   // v834: item da fila pode ter chegado antes de a resposta se perder: confere
    
-    grava(FILA, resto.length ? JSON.stringify(resto) : ''); if (!resto.length) mostra(true, true);
+    const resto = fila(); foram.forEach(l => { const i = resto.indexOf(l); if (i >= 0) resto.splice(i, 1); });   // F8 M3: relê a fila: o que entrou durante o reenvio fica
+    grava(FILA, resto.length ? JSON.stringify(resto) : ''); if (!resto.length && foram.length) mostra(true, true);
   }
   const mov = e => {   // chacoalhão = 4 trancos fortes em pouco mais de 1 s (andar e guardar no bolso não chegam nisso)
     const a = e.accelerationIncludingGravity || e.acceleration; if (!a) return;
@@ -223,6 +240,7 @@ if (!window.ESCADA_GRAVACAO) { window.ESCADA_GRAVACAO = [600, 1200, 2500, 5000, 
       const arrob = o.semArroba ? '' : pra().map(n => '@' + n).join(' ') + ' ', linha = '- [' + stamp(new Date()) + '] ' + (tela ? '📝 ' + tela + ': ' : '') + arrob + (o.sobre ? o.sobre + ' ' : '') + txt.replace(/\s*\n+\s*/g, ' ');
       let foi = false; try { foi = await gravaLinha(linha, 'Recado ' + (tela ? 'da tela ' + tela : art(robo) + robo), o.arq); } finally { voo = false; }
       if (foi) { fecha(); try { if (window.socorroFoi) window.socorroFoi(); if (o.depois) o.depois(); } catch (e) {} return; }
+      if (saindo || !ov.isConnected) { const marcados = quem.filter(b => b.classList.contains('on')).map(b => b.dataset.q); compoe(tela, robo, cor, Object.assign({}, o, { quem: o.quem && o.quem.map(q => [q[0], q[1], marcados.includes(q[0])]), texto: txt, aviso: 'O recado não foi: ' + (motivo || 'não consegui gravar') + '. O texto voltou pra cá, toca em Mandar de novo.' })); return; }   // F8 M4: fechou no meio do "Mandando…" e falhou: a folha volta com o texto
       ok.disabled = false; ok.textContent = rotOk(); msg.textContent = /demorou/.test(motivo) ? 'A internet demorou demais e o recado não saiu. O texto continua aí, toca para tentar de novo.' : 'Não foi: ' + (motivo || 'não consegui gravar') + '. O texto continua aí, toca de novo.';
     };
     const qd = document.createElement('div'); qd.className = 'sc-quem'; qd.append(...quem);
@@ -231,6 +249,7 @@ if (!window.ESCADA_GRAVACAO) { window.ESCADA_GRAVACAO = [600, 1200, 2500, 5000, 
     const solta = () => { if (!puxa) return; const d = puxa.d; puxa = null; if (d > 90 && !ta.value.trim()) fecha(); else { try { f.animate([{ transform: 'translateY(' + d + 'px)' }, { transform: 'none' }], { duration: 160, easing: 'cubic-bezier(.2,.8,.2,1)' }); } catch (e) {} f.style.transform = ''; } };
     t.addEventListener('pointerup', solta); t.addEventListener('pointercancel', solta);
     bts.append(x, ok); f.append(t, ...(quem.length ? [qd] : []), ta, msg, bts); ov.append(f); document.body.append(ov); setTimeout(() => ta.focus(), 60);
+    if (o.texto) { ta.value = o.texto; ok.disabled = false; msg.textContent = o.aviso || ''; }
     try { f.animate([{ transform: 'translateY(100%)' }, { transform: 'none' }], { duration: 220, easing: 'cubic-bezier(.2,.8,.2,1)' }); } catch (e) {}   // sobe de baixo; se a animação não rodar, a folha já tá no lugar
   }
   window.Socorro = { dispara, reenvia, compoe };
@@ -254,9 +273,17 @@ if (!window.ESCADA_GRAVACAO) { window.ESCADA_GRAVACAO = [600, 1200, 2500, 5000, 
       if (!linhas.length) ms.append(Object.assign(document.createElement('div'), { className: 'm', textContent: 'Não tem Geral guardada neste aparelho ainda. Mesmo assim, o que tu escrever aqui chega na gente.' }));
       document.body.append(el); ms.scrollTop = ms.scrollHeight;
       const ta = el.querySelector('textarea');
-      el.querySelector('.em-form button').onclick = async () => { const t = ta.value.trim(); if (!t) return; st.textContent = 'Mandando…'; const l = '- [' + stamp(new Date()) + '] ' + t.replace(/\n+/g, ' ');
-        if (await gravaLinha(l)) { st.textContent = 'Foi. A gente responde na Geral.'; ta.value = ''; const m = document.createElement('div'); m.className = 'm ela'; m.textContent = t; ms.append(m); ms.scrollTop = ms.scrollHeight; }
-        else { st.textContent = 'NÃO foi: ' + (motivo || 'sem conexão') + '. Guardei e mando sozinho assim que der.'; grava(FILA, JSON.stringify(fila().concat(l).slice(-5))); } };
+      let mandando = false, segura = 0;
+      const balao = txt => { const m = document.createElement('div'); m.className = 'm ela'; m.textContent = txt; ms.append(m); ms.scrollTop = ms.scrollHeight; };
+      el.querySelector('.em-form button').onclick = async () => { const t = ta.value.trim(); if (!t || mandando) return; mandando = true; st.textContent = 'Mandando…'; const l = '- [' + stamp(new Date()) + '] ' + t.replace(/\n+/g, ' ');
+        const limpa = () => { if (ta.value.trim() === t) ta.value = ''; };   // o que ela escreveu enquanto mandava fica
+        try {
+          if (await gravaLinha(l)) { st.textContent = 'Foi. A gente responde na Geral.'; limpa(); balao(t); segura = Date.now() + 4000; }
+          else if (enfileiraSoc(l)) { const n = fila().length; st.textContent = 'NÃO foi: ' + (motivo || 'sem conexão') + '. Guardei e mando sozinho assim que der (' + n + (n === 1 ? ' recado esperando).' : ' recados esperando).'); limpa(); balao('Esperando para ir: ' + t); segura = Date.now() + 15000; }
+          else { st.textContent = 'NÃO foi: ' + (motivo || 'sem conexão') + '. ' + semFila() + ': o texto continua na caixa, toca em Mandar quando a internet voltar.'; }
+        } finally { mandando = false; } };
+      // F8 S1: o app terminou de abrir depois dos 8 s: a tela sai sozinha, desde que a caixa dela esteja vazia e nada esteja indo (o aviso do último envio fica uns segundos)
+      const vigia = setInterval(() => { if (!window.appPronto || mandando || ta.value.trim() || Date.now() < segura) return; clearInterval(vigia); el.remove(); css.remove(); }, 1000);
       const chave = versao() + '|' + (erro || 'não abriu em 8 s');
       if (ler('emerg-avisado') !== chave) gravaLinha('- [' + stamp(new Date()) + '] 🆘 @todos o app não abriu no celular dela e entrou no modo de emergência: ' + (erro || 'não ficou pronto em 8 s') + (versao() ? ' (app ' + versao() + ')' : '')).then(ok => { if (ok) grava('emerg-avisado', chave); });
     }
