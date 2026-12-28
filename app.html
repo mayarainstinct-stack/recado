@@ -5250,6 +5250,9 @@ function dpCsvLinhas(txt, nomeArq) {   // hora;cpu;ram_livre_gb;c_livre_gb;... (
   });
   return out;
 }
+const DP_CSV_VALE = 5 * 6e4;   // a coleta muda de 5 em 5 minutos: leitura mais velha que isso é refeita
+const dpCsvChave = pcs => dpCsvArqs(pcs).map(a => a.arq).join();
+const dpCsvVelho = pcs => !dpCsv || Date.now() - dpCsv.quando > DP_CSV_VALE || dpCsv.arqs !== dpCsvChave(pcs);   // também relê quando os arquivos mudam (virou o dia, entrou outro computador)
 const dpCsvArqs = pcs => { const hoje = dpDiaMs(Date.now()), ar = []; pcs.forEach(p => { if (p.conflito || !(p.uso || p.tUso || p.ruimUso)) return; [hoje - 864e5, hoje].forEach(d => ar.push({ pc: p.id, arq: DP_BASE + 'coleta/' + p.id + '/' + dpCsvNome(d) })); }); return ar; };
 function dpCsvDeCopia(pcs) {   // abre na hora com o que este aparelho guardou
   const cp = dpCsvCopia(), itens = {}; let tem = false;
@@ -5264,7 +5267,7 @@ async function dpCsvBusca(pcs) {
   }));
   const todos = Object.assign({}, cp, novo), chaves = Object.keys(todos).sort((a, b) => todos[b].q - todos[a].q).slice(0, 12), fim = {}; chaves.forEach(k => { fim[k] = todos[k]; });
   try { store.set(DP_CSV, JSON.stringify(fim)); } catch (e) {}
-  return { itens, carregando: false };
+  return { itens, carregando: false, quando: Date.now(), arqs: dpCsvChave(pcs) };
 }
 function dpHJanela() {   // { modo: 'hora'|'dia', ini, fim, dias[], rot, erro }
   const agora = Date.now(), hoje = dpDiaMs(agora);
@@ -5311,6 +5314,7 @@ function dpHSerie(p, g, jan) {   // { pts: [{ x, y, rot, src }], nada, ultima }
     dpCsvArqs([p]).forEach(a => { const it = dpCsv && dpCsv.itens[a.arq]; if (!it) return; if (it.falha) falhas.push(it.falha); if (it.velho) vel.push(it); if (it.t) dpCsvLinhas(it.t, a.arq).forEach(l => pts.push(l)); });
     if (!pts.length && falhas.length) return { pts: [], nada: dpMin1((DP_CAUSA_TXT[falhas[0]] || DP_CAUSA_TXT.rede)[0]) + ' (não foi possível ler a coleta de 5 minutos agora; isso não é problema do PC)', falhaCsv: true };
     if (!pts.length && dpCsv && dpCsv.carregando) return { pts: [], nada: 'lendo a coleta de 5 minutos…' };
+    if (!pts.length && dpCsv && dpCsv.erro) return { pts: [], nada: 'o app não conseguiu montar a coleta de 5 minutos (o erro ficou guardado no Diagnóstico do app); toque em Atualizar para tentar de novo', falhaCsv: true };
     const out = [];
     pts.sort((a, b) => a.x - b.x).forEach(l => {
       if (l.x < jan.ini || l.x > jan.fim) return;
@@ -5412,11 +5416,11 @@ function dpHistorico(pcs, dados) {
     info.textContent = jan.erro ? '' : jan.rot + (jan.modo === 'hora' ? '. Cada ponto é uma coleta de 5 em 5 minutos.' : '. Cada ponto é um dia do resumo diário.');
     cor.replaceChildren();
     if (jan.erro) { const v = elD('div', 'dp-indisp'); v.append(elD('h3', '', 'Período inválido'), elD('p', '', jan.erro)); cor.append(v); return; }
-    if (jan.modo === 'hora' && !dpCsv && !dpCsvCarga) {
-      dpCsv = dpCsvDeCopia(sel) || { itens: {}, carregando: true };
-      dpCsvCarga = dpCsvBusca(pcs).then(r => { dpCsv = r; }).catch(() => { dpCsv = { itens: {}, carregando: false, erro: true }; }).finally(() => { dpCsvCarga = null; if (dpArea === 'hist' && w.isConnected) desenha(); });
+    if (jan.modo === 'hora' && !dpCsvCarga && dpCsvVelho(pcs)) {
+      dpCsv = dpCsvDeCopia(pcs) || { itens: {}, carregando: true };
+      dpCsvCarga = dpCsvBusca(pcs).then(r => { dpCsv = r; }).catch(e => { registraErro('diagnóstico: montar a coleta de 5 minutos', e); dpCsv = { itens: {}, carregando: false, erro: true, quando: Date.now(), arqs: dpCsvChave(pcs) }; }).finally(() => { dpCsvCarga = null; if (dpArea === 'hist' && w.isConnected) desenha(); else if (dpArea === 'hist') dpDesenha(); });
     }
-    if (jan.modo === 'hora' && dpCsv && dpCsv.carregando) info.textContent += ' Atualizando a coleta de 5 minutos…';
+    if (jan.modo === 'hora' && dpCsv) info.textContent += dpCsv.carregando || dpCsvCarga ? ' Atualizando a coleta de 5 minutos…' : ' Coleta lida às ' + horaDe(dpCsv.quando) + '.';
     const avs = elD('details', 'dp-avisos'), aviso2 = t => avs.append(elD('p', 'dp-aviso', t));
     sel.forEach(p => {
       if (p.velho && dados.causa) aviso2(p.id + ': ' + dados.causaTxt + '; mostrando a última cópia guardada neste aparelho (' + dpDataHora(dados.copiaEm) + ').');
@@ -5746,7 +5750,7 @@ function dpAreaAlertas(pcs, dados) {
   return w;
 }
 // ---- Configurações
-let dpCfgR = null, dpCfgMsg = null;
+let dpCfgR = null, dpCfgMsg = null, dpCfgEnviando = false;
 const dpCfgBase = cfg => cfg.ruim ? 'ilegivel' : JSON.stringify(cfg.cru || null);
 const dpCfgTxt = v => String(v).replace('.', ',');
 function dpCfgRasc(cfg, todos) {
@@ -5814,7 +5818,7 @@ function dpAreaConf(pcs, dados) {
   if (!dpCfgR || (dpCfgR.fonte !== fonte && !dpCfgSujo(dpCfgR))) dpCfgR = dpCfgRasc(cfg, todos);
   const r = dpCfgR, campos = {};
   const msgBox = elD('div', 'dp-cf-msg'); msgBox.hidden = true;
-  const mostra = (ok, t, lista, mudou) => { msgBox.hidden = false; msgBox.dataset.tom = ok ? 'ok' : 'ruim'; msgBox.setAttribute('role', ok ? 'status' : 'alert'); msgBox.replaceChildren(elD('b', '', ok ? 'Salvo' : lista ? 'Não salvei: corrija ' + (lista.length === 1 ? 'este ponto' : 'estes ' + lista.length + ' pontos') : 'Não salvei')); if (t) msgBox.append(elD('p', '', t)); if (lista) { const ul = elD('ul', 'dp-cf-erros'); lista.forEach(x => ul.append(elD('li', '', x.t))); msgBox.append(ul); } if (mudou) { const b = elD('button', 'dp-btn dp-btn-sec', 'Ver a versão salva'); b.type = 'button'; b.onclick = () => { dpCfgR = null; dpCfgMsg = null; dpAtualiza(); }; msgBox.append(b); } };
+  const mostra = (ok, t, lista, mudou) => { if (dpCfgMsg) dpCfgMsg.visto = true; msgBox.hidden = false; msgBox.dataset.tom = ok ? 'ok' : 'ruim'; msgBox.setAttribute('role', ok ? 'status' : 'alert'); msgBox.replaceChildren(elD('b', '', ok ? 'Salvo' : lista ? 'Não salvei: corrija ' + (lista.length === 1 ? 'este ponto' : 'estes ' + lista.length + ' pontos') : 'Não salvei')); if (t) msgBox.append(elD('p', '', t)); if (lista) { const ul = elD('ul', 'dp-cf-erros'); lista.forEach(x => ul.append(elD('li', '', x.t))); msgBox.append(ul); } if (mudou) { const b = elD('button', 'dp-btn dp-btn-sec', 'Ver a versão salva'); b.type = 'button'; b.onclick = () => { dpCfgR = null; dpCfgMsg = null; dpAtualiza(); }; msgBox.append(b); } };
   if (dpCfgMsg) mostra(dpCfgMsg.ok, dpCfgMsg.t, dpCfgMsg.lista, dpCfgMsg.mudou);
   w.append(msgBox, elD('p', 'dp-nota', cfg.existe ? 'Última gravação: ' + (cfg.atualizado || 'data não registrada') + '. Vale para todos os aparelhos que abrem o diagnóstico.' : 'Ainda não há configuração gravada: estão valendo os padrões do app. Ao guardar, o arquivo casa/diagnostico/config.json é criado.'));
   cfg.avisos.forEach(a => w.append(elD('p', 'dp-aviso', a)));
@@ -5847,20 +5851,27 @@ function dpAreaConf(pcs, dados) {
   });
   w.append(gl);
   const ac = elD('div', 'dp-cf-ac'), sv = elD('button', 'dp-btn dp-btn-p', 'Guardar'), pd = elD('button', 'dp-btn dp-btn-sec', 'Voltar aos padrões'), de = elD('button', 'dp-btn dp-btn-sec', 'Descartar mudanças'); sv.type = pd.type = de.type = 'button';
-  atualizaBt = () => { const s = dpCfgSujo(r); de.disabled = !s; sv.disabled = !!sv.dataset.ocupado || (!s && cfg.existe && !cfg.ruim); sv.title = sv.disabled && !sv.dataset.ocupado ? 'Sem mudanças para guardar' : ''; };
-  pd.onclick = () => { const p0 = dpCfgRasc(dpCfgNorm(null), todos); todos.forEach(t => { r.pcs[t.id] = p0.pcs[t.id]; }); r.lim = p0.lim; dpCfgMsg = { ok: true, t: 'Os padrões foram colocados na tela, mas ainda não foram gravados: toque em Guardar para valerem.' }; dpDesenha(); };
-  de.onclick = () => { dpCfgR = null; dpCfgMsg = null; dpDesenha(); };
+  atualizaBt = () => { const s = dpCfgSujo(r); de.disabled = !s; sv.disabled = !s && cfg.existe && !cfg.ruim; sv.title = sv.disabled ? 'Sem mudanças para guardar' : ''; };
+  const solta = () => { const a = document.activeElement; if (a && a.blur) a.blur(); };   // com o foco num campo o dpDesenha não refaz o formulário
+  const trava = () => { w.querySelectorAll('input, button').forEach(x => { x.disabled = true; }); sv.textContent = 'Salvando...'; sv.title = ''; };   // enquanto grava nada muda (nem um segundo Guardar)
+  pd.onclick = () => { solta(); const p0 = dpCfgRasc(dpCfgNorm(null), todos); todos.forEach(t => { r.pcs[t.id] = p0.pcs[t.id]; }); r.lim = p0.lim; dpCfgMsg = { ok: true, t: 'Os padrões foram colocados na tela, mas ainda não foram gravados: toque em Guardar para valerem.' }; dpDesenha(); };
+  de.onclick = () => { solta(); dpCfgR = null; dpCfgMsg = null; dpDesenha(); };
   sv.onclick = async () => {
+    if (dpCfgEnviando) return;
     const er = dpCfgValida(r, todos);
     Object.values(campos).forEach(i => { i.removeAttribute('aria-invalid'); i.classList.remove('bad'); });
     if (er.length) { er.forEach(x => { const i = campos[x.c]; if (i) { i.setAttribute('aria-invalid', 'true'); i.classList.add('bad'); } }); dpCfgMsg = { ok: false, t: '', lista: er }; mostra(false, '', er); const f = campos[er[0].c]; if (f && f.focus) f.focus({ preventScroll: true }); msgBox.scrollIntoView({ block: 'nearest' }); return; }
-    sv.dataset.ocupado = '1'; sv.textContent = 'Salvando...'; atualizaBt();
-    const res = await dpCfgSalvar(r, dados);
-    delete sv.dataset.ocupado; if (res.ok) dpCfgR = null; dpCfgMsg = res;
-    if (!sv.isConnected) return;
-    dpDesenha(); if (dpRaiz && dpRaiz.main) dpRaiz.main.scrollTop = 0;
+    dpCfgEnviando = true; dpCfgMsg = null; msgBox.hidden = true; solta(); trava();
+    let res;
+    try { res = await dpCfgSalvar(r, dados); }
+    catch (e) { registraErro('diagnóstico: guardar configurações', e); res = { ok: false, t: 'O app falhou enquanto guardava e não dá para saber se as configurações foram salvas. Toque em Atualizar e confira os valores antes de guardar de novo.' }; }
+    finally { dpCfgEnviando = false; }
+    if (res.ok) dpCfgR = null; dpCfgMsg = res;
+    if (!dpRaiz || !dpRaiz.nav.isConnected || dpArea !== 'conf') {   // saiu da área: avisa agora e a caixa completa espera a volta
+      showNote(res.ok ? 'Configurações do diagnóstico salvas.' : 'Não salvei as configurações do diagnóstico: abra Configurações para ver o motivo.', !res.ok); return; }
+    solta(); dpDesenha(); if (dpRaiz.main) dpRaiz.main.scrollTop = 0;
   };
-  ac.append(sv, pd, de); w.append(ac); atualizaBt();
+  ac.append(sv, pd, de); w.append(ac); atualizaBt(); if (dpCfgEnviando) trava();
   w.append(elD('p', 'dp-nota', 'O identificador (' + todos.map(t => t.id).join(', ') + ') não muda: é ele que liga cada computador às suas medições. Nome e apelido só mudam o que aparece nas telas.'));
   return w;
 }
@@ -6052,11 +6063,11 @@ async function dpAtualiza() {
 function abreDiagnostico(m) {
   if (m && m.arq) return abreProjetos(m);
   if (m) return abreProjetos(Object.assign({}, m, { arq: 'menu/trabalho/diagnostico-projetos.json', painel: true }));   // aberto pelo menu do Trabalho: SO projetos de trabalho; os PCs de casa ficam no Geral (18/11/2026)
-  dpFConf = ''; dpFMsg = null; dpCfgR = null; dpCfgMsg = null; dpAlNv = ''; tela('Diagnóstico Pro', c => {
+  dpFConf = ''; dpFMsg = null; dpAlNv = ''; dpCsv = null; if (!dpCfgEnviando && !(dpCfgMsg && !dpCfgMsg.visto)) { dpCfgR = null; dpCfgMsg = null; } tela('Diagnóstico Pro', c => {   // gravação em andamento ou resultado ainda não visto ficam (com o que foi digitado)
     painel.style.setProperty('--c', '#8B5CF6'); painel.classList.add('tema-diag'); c.classList.add('dp-tela'); cabecalho({ icone: 'pulso' });
     const raiz = elD('div', 'dp'), lado = elD('nav', 'dp-nav'), centro = elD('div', 'dp-centro'), topo = elD('div', 'dp-topo'), tit = elD('div', 'dp-tit'), cont = elD('div', 'dp-conts'), main = elD('main', 'dp-main');
     lado.setAttribute('aria-label', 'Áreas do Diagnóstico Pro');
-    DP_AREAS.forEach(a => { const b = elD('button', 'dp-aba'); b.type = 'button'; b.dataset.area = a[0]; b.append(elD('span', '', a[1])); b.onclick = () => { dpRaiz && (dpRaiz.relMsg = ''); dpArea = a[0]; dpSel = null; dpFConf = ''; dpFMsg = null; dpCfgMsg = null; dpAlNv = ''; dpDesenha(); }; lado.append(b); });
+    DP_AREAS.forEach(a => { const b = elD('button', 'dp-aba'); b.type = 'button'; b.dataset.area = a[0]; b.append(elD('span', '', a[1])); b.onclick = () => { dpRaiz && (dpRaiz.relMsg = ''); dpArea = a[0]; dpSel = null; dpFConf = ''; dpFMsg = null; if (dpCfgMsg && dpCfgMsg.visto) dpCfgMsg = null; dpAlNv = ''; dpDesenha(); }; lado.append(b); });
     const sub = elD('small', 'dp-sub', 'Lendo as medições…'), btn = elD('button', 'dp-btn dp-btn-p', 'Atualizar'), aviso = elD('p', 'dp-aviso-topo'); btn.type = 'button'; aviso.hidden = true; btn.onclick = () => dpAtualiza();
     tit.append(elD('h2', '', 'Diagnóstico Pro'), sub); topo.append(tit, btn); centro.append(topo, cont, aviso, main); raiz.append(lado, centro); c.append(raiz);
     dpRaiz = { nav: lado, cont, main, sub, btn, aviso, msg: '' };
