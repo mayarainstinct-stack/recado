@@ -36,7 +36,7 @@ if (!window.ESCADA_GRAVACAO) { window.ESCADA_GRAVACAO = [600, 1200, 2500, 5000, 
   const gravaAnel = l => {
     try {
       localStorage.setItem(ANEL, JSON.stringify(l)); reserva = null; falhaLocal = '';
-      if (temCopia && restaurado) { temCopia = false; cadeia = cadeia.then(() => banco('readwrite', s => s.delete('erros'))).catch(e => { falhaCopia = nomeDe(e); }); }
+      if (temCopia && restaurado) { temCopia = false; const env = Math.max(Number(ler('erros-anel-enviado')) || 0, window.anelEnviado || 0); if (env) grava('erros-anel-enviado', String(env)); cadeia = cadeia.then(() => banco('readwrite', s => s.delete('erros'))).catch(e => { falhaCopia = nomeDe(e); }); }
     } catch (e) {
       if (!falhaLocal) { falhaLocal = nomeDe(e); l = l.concat({ id: idDe(), em: Date.now(), tela: 'armazenamento: ' + ANEL, msg: 'o aparelho não deixou gravar o registro de erros (' + falhaLocal + '): vai para a cópia reserva', st: 'armazenamento', on: navigator.onLine === false ? 0 : 1, v: versao() }).slice(-50); }
       reserva = l; guardaCopia();
@@ -84,7 +84,7 @@ if (!window.ESCADA_GRAVACAO) { window.ESCADA_GRAVACAO = [600, 1200, 2500, 5000, 
     } catch (e) {}
   }
   function completaCommit(id, gh) {   // a consulta é do app.html (1 a cada 5 min, teto de 4 s)
-    window.commitMaster().then(t => { const l = lerAnel(), x = l.find(y => y.id === id); if (x && t) { x.gh = gh + '; master ' + t; gravaAnel(l); } }).catch(e => registraErro('commit do master', e));
+    Promise.resolve().then(() => window.commitMaster()).then(t => { const l = lerAnel(), x = l.find(y => y.id === id); if (x && t) { x.gh = gh + '; master ' + t; gravaAnel(l); } }).catch(e => registraErro('commit do master', e));
   }
   const erroAnel = () => lerAnel();
   addEventListener('error', e => { if (!e || (!e.message && e.target && e.target !== window)) return; registraErro(onde(), (e.message || 'erro de script') + (e.lineno ? ' (linha ' + e.lineno + ')' : '')); });
