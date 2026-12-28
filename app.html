@@ -301,8 +301,9 @@ async function porQueRecusou(r) {   // só lê a resposta que já chegou: nenhum
 }
 // v825: ESCADA ÚNICA de esperas das gravações (definida UMA vez, em socorro.js: window.ESCADA_GRAVACAO = 0,6 / 1,2 / 2,5 / 5 / 8 s, com um pouco de aleatório). Todo caminho de gravação (envio, gravaLinha, gravaJson, gravaFixa, mandaPraLyra, excluir) usa esta escada: tentativas = escada + 1, relendo o arquivo antes de cada nova tentativa.
 // Só repete o que pode passar sozinho: conflito (409), GitHub instável (5xx), rede e demora. Chave recusada (401/403), arquivo ausente (404) e pedido recusado (422) viram aviso e param.
+if (!window.ESCADA_GRAVACAO) { window.ESCADA_GRAVACAO = [600, 1200, 2500, 5000, 8000]; window.esperaGravacao = n => new Promise(ok => setTimeout(ok, window.ESCADA_GRAVACAO[Math.min(n, 4)])); console.error('socorro.js não carregou: o app segue com a escada de reserva'); }   // o app não depende de outro arquivo pra existir
 const TENTATIVAS = window.ESCADA_GRAVACAO.length + 1, espera = n => window.esperaGravacao(n);
-const repete = e => !!e && !e.inseguro && !e.limite && !e.audioPerdido && !e.arquivoPerdido && (e.status === 409 || e.status >= 500 || e.timeout || (e.rede && navigator.onLine !== false));
+const repete = e => !!e && !e.inseguro && !e.limite && !e.audioPerdido && !e.arquivoPerdido && (e.status === 409 || e.status >= 500 || e.timeout || e.aparelho || (e.rede && navigator.onLine !== false));
 let ultimaFalhaGrava = null;   // o erro da última gravação que não deu: a mensagem diz o motivo certo
 async function api(url, op = {}) {
   if (Date.now() < limiteAte) throw erroDe(429, { limite: true });   // esperando o GitHub liberar: nem tenta
@@ -317,7 +318,7 @@ async function api(url, op = {}) {
   const resta = r.headers.get('x-ratelimit-remaining'); if (resta !== null) limiteResta = resta + ' de ' + (r.headers.get('x-ratelimit-limit') || '?');   // pro Diagnóstico
   if (!r.ok && r.status !== 304) r.gh = await porQueRecusou(r);
   if (r.status === 401) chaveVenceu();
-  if (r.status === 429 || (r.status === 403 && (r.headers.get('x-ratelimit-remaining') === '0' || r.headers.get('retry-after')))) {
+  if (r.status === 429 || (r.status === 403 && (r.headers.get('x-ratelimit-remaining') === '0' || r.headers.get('retry-after') || /secondary rate limit|abuse detection/i.test(r.gh || '')))) {
     const ra = +r.headers.get('retry-after'), reset = +r.headers.get('x-ratelimit-reset');
     limiteAte = ra ? Date.now() + ra * 1000 : reset ? reset * 1000 + 1000 : Date.now() + 60000;   // limite secundário sem cabeçalho: 1 min
     try { const log = JSON.parse(store.get('limites-log') || '[]'); log.push({ quando: new Date().toISOString(), status: r.status, resta: r.headers.get('x-ratelimit-remaining'), reset: r.headers.get('x-ratelimit-reset'), retry: r.headers.get('retry-after'), recurso: r.headers.get('x-ratelimit-resource'), url: url.replace(/^https:\/\/api\.github\.com\/repos\/[^/]+\/[^/]+/, '').slice(0, 80) }); store.set('limites-log', JSON.stringify(log.slice(-20))); } catch (e) {}   // cada vez que o GitHub segurou, com hora e cabeçalhos (Sigma 21:16)
@@ -342,15 +343,19 @@ function pedeChaveNaCara() {
   inp.type = 'password'; inp.placeholder = 'Chave nova'; inp.autocomplete = 'off'; inp.spellcheck = false; ok.type = 'button'; ok.textContent = 'Guardar chave'; err.className = 'chave-erro';
   ok.onclick = async () => { const nova = inp.value.trim(); if (!nova) { inp.focus(); return; } const velha = token; ok.disabled = true; ok.textContent = 'Conferindo…'; err.textContent = '';
     token = nova; try { await carregaLista(true); store.set('gh-token', nova); fundo.remove(); start(); avisoCurto('Chave nova salva'); }
-    catch (e) { token = velha; ok.disabled = false; ok.textContent = 'Guardar chave'; err.textContent = 'Essa chave não abriu o repositório. Confere e cola de novo.'; } };
+    catch (e) { token = velha; ok.disabled = false; ok.textContent = 'Guardar chave'; if (!recusouChave(e)) registraErro('conferir a chave nova', e, e && e.status); err.textContent = recusouChave(e) ? 'Essa chave não abriu o repositório. Confere e cola de novo.' : msgErro(e || {}, 'conferir a chave'); } };
   inp.addEventListener('keydown', e => { if (e.key === 'Enter') ok.click(); });
   card.append(t, p, inp, ok, err); fundo.append(card); document.body.append(fundo); setTimeout(() => inp.focus(), 50);
 }
+const recusouChave = e => !!e && !e.limite && (e.status === 401 || e.status === 403 || e.status === 404);
 const MSG_CHAVE = 'A chave do GitHub venceu. Cola a chave nova no campo que apareceu.';
 const horaDe = t => pad(new Date(t).getHours()) + ':' + pad(new Date(t).getMinutes());
 // Mensagem certa pra cada erro: chave, limite, sem rede, demora, GitHub fora. "acao" = o que não deu ("ler a caixa").
 function msgErro(e, acao) {
   if (e.inseguro) return AVISO_INSEGURO;
+  if (e.faltam) return 'Parte do que ia nesta mensagem não estava mais no aparelho. Toque na setinha do balão para enviar sem o que faltou ou descartar.';
+  if (e.aparelho) return 'O aparelho não respondeu ao ler o arquivo guardado. Ele continua guardado: toque no balão para tentar de novo.';
+  if (e.lento) return 'A internet está lenta para este arquivo (' + e.lento + '). Ele continua no balão: toque para tentar de novo num sinal melhor.';
   if (e.sumiu) return 'Esse item não existe mais no arquivo (foi apagado ou trocado por um robô ou por outro aparelho). Abre a tela de novo pra ver como ficou.';   // M4 (28/12): a mudança não achou o item no arquivo relido
   if (e.status === 401) return MSG_CHAVE;
   if (e.limite) return 'A conexão com o GitHub tá parada por excesso de leitura; volta sozinha às ' + horaDe(limiteAte) + '. Os robôs continuam trabalhando.';
@@ -918,22 +923,33 @@ function conteudoSeguro(f) {
 // apontava pra mensagem de outra pessoa. Não achou = não apaga nada. Leva junto a transcrição e as continuações (nunca fala de outro).
 async function excluirMensagem(it) {
   fechaMenuMsg();
-  overlay.hidden = false; overlayTxt.textContent = 'Apagando…';
+  const url = API, corta = new AbortController(); let pus = false, parou = false;   // pus: já mandei gravar e não sei se chegou
+  const cx = document.createElement('button'); cx.type = 'button'; cx.textContent = 'Cancelar';
+  cx.style.cssText = 'border:1px solid currentColor;border-radius:999px;background:none;color:inherit;font:inherit;padding:10px 22px';
+  const fim = () => { overlay.hidden = true; cx.remove(); };
+  const rele = () => { forcar = true; load().catch(() => {}); };
+  cx.onclick = () => { parou = true; corta.abort(); fim(); descartaLeituras(); gravado = null; showNote(pus ? 'Parei de esperar a resposta. Se a mensagem continuar na conversa, apague de novo.' : 'Cancelado. Não apaguei nada.', pus); rele(); };
+  overlay.hidden = false; overlayTxt.textContent = 'Apagando…'; overlayTxt.after(cx);
   for (let tentativa = 0; tentativa < TENTATIVAS; tentativa++) {
     try {
-      const f = await gh('GET');
+      const f = await (await apiOk(url, { corta: corta.signal })).json();
+      if (parou) return;
       const md = conteudoSeguro(f), eol = md.includes('\r\n') ? '\r\n' : '\n';   // arquivo salvo no Windows continua \r\n
       const achados = parse(md, FILE).filter(x => x._raw === it._raw).sort((a, b) => Math.abs(a._linha - it._linha) - Math.abs(b._linha - it._linha));
-      if (!achados.length) { overlay.hidden = true; showNote('Essa mensagem mudou ou já saiu da caixa. Não apaguei nada.', true); forcar = true; load().catch(() => {}); return; }
+      if (!achados.length) { fim(); if (pus) { descartaLeituras(); gravado = null; showNote('Mensagem apagada.'); } else showNote('Essa mensagem mudou ou já saiu da caixa. Não apaguei nada.', true); rele(); return; }   // B3: gravou e só a resposta se perdeu
       const alvo = achados[0], linhas = md.split(/\r?\n/);
       [alvo._linha, ...alvo._extras].sort((a, b) => b - a).forEach(idx => linhas.splice(idx, 1));   // de trás pra frente, pra não desalinhar os outros índices
-      await gh('PUT', { message: 'exclui mensagem', content: b64encode(linhas.join(eol)), sha: f.sha });
+      pus = true;
+      await apiOk(url, { method: 'PUT', body: JSON.stringify({ message: 'exclui mensagem', content: b64encode(linhas.join(eol)), sha: f.sha }), corta: corta.signal });
+      if (parou) return;
       descartaLeituras(); gravado = null;   // GET em voo de antes do PUT ainda traria a mensagem apagada
-      overlay.hidden = true; forcar = true; load().catch(() => {}); showNote('Mensagem apagada.');
+      fim(); rele(); showNote('Mensagem apagada.');
       return;
     } catch (err) {
-      if (repete(err) && tentativa < TENTATIVAS - 1) { await espera(tentativa); continue; }
-      registraErro('excluir mensagem', err, err.status); overlay.hidden = true; showNote(msgErro(err, 'apagar'), true); return;
+      if (parou) return;
+      if (err.status >= 400 && err.status < 500) pus = false;   // recusado: com certeza não gravou
+      if (repete(err) && tentativa < TENTATIVAS - 1) { await espera(tentativa); if (parou) return; continue; }
+      registraErro('excluir mensagem', err, err.status); fim(); showNote(pus ? 'Não deu para confirmar se a mensagem foi apagada. Se ela continuar na conversa, apague de novo.' : msgErro(err, 'apagar'), true); if (pus) rele(); return;
     }
   }
 }
@@ -1642,7 +1658,9 @@ function avisoGuardaAudio() {
   const e = erroGuardaAudio || {}, nm = String(e.name || ''), cheio = nm === 'QuotaExceededError' || /quota|storage.*full/i.test(String(e.message || ''));
   return (cheio ? 'O aparelho está sem espaço pra guardar o áudio' : 'O navegador não deixou guardar o áudio no aparelho (modo privado ou armazenamento bloqueado)') + '; se fechar o app antes de subir, ele se perde. ' + (cheio ? 'Libera espaço no celular e grava de novo se o envio falhar.' : 'Abre o app pelo ícone da tela de início e, se o envio falhar, grava de novo.');
 }
-async function audioGuardado(id) { try { const r = await idbAudios('readonly', st => st.get(id)); return r && r.buf ? new Blob([r.buf], { type: r.tipo || 'audio/mp4' }) : null; } catch (e) { return null; } }
+// null = a leitura respondeu e não havia nada (perdeu de verdade). Leitura que falhou é erro com a marca "aparelho": nada é apagado nem descartado.
+const erroAparelho = e => Object.assign(new Error('o aparelho não respondeu ao ler o arquivo guardado'), { aparelho: true, causa: String((e && (e.name && e.name !== 'Error' ? e.name : e.message)) || e || 'sem causa').slice(0, 60) });
+async function audioGuardado(id) { let r; try { r = await idbAudios('readonly', st => st.get(id)); } catch (e) { registraErro('ler áudio guardado', e); throw erroAparelho(e); } return r && r.buf ? new Blob([r.buf], { type: r.tipo || 'audio/mp4' }) : null; }
 function tiraAudio(id) { idbAudios('readwrite', st => st.delete(id)).catch(() => {}); }
 // v828: foto, vídeo e arquivo pendentes no MESMO IndexedDB do áudio (mesma loja, chave "<id>/f<k>"): vídeo = { buf, tipo }, foto/arquivo = { b64 }.
 // O arquivo é guardado ANTES do upload e só sai daqui quando a linha está gravada no GitHub (tiraPendente) ou o balão é descartado.
@@ -1651,9 +1669,10 @@ function pedePersistir() { if (pediuPersistir) return; pediuPersistir = true; tr
 async function cabeNoAparelho(tam) { try { if (navigator.storage && navigator.storage.estimate) { const e = await navigator.storage.estimate(); if (e && e.quota > 0 && e.quota - (e.usage || 0) < tam * 1.2 + 2e6) return false; } } catch (e) { registraErro('storage.estimate', e); } return true; }
 const tamDaFoto = ft => ft.arq ? (ft.arq.size || 0) : Math.round(((ft.b64 || '').length) * 0.75);
 const tiraFotos = id => idbAudios('readwrite', st => st.delete(IDBKeyRange.bound(id + '/', id + '/\uffff')), 15000).catch(e => registraErro('apagar arquivos guardados', e));
-async function fotoGuardada(gid) { try { const r = await idbAudios('readonly', st => st.get(gid), 15000); return r && (r.b64 || r.buf) ? r : null; } catch (e) { registraErro('ler arquivo guardado', e); return null; } }
+async function fotoGuardada(gid) { let r; try { r = await idbAudios('readonly', st => st.get(gid), 15000); } catch (e) { registraErro('ler arquivo guardado', e); throw erroAparelho(e); } return r && (r.b64 || r.buf) ? r : null; }
 async function limpaOrfaos() {   // sobra de quem fechou o app no meio de guardar: arquivo sem balão
   try {
+    const cru = localStorage.getItem(PEND_KEY); if (cru) JSON.parse(cru);   // lista de pendentes ilegível agora = não sei o que é sobra: não apaga nada
     const ks = await idbAudios('readonly', st => st.getAllKeys()), ids = new Set(lerPendentes().map(x => x.id));
     for (const k of ks) { const m = /^(.+)\/f\d+$/.exec(String(k)); if (m && !ids.has(m[1])) await idbAudios('readwrite', st => st.delete(k)); }
   } catch (e) { registraErro('limpar arquivos guardados', e); }
@@ -1719,12 +1738,13 @@ const maius = t => t.charAt(0).toUpperCase() + t.slice(1);
 function fraseFalha(f) {   // v854: "Não enviou: sem internet. Toca pra tentar de novo."
   const m = f && f.motivo;
   if (f && f.status === 401) return 'Não enviou: a chave do GitHub venceu. Troque a chave no menu e toque para\u00a0tentar\u00a0de\u00a0novo.';
+  if (f && f.faltam) return 'Não enviou: ' + m + '. Toque na setinha para enviar sem o que faltou ou descartar.';
   if (f && (f.perdido || m === 'áudio não ficou guardado no aparelho' || m === 'arquivo não ficou guardado no aparelho')) return 'Não enviou: ' + m + '. Descarte e escolha de novo.';
   return 'Não enviou' + (m ? ': ' + m : '') + '. Toque para\u00a0tentar\u00a0de\u00a0novo.';
 }
 function marcaTentando(el, erro, n) {   // v854: enquanto repete (até ~20 s) o balão já diz o que está acontecendo, em vez de só o relógio parado
   const tk = el.querySelector('.tick'); if (!tk) return;
-  tk.classList.add('relogio', 'tentando'); tk.innerHTML = RELOGIO + ' ' + maius(motivoCurto(erro)) + '. Tentando de novo (' + n + ' de ' + (TENTATIVAS - 1) + ')…'; tk.title = 'Tentando de novo';
+  tk.classList.add('relogio', 'tentando'); tk.innerHTML = RELOGIO + ' ' + maius(motivoCurto(erro)) + '. Tentando de novo (' + n + ' de ' + (erro && (erro.aparelho || erro.lento) ? 2 : TENTATIVAS - 1) + ')…'; tk.title = 'Tentando de novo';
 }
 const infoPend = (el, t) => { const s = el.querySelector('.meta span'); if (s) s.textContent = t; };
 function marcaPend(el, p, falhou) {
@@ -1744,6 +1764,9 @@ const soObjetos = l => l.filter(x => x && typeof x === 'object');
 const FALHAS_KEY = 'falhas-envio', FALHAS_ARQ = '_geral/recados/FALHAS-DE-ENVIO.md';
 function motivoCurto(e) {
   e = e || {};
+  if (e.faltam) return e.faltam > 1 ? e.faltam + ' fotos ou arquivos não estavam mais no aparelho' : '1 foto ou arquivo não estava mais no aparelho';
+  if (e.aparelho) return 'o aparelho não respondeu ao ler o arquivo guardado';
+  if (e.lento) return 'a internet está lenta para este arquivo (' + e.lento + ')';
   if (e.audioPerdido) return 'áudio não ficou guardado no aparelho';
   if (e.arquivoPerdido) return 'arquivo não ficou guardado no aparelho';
   if (e.inseguro) return 'leitura da caixa falhou';
@@ -1767,10 +1790,17 @@ function tamFalhaKB(p) {
   } catch (e) {}
   return Math.round(n / 1024);
 }
-function registraFalha(p, erro) {
+function registraFalha(p, erro, trilha) {
   try {
     const e = erro || {};
-    p.falha = { motivo: motivoCurto(e), status: e.status || null, rede: !!e.rede, timeout: !!e.timeout, em: Date.now(), fotos: p.fotos.length, audio: !!p.audio, tam: tamFalhaKB(p), ua: String(navigator.userAgent || '').replace(/^Mozilla\/5\.0 /, '').replace(/[|\r\n]/g, ' ').slice(0, 60) };
+    p.falha = { motivo: motivoCurto(e), status: e.status || null, rede: !!e.rede, timeout: !!e.timeout, em: Date.now(), fotos: p.fotos.length, audio: !!p.audio, tam: tamFalhaKB(p), ua: String(navigator.userAgent || '').replace(/^Mozilla\/5\.0 /, '').replace(/[|\r\n]/g, ' ').slice(0, 60), ...(e.faltam ? { faltam: e.faltam } : {}) };
+    try {   // M4: o que prova a causa; nunca texto, chave nem conteúdo
+      const rede = navigator.connection && navigator.connection.effectiveType;
+      p.falha.trilha = (trilha || []).slice(-6);
+      p.falha.amb = (navigator.onLine === false ? 'sem internet' : 'online') + ', ' + (typeof document !== 'undefined' && document.visibilityState || '?') + (rede ? ', ' + rede : '') + (limiteAte > Date.now() ? ', limite até ' + horaDe(limiteAte) : '') + (chaveVencida ? ', chave vencida' : '');
+      const u = p.falha.trilha[p.falha.trilha.length - 1];
+      if (u) registraErro('envio: ' + u.passo, u.tipo + ' · ' + u.ms + ' ms · tentativa ' + u.n + (u.kb ? ' · ' + u.kb + ' KB' : '') + (u.gh ? ' · ' + u.gh : ''), e.status);
+    } catch (e4) { registraErro('envio: montar a trilha da falha', e4); }
     let l = []; try { l = JSON.parse(store.get(FALHAS_KEY) || '[]'); if (!Array.isArray(l)) l = []; } catch (e2) { l = []; }
     l.push(p.falha); store.set(FALHAS_KEY, JSON.stringify(l.slice(-20)));
   } catch (e3) {}
@@ -1786,7 +1816,7 @@ async function relataFalhas() {
   const ateEm = Math.max(jaEnviado, ...erros.map(x => x.em));   // antes de subir: o mesmo erro repetido durante o envio muda a hora do registro e escondia outro erro novo
   relatandoFalhas = true;
   try {
-    const linhas = l.map(f => '- [' + stamp(new Date(f.em)) + '] ' + String(f.motivo || '').replace(/[|\r\n]/g, ' ') + ' | ' + (f.status || '-') + ' | ' + (f.fotos || 0) + ' | ' + (f.audio ? 'sim' : 'não') + ' | ' + (f.tam || 0) + ' KB | ' + String(f.ua || '').replace(/[|\r\n]/g, ' ')).concat(erros.map(x => '- [' + stamp(new Date(x.em)) + '] ERRO DE TELA | ' + String((x.telas ? x.telas.join(', ') + (x.mais ? ' e mais ' + x.mais : '') : x.tela) || '').replace(/[|\r\n]/g, ' ') + ' | ' + String(x.msg || '').replace(/[|\r\n]/g, ' ') + ' | ' + (x.st || '-') + (x.n > 1 ? ' | x' + x.n : '') + ' | app ' + (x.v || '?') + ' | ' + (x.on === 0 ? 'sem internet' : 'online') + (x.gh ? ' | ' + String(x.gh).replace(/[|\r\n]/g, ' ') : ''))).join('\n');
+    const linhas = l.map(f => '- [' + stamp(new Date(f.em)) + '] ' + String(f.motivo || '').replace(/[|\r\n]/g, ' ') + ' | ' + (f.status || '-') + ' | ' + (f.fotos || 0) + ' | ' + (f.audio ? 'sim' : 'não') + ' | ' + (f.tam || 0) + ' KB | ' + String(f.ua || '').replace(/[|\r\n]/g, ' ') + (f.trilha && f.trilha.length ? ' | ' + (f.amb || '') + ' | ' + f.trilha.map(t => t.n + ') ' + t.passo + ' ' + t.ms + ' ms ' + t.tipo + (t.kb ? ', corpo ' + t.kb + ' KB' : '') + (t.caixa ? ', caixa ' + t.caixa + ' B' : '') + (t.sha ? ', ' + t.sha : '') + (t.gh ? ', ' + t.gh : '') + (t.conf ? ', ' + t.conf : '')).join('; ').replace(/[|\r\n]/g, ' ') : '')).concat(erros.map(x => '- [' + stamp(new Date(x.em)) + '] ERRO DE TELA | ' + String((x.telas ? x.telas.join(', ') + (x.mais ? ' e mais ' + x.mais : '') : x.tela) || '').replace(/[|\r\n]/g, ' ') + ' | ' + String(x.msg || '').replace(/[|\r\n]/g, ' ') + ' | ' + (x.st || '-') + (x.n > 1 ? ' | x' + x.n : '') + ' | app ' + (x.v || '?') + ' | ' + (x.on === 0 ? 'sem internet' : 'online') + (x.gh ? ' | ' + String(x.gh).replace(/[|\r\n]/g, ' ') : ''))).join('\n');
     const url = apiDe(FALHAS_ARQ);
     const g = await api(url);
     let md = '', sha;
@@ -1845,6 +1875,7 @@ function abreMenuPend(btn, p) {
   msgMenuPop.replaceChildren();
   const op = (svg, txt, fn) => { const b = document.createElement('button'); b.type = 'button'; b.innerHTML = svg + '<span>' + txt + '</span>'; b.addEventListener('click', e => { e.stopPropagation(); fn(b); }); msgMenuPop.append(b); };
   op(icone('retry'), 'Reenviar', () => { fechaMenuMsg(); reenviar(p.id); });
+  if (p.falha && p.falha.faltam) op(icone('retry'), 'Enviar sem o que faltou', () => { fechaMenuMsg(); p.perdidas = 0; p.fotos = p.fotos.filter(x => x.nome || x.b64 || x.arq || x.guardou); p.falha = null; guardaPendente(p); reenviar(p.id); });   // quem decide mandar pela metade é ela
   if (p.text && !/^🎤 /.test(p.text)) op(SVG_COPIAR, 'Copiar', () => { fechaMenuMsg(); copiaTexto(p.text); });
   // segundo toque confirma, igual ao Excluir
   op(SVG_EXCLUIR, 'Descartar', b => { if (b.dataset.conf) { fechaMenuMsg(); largaPendente(p.id); return; } b.dataset.conf = '1'; b.classList.add('confirma'); b.innerHTML = SVG_EXCLUIR + '<span>Toca de novo pra descartar</span>'; });
@@ -1899,9 +1930,10 @@ async function enviar(p, el) {
   const url = apiDe(p.arq);
   p.corta = new AbortController(); const corta = p.corta.signal, largou = () => { if (p.descartado) throw Object.assign(new Error('descartado'), { descartado: true }); };   // Descartar no meio: corta a subida em andamento e nada mais é gravado
   let ok = null, erro = null;   // ok = itens da caixa depois de gravar
+  const trilha = [], tipoErro = e => !e ? '?' : e.aparelho ? 'aparelho ' + e.causa : e.limite ? 'limite' : e.inseguro ? 'caixa insegura' : e.timeout ? 'timeout' : e.rede ? 'rede' : e.status ? 'http ' + e.status : e.faltam ? 'faltam ' + e.faltam : e.audioPerdido || e.arquivoPerdido ? 'não está no aparelho' : String(e.name || 'erro');
   try {
     for (let tentativa = 0; tentativa < TENTATIVAS; tentativa++) {
-      let pus = false;
+      let pus = false, passo = 'início', kb = 0, caixa = 0, sha = '', conf = ''; const t0 = Date.now();
       try {
         largou();
         // 0) áudio: sobe o arquivo antes da linha, sempre com o mesmo nome; no reenvio confere antes se o PUT de antes chegou (sem órfão em dobro)
@@ -1909,13 +1941,15 @@ async function enviar(p, el) {
           infoPend(el, 'Subindo áudio');
           const urlA = apiDe(p.audio.nome);
           let ja = false;
-          if (p.audio.tentou) { let r = await api(urlA, { method: 'HEAD', tempo: 20000, corta }); if (r.status !== 200 && r.status !== 404) r = await api(urlA, { ...RAW, corta }); if (r.status !== 404 && !r.ok) throw erroDe(r.status, { gh: r.gh }); ja = r.ok; }   // HEAD = GET sem baixar o áudio; sem suporte, cai pro GET
+          if (p.audio.tentou) { passo = 'áudio HEAD'; let r = await api(urlA, { method: 'HEAD', tempo: 20000, corta }); if (r.status !== 200 && r.status !== 404) r = await api(urlA, { ...RAW, corta }); if (r.status !== 404 && !r.ok) throw erroDe(r.status, { gh: r.gh }); ja = r.ok; }   // HEAD = GET sem baixar o áudio; sem suporte, cai pro GET
           if (!ja) {
-            const blob = p.audio.blob || await audioGuardado(p.id);
+            passo = 'áudio ler do aparelho'; const blob = p.audio.blob || await audioGuardado(p.id);
             if (!blob) throw Object.assign(new Error('áudio perdido'), { audioPerdido: true });
             const b64 = await new Promise((ok2, erro2) => { const fr = new FileReader(); fr.onload = () => ok2(String(fr.result).split(',')[1]); fr.onerror = erro2; fr.readAsDataURL(blob); });
             largou(); p.audio.tentou = true; guardaPendente(p);
-            await apiOk(urlA, { method: 'PUT', body: JSON.stringify({ message: 'áudio do iPhone', content: b64 }), corta });
+            passo = 'áudio PUT'; kb = Math.round(b64.length / 1024);
+            try { await apiOk(urlA, { method: 'PUT', body: JSON.stringify({ message: 'áudio do iPhone', content: b64 }), tempo: 90000 + Math.round(b64.length / 25), corta }); }
+            catch (e) { if (e.timeout) e.lento = tamanhoLegivel(Math.round(b64.length * 0.75)); throw e; }
           }
           p.audio.subiu = true; delete p.audio.blob; tiraAudio(p.id); guardaPendente(p);
         }
@@ -1927,34 +1961,43 @@ async function enviar(p, el) {
           infoPend(el, p.fotos.length > 1 ? (doc ? 'Arquivo ' : vid ? 'Vídeo ' : 'Foto ') + (k + 1) + '/' + p.fotos.length : doc ? 'Subindo arquivo' : vid ? 'Subindo vídeo' : 'Subindo foto');
           // v828: nome fixo desde a 1a tentativa (e guardado no aparelho): se o app fechou no meio do PUT, a próxima abertura confere se o arquivo já está no repositório antes de subir de novo (sem arquivo nem linha em dobro)
           if (!ft.dest) ft.dest = comTirada(nomeArq(doc ? 'recados-arquivos' : vid ? 'recados-videos' : 'recados-fotos', new Date(), k + 1, ft.ext || 'jpg'), !doc && !vid && ft.tirada);
-          const nome = ft.dest;
-          let ja = false;
-          if (ft.tentou) { const urlF = apiDe(nome); let r = await api(urlF, { method: 'HEAD', tempo: 20000, corta }); if (r.status !== 200 && r.status !== 404) r = await api(urlF, { ...RAW, corta }); if (r.status !== 404 && !r.ok) throw erroDe(r.status, { gh: r.gh }); ja = r.ok; }
+          const nome = ft.dest, qual = (doc ? 'arquivo ' : vid ? 'vídeo ' : 'foto ') + (k + 1) + '/' + p.fotos.length;
+          let ja = false; kb = 0;
+          if (ft.tentou) { passo = qual + ' HEAD'; const urlF = apiDe(nome); let r = await api(urlF, { method: 'HEAD', tempo: 20000, corta }); if (r.status !== 200 && r.status !== 404) r = await api(urlF, { ...RAW, corta }); if (r.status !== 404 && !r.ok) throw erroDe(r.status, { gh: r.gh }); ja = r.ok; }
           if (!ja) {
+            passo = qual + ' preparar';
             if (!ft.b64) {   // #445: vídeo vira base64 só aqui, um por vez (vários juntos na memória derrubavam o iPhone)
               if (ft.arq) ft.b64 = await b64DeBlob(ft.arq);
               else {   // v828: voltou do aparelho (o app foi fechado antes de subir)
                 const g = await fotoGuardada(ft.gid);
-                if (!g) { ft.guardou = false; guardaPendente(p); throw Object.assign(new Error('arquivo perdido'), { arquivoPerdido: true }); }
+                if (!g) { ft.guardou = false; guardaPendente(p); continue; }   // não existe mesmo: conta como faltando depois do laço
                 ft.b64 = g.b64 || await b64DeBlob(new Blob([g.buf], { type: g.tipo || '' }));
               }
             }
             largou(); ft.tentou = true; guardaPendente(p);
-            await apiOk(apiDe(nome), { method: 'PUT', body: JSON.stringify({ message: doc ? 'arquivo do iPhone' : vid ? 'vídeo do iPhone' : 'foto do iPhone', content: ft.b64 }), ...(doc || vid ? { tempo: 90000 + Math.round(ft.b64.length / 25) } : {}), corta });
+            passo = qual + ' PUT'; kb = Math.round(ft.b64.length / 1024);
+            try { await apiOk(apiDe(nome), { method: 'PUT', body: JSON.stringify({ message: doc ? 'arquivo do iPhone' : vid ? 'vídeo do iPhone' : 'foto do iPhone', content: ft.b64 }), tempo: 90000 + Math.round(ft.b64.length / 25), corta }); }
+            catch (e) { if (e.timeout) e.lento = tamanhoLegivel(Math.round(ft.b64.length * 0.75)); throw e; }
           }
           ft.nome = nome; delete ft.b64; delete ft.arq; guardaPendente(p);   // caminho da foto que subiu já fica no aparelho
         }
-        largou(); p.fotos = p.fotos.filter(x => x.nome);
+        largou();
+        const faltam = (p.perdidas || 0) + p.fotos.filter(x => !x.nome).length;   // nunca grava calado pela metade
+        if (faltam && (p.fotos.some(x => x.nome) || p.text || p.audio)) throw Object.assign(new Error('anexo faltando'), { faltam });
+        p.fotos = p.fotos.filter(x => x.nome);
         if (!p.fotos.length && !p.text && !p.audio) throw Object.assign(new Error('arquivo perdido'), { arquivoPerdido: true });   // v828: tudo o que ia nessa mensagem se perdeu: nunca grava linha vazia
         infoPend(el, horaDe(p.em));
         // 2) a linha: 1a tentativa usa o último GET (sem baixar a caixa de novo); 409 = alguém gravou no meio, aí relê
+        passo = 'ler caixa'; kb = 0; sha = tentativa === 0 && ultimaLeitura && ultimaLeitura.arq === p.arq ? 'sha guardado' : 'leitura nova';
         const f = tentativa === 0 && ultimaLeitura && ultimaLeitura.arq === p.arq ? ultimaLeitura.f : await (await apiOk(url, { corta })).json();
+        caixa = f.size || 0;
         largou(); let md = conteudoSeguro(f);
         if (jaGravadoAlgum(md, p)) { ok = adotaEscrita(p.arq, md, f.sha, null); break; }   // reenvio de uma que tinha ido sim (em qualquer tentativa anterior)
         largou(); trocaLinhas(p, linhasDoRecado(p, stamp(new Date())));
         guardaPendente(p);   // linhas no aparelho antes do PUT: morreu no meio, o jaGravado da próxima abertura evita a duplicata
         md = md.replace(/\n- \s*$/, '\n');
         md = md.replace(/\s*$/, '') + '\n' + p.linhas.join('\n') + '\n';
+        passo = 'PUT linha'; kb = Math.round(md.length * 4 / 3 / 1024);
         descartaLeituras(); pus = true; p.pondoLinha = true;   // daqui até a resposta o Descartar não cancela mais (a linha pode já estar gravada)
         const r = await (await apiOk(url, { method: 'PUT', body: JSON.stringify({ message: 'recado do iPhone', content: b64encode(md), sha: f.sha }) })).json();
         ok = adotaEscrita(p.arq, md, r.content && r.content.sha, p.linhas);   // sha novo do próprio PUT: sem outro GET
@@ -1963,10 +2006,12 @@ async function enviar(p, el) {
         p.pondoLinha = false;
         // sem resposta ou GitHub 5xx depois do PUT: confere se gravou antes de repetir ou de dizer que não foi (evita mensagem em dobro)
         if (pus && !err.inseguro && err.status !== 409 && (!err.status || err.status >= 500)) {
-          try { const f2 = await (await apiOk(url)).json(), md2 = conteudoSeguro(f2); if (jaGravado(md2, p.linhas, 15)) { ok = adotaEscrita(p.arq, md2, f2.sha, p.linhas); break; } } catch (e2) {}
+          try { const f2 = await (await apiOk(url)).json(), md2 = conteudoSeguro(f2); if (jaGravado(md2, p.linhas, 15)) { ok = adotaEscrita(p.arq, md2, f2.sha, p.linhas); break; } conf = 'a linha não está na conversa'; } catch (e2) { conf = 'conferir depois do PUT falhou: ' + tipoErro(e2); }
         }
         if (p.descartado) { erro = err; break; }   // descartou no meio: não repete nem avisa falha
-        if (repete(err) && tentativa < TENTATIVAS - 1) { ultimaLeitura = null; marcaTentando(el, err, tentativa + 1); await espera(tentativa); continue; }   // v825: 409, 5xx, rede e demora repetem na escada única; chave recusada (401/403), 404 e 422 param aqui
+        trilha.push({ n: tentativa + 1, passo, ms: Date.now() - t0, tipo: tipoErro(err), ...(err.gh ? { gh: String(err.gh).slice(0, 130) } : {}), ...(kb ? { kb } : {}), ...(caixa ? { caixa } : {}), ...(sha ? { sha } : {}), ...(conf ? { conf } : {}) });
+        // leitura do aparelho e upload lento: 3 tentativas bastam (mais que isso só segura a fila)
+        if (repete(err) && tentativa < TENTATIVAS - 1 && !((err.aparelho || err.lento) && tentativa >= 2)) { ultimaLeitura = null; marcaTentando(el, err, tentativa + 1); await espera(tentativa); continue; }   // v825: 409, 5xx, rede e demora repetem na escada única; chave recusada (401/403), 404 e 422 param aqui
         erro = err; break;
       }
     }
@@ -1974,7 +2019,7 @@ async function enviar(p, el) {
     p.pondoLinha = false; p.corta = null;
     if (ok) { apagaDaFila(p); delete pendentes[p.id]; tiraPendente(p.id); el.remove(); desenhaEscrita(p.arq, ok); Som.foi(); relataFalhas(); if (p.arq === GERAL.arq && FILE === GERAL.arq) mostraJuntando(); if (seloFalhou) { seloFalhou = false; checaStatus(true); } }   // v854: o GitHub acabou de aceitar a mensagem: se o selo do topo ainda mostra falha, relê agora e mostra a resposta de verdade   // v853: "Juntando" só depois que o GitHub aceitou a mensagem (envio normal, áudio e reenvio); falhou = só o balão "não foi: motivo" e o aviso com o motivo
     else if (p.descartado) { p.fotos.forEach(f => { delete f.b64; }); }   // descartado: calado, sem balão "não foi" nem registro de falha; solta a memória do arquivo
-    else { registraFalha(p, erro); guardaPendente(p); marcaPend(el, p, true); if (FILE === p.arq && !el.isConnected) recolocaPendentes(); if (FILE === p.arq) showNote(erro && erro.audioPerdido ? 'O áudio não ficou guardado no aparelho. Descarta e grava de novo.' : erro && erro.arquivoPerdido ? 'A foto ou o vídeo não ficou guardado no aparelho e se perdeu. Descarta este balão e escolhe de novo.' : msgErro(erro || {}, p.audio && !p.audio.subiu ? 'mandar o áudio' : 'salvar'), true); }   // v827: o aviso só aparece na conversa do item (o balão dele já mostra o motivo)
+    else { registraFalha(p, erro, trilha); guardaPendente(p); marcaPend(el, p, true); if (FILE === p.arq && !el.isConnected) recolocaPendentes(); if (FILE === p.arq) showNote(erro && erro.audioPerdido ? 'O áudio não ficou guardado no aparelho. Descarta e grava de novo.' : erro && erro.arquivoPerdido ? 'A foto ou o vídeo não ficou guardado no aparelho e se perdeu. Descarta este balão e escolhe de novo.' : msgErro(erro || {}, p.audio && !p.audio.subiu ? 'mandar o áudio' : 'salvar'), true); }   // v827: o aviso só aparece na conversa do item (o balão dele já mostra o motivo)
     sending = false; syncBtn(); if (FILE === p.arq) irProFim();
   }
   return !!ok;
@@ -2223,7 +2268,9 @@ async function carregar() {
     // mesmo sha da última leitura já aplicada na tela: nada mudou, pula decode + parse + comparação (o 304 só poupa a rede, o corpo vem igual)
     if (!forcar && f.sha && shaLido === arq + '|' + f.sha) { ultimaLeituraOk = Date.now(); marcaCaixaFresca(arq); showNote(''); return f; }
     let md = ''; try { md = b64decode(f.content); } catch (e2) {}
-    if (!md && lastItems.length) { try { registraErro('ler a caixa', 'leitura vazia de ' + arq + ' (a tela tinha ' + lastItems.length + ' itens; sha ' + (f.sha || '?') + '): mantida a lista guardada', f.status); } catch (e3) {} if (+store.get('caixa-hora-' + arq)) pintaSelo(document.getElementById('selo-geral'), +store.get('caixa-hora-' + arq)); return f; }   // v832: leitura vazia de arquivo que tinha conteudo nao apaga a lista nem marca dado fresco
+    const grande = f.encoding === 'none' || (!f.content && f.size > 1000000);   // acima de 1 MB a API devolve o conteúdo vazio
+    const avisoGrande = 'Esta conversa passou de 1 MB e o GitHub não entrega o texto dela ao app. Nada foi apagado; as mensagens antigas precisam ser arquivadas.';
+    if (!md && lastItems.length) { try { registraErro('ler a caixa', 'leitura vazia de ' + arq + ' (a tela tinha ' + lastItems.length + ' itens; sha ' + (f.sha || '?') + '): mantida a lista guardada', f.status); } catch (e3) {} if (+store.get('caixa-hora-' + arq)) pintaSelo(document.getElementById('selo-geral'), +store.get('caixa-hora-' + arq)); if (grande) showNote(avisoGrande, true); return f; }   // v832: leitura vazia de arquivo que tinha conteudo nao apaga a lista nem marca dado fresco
     if (gravado && gravado.arq === arq && Date.now() < gravado.ate && md && !jaGravado(md, gravado.linhas)) return f;   // API ainda com a versão de antes do PUT
     if (md) ultimaLeitura = { arq, f };
     if (md && arq === GERAL.arq) respostasGeral(md);   // online dos robôs pela última resposta na Geral (May 27/11)
@@ -2234,7 +2281,8 @@ async function carregar() {
     if (!forcar && tocando()) { showNote(''); return f; }   // áudio tocando: redesenhar recriava o <audio> e cortava; ao pausar ele busca de novo
     if (!same || forcar) { forcar = false; if (items.length < shown) shown = items.length; lastItems = items; render(items); if (md) store.set('caixa-' + arq, md); if (!same) ultimaMudanca = Date.now(); }   // guarda a cópia no aparelho
     shaLido = md ? arq + '|' + f.sha : null;   // só depois de aplicar: com áudio tocando (return acima) a próxima leitura ainda redesenha
-    showNote(''); return f;
+    if (grande) { registraErro('ler a caixa', 'conversa grande demais: ' + arq + ' com ' + f.size + ' B veio sem conteúdo'); showNote(avisoGrande, true); } else showNote('');
+    return f;
   }
   catch (e) { if (FILE === arq) { showNote(msgErro(e, 'ler a caixa'), true); if (lastItems.length) pintaSelo(document.getElementById('selo-geral'), +store.get('caixa-hora-' + arq) || 1); } throw e; }   // v823: a conversa na tela é a cópia guardada: diz de que hora
 }
@@ -2508,6 +2556,7 @@ document.addEventListener('paste', e => {
 });
 document.getElementById('foto').onclick = () => { if (!ocupado) arquivo.click(); };
 // Fotos ficam numa bandeja em cima da caixa (igual WhatsApp): dá pra pôr várias, escrever o texto e só vai ao tocar em Enviar.
+const emPreparo = new Set(); let esperandoFotos = false, ordemAnexo = 0;   // fotos e arquivos escolhidos que ainda não entraram na bandeja (vídeo tem o cartão dele)
 let anexos = [];   // { b64, url }; vídeo: { arq, url, video, nome, tam }, com espera (preparando) ou recusa (não coube) não vai no envio (#445)
 const b64DeBlob = b => new Promise((ok, erro) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1] || ''); fr.onerror = erro; fr.readAsDataURL(b); });
 const anexoPronto = a => !a.espera && !a.recusa;
@@ -2571,7 +2620,9 @@ function desenhaBandeja() {
       d.append(c); }
     bandeja.append(d);
   });
-  bandeja.hidden = !anexos.length || form.hidden;
+  const faltam = typeof emPreparo !== 'undefined' ? emPreparo.size : 0;
+  if (faltam) { const d = document.createElement('div'); d.className = 'anexo doc'; d.textContent = 'Preparando ' + qt(faltam, 'foto ou arquivo', 'fotos ou arquivos') + '…'; bandeja.append(d); }
+  bandeja.hidden = (!anexos.length && !faltam) || form.hidden;
   syncBtn();
 }
 // Vídeo vira quadros no próprio celular (May, 07/11/2026 16:02: "aceitar vídeo sem encher meu git"; os vídeos dela são gravação de tela pra tirar quadro):
@@ -2660,20 +2711,22 @@ const ehVideo = f => /^video\//.test(f.type) || /\.(mov|mp4|m4v|webm)$/i.test(f.
 arquivo.addEventListener('change', () => {
   const files = [...arquivo.files]; arquivo.value = ''; if (!files.length) return;   // B4: escolhido enquanto o app guardava um áudio era jogado fora calado; a bandeja aceita, quem espera é o envio
   const cartoes = new Map(files.filter(f => ehVideo(f) && !ehDocEnvio(f)).map(f => [f, { video: true, nome: (f.name || 'vídeo').replace(/[\[\]\r\n]/g, ' ').trim(), tam: f.size, espera: 'Na fila' }]));
-  cartoes.forEach(c => anexos.push(c)); if (cartoes.size) desenhaBandeja();
-  filaArq = filaArq.then(() => trataArquivos(files, cartoes)).catch(e => {   // erro que ninguém previu: o cartão não fica "Na fila" pra sempre
+  const ordem = new Map(files.map(f => [f, ++ordemAnexo]));   // B5: a ordem final é a da seleção, mesmo o cartão do vídeo entrando antes das fotos
+  cartoes.forEach((c, f) => { c.ord = ordem.get(f); anexos.push(c); }); files.filter(f => !cartoes.has(f)).forEach(f => emPreparo.add(f)); desenhaBandeja();
+  filaArq = filaArq.then(() => trataArquivos(files, cartoes, ordem)).catch(e => {   // erro que ninguém previu: o cartão não fica "Na fila" pra sempre
     registraErro('preparar anexos da conversa', e); cartoes.forEach(c => { if (c.espera && !c.tirado) { c.espera = ''; c.recusa = 'Não foi'; } }); desenhaBandeja();
     showNote('Os arquivos escolhidos não ficaram prontos. Escolhe eles de novo.', true);
-  });
+  }).finally(() => { files.forEach(f => emPreparo.delete(f)); anexos.sort((a, b) => (a.ord || 0) - (b.ord || 0)); desenhaBandeja(); });
 });
-async function trataArquivos(files, cartoes) {
+async function trataArquivos(files, cartoes, ordem) {
+  const pronto = f => { if (emPreparo.delete(f)) desenhaBandeja(); };
   for (const f of files) {
     if (ehDocEnvio(f)) {   // zip/pdf pela conversa (May, 12/11/2026 18:15): sobe inteiro em recados-arquivos/
-      if (f.size > LIMITE_ARQ) { showNote(f.name + ' tem ' + tamanhoLegivel(f.size) + '; o limite é ' + tamanhoLegivel(LIMITE_ARQ) + '. Divide em partes menores e manda de novo.', true); continue; }
+      if (f.size > LIMITE_ARQ) { pronto(f); showNote(f.name + ' tem ' + tamanhoLegivel(f.size) + '; o limite é ' + tamanhoLegivel(LIMITE_ARQ) + '. Divide em partes menores e manda de novo.', true); continue; }
       showNote('Preparando ' + f.name + '…');
-      try { const b64 = await new Promise((ok, erro) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1] || ''); fr.onerror = erro; fr.readAsDataURL(f); }); anexos.push({ b64, ext: (f.name.match(/\.(zip|pdf|mp3|m4a|wav|aac|ogg|flac)$/i) || [0, /pdf/i.test(f.type) ? 'pdf' : /^audio\//i.test(f.type) ? ((f.type.split('/')[1] || 'mp3').replace(/^mpeg$/, 'mp3').replace(/^(x-)?m4a$|^mp4$/, 'm4a')) : 'zip'])[1].toLowerCase(), url: '', rot: f.name.replace(/[\[\]·\r\n]/g, ' ').trim() + ' · ' + tamanhoLegivel(f.size) }); showNote(''); }
+      try { const b64 = await new Promise((ok, erro) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1] || ''); fr.onerror = erro; fr.readAsDataURL(f); }); anexos.push({ ord: ordem.get(f), b64, ext: (f.name.match(/\.(zip|pdf|mp3|m4a|wav|aac|ogg|flac)$/i) || [0, /pdf/i.test(f.type) ? 'pdf' : /^audio\//i.test(f.type) ? ((f.type.split('/')[1] || 'mp3').replace(/^mpeg$/, 'mp3').replace(/^(x-)?m4a$|^mp4$/, 'm4a')) : 'zip'])[1].toLowerCase(), url: '', rot: f.name.replace(/[\[\]·\r\n]/g, ' ').trim() + ' · ' + tamanhoLegivel(f.size) }); showNote(''); }
       catch (e) { showNote(msgFalha('abrir arquivo', e, 'abrir ' + f.name, 'O arquivo ' + f.name + ' não abriu aqui. Toca de novo.'), true); }
-      continue;
+      pronto(f); continue;
     }
     if (cartoes.has(f)) {   // vídeo sobe INTEIRO em recados-videos/ (Sigma #221, May 13/11 13:07); cada um tem o seu cartão parado na bandeja com o estado (#445), recusado fica até ela tirar
       const c = cartoes.get(f), marca = s => { c.espera = s; if (c.elEstado) c.elEstado.textContent = s; };
@@ -2685,11 +2738,12 @@ async function trataArquivos(files, cartoes) {
       const ext = /quicktime/i.test(vid.type) || /\.mov$/i.test(vid.name || f.name || '') ? 'mov' : /webm/i.test(vid.type) ? 'webm' : 'mp4';
       Object.assign(c, { espera: '', arq: vid, ext, url: URL.createObjectURL(vid), tam: vid.size }); showNote(''); desenhaBandeja();
       let qs = []; try { qs = await quadrosDoVideo(f, 8); } catch (e) { registraErro('quadros do vídeo anexado não saíram (' + (f.type || 'sem tipo') + ', ' + tamanhoLegivel(f.size) + '): o vídeo vai sem as prévias', e || 'falhou'); }   // P5-16: só registro; o vídeo segue
-      for (const q of qs) { try { const rd = await reduzir(q); anexos.push({ b64: rd.b64, ext: rd.ext, url: URL.createObjectURL(q), tirada: await horaTirada(q) }); } catch (e) {} }
+      for (const [i, q] of qs.entries()) { try { const rd = await reduzir(q); anexos.push({ ord: c.ord + (i + 1) / 100, b64: rd.b64, ext: rd.ext, url: URL.createObjectURL(q), tirada: await horaTirada(q) }); } catch (e) {} }
       if (qs.length) desenhaBandeja(); continue;
     }
-    try { const rd = await reduzir(f); anexos.push({ b64: rd.b64, ext: rd.ext, url: URL.createObjectURL(f), tirada: await horaTirada(f), orig: f }); }
+    try { const rd = await reduzir(f); anexos.push({ ord: ordem.get(f), b64: rd.b64, ext: rd.ext, url: URL.createObjectURL(f), tirada: await horaTirada(f), orig: f }); }
     catch (e) { showNote(avisoNaoAbriu(f), true); }
+    pronto(f);
   }
   desenhaBandeja(); box.focus();
 }
@@ -2748,7 +2802,9 @@ async function pegaMic() {
   clearTimeout(micSolta);
   if (micStream && micStream.getAudioTracks().some(t => t.readyState === 'live')) return micStream;
   sessaoAudio('play-and-record');   // direto no toque, antes do getUserMedia e sem await no meio
-  micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  const novo = await navigator.mediaDevices.getUserMedia({ audio: true });
+  if (micStream && micStream !== novo && micStream.getAudioTracks().some(t => t.readyState === 'live')) { novo.getTracks().forEach(t => t.stop()); return micStream; }   // chegou um segundo stream: solta, nunca ficam dois abertos
+  micStream = novo;
   return micStream;
 }
 
@@ -2758,7 +2814,7 @@ async function pegaMic() {
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden || !token) return;
   Object.values(pendentes).forEach(({ p }) => {
-    if (!p || p.filaEnviada || p.audio || (p.fotos || []).length || !p.text) return;
+    if (!p || p.filaEnviada || p.audio || (p.fotos || []).length || p.perdidas || !p.text) return;   // faltando foto: a fila não manda só o texto sozinha
     if (!p.linhas || !p.linhas.length) p.linhas = linhasDoRecado(p, stamp(new Date(p.em || Date.now())));
     p.filaEnviada = true; try { guardaPendente(p); } catch (e) {}
     const corpo = JSON.stringify({ message: 'recado do iPhone (fila, app fechando)', content: b64encode(JSON.stringify({ arq: p.arq, linhas: p.linhas })) });
@@ -2771,12 +2827,16 @@ function paraGravador() {
   const g = gravador; if (!g) return;
   try { g.stop(); } catch (e) { setTimeout(() => { if (gravador !== g) return; registraErro('gravador da conversa: parar', ((e && (e.name || e.message)) || e) + ' · estado ' + g.state); if (g.onstop) g.onstop(); }, 1000); }
 }
+// comecaGravar.abrindo = hora do pedido de microfone em voo (0 = nenhum): sem isso, 2 toques rápidos criavam 2 gravadores
 async function comecaGravar() {
   if (gravador || ocupado) return;
+  if (comecaGravar.abrindo && Date.now() - comecaGravar.abrindo < 30000) { pararAoIniciar = false; return; }   // ela voltou a segurar enquanto o microfone abre: vale o toque de agora
   pararAoIniciar = false;
   if (!navigator.mediaDevices || !window.MediaRecorder) { showNote('Este navegador não grava áudio. Abre pelo ícone da tela de início.', true); return; }
+  const vez = comecaGravar.vez = (comecaGravar.vez || 0) + 1; comecaGravar.abrindo = Date.now();
   try {
     const stream = await pegaMic();
+    if (vez !== comecaGravar.vez) { if (!gravador && !comecaGravar.abrindo) soltaMicStream(); return; }   // pedido velho (passou de 30 s e ela tocou de novo)
     const tipo = tipoAudio();
     gravador = new MediaRecorder(stream, tipo ? { mimeType: tipo } : undefined);
     pedacos = []; cancelado = false; const arqGrav = FILE;   // revisão 28/12 C8: o áudio é da conversa onde a gravação começou
@@ -2800,7 +2860,8 @@ async function comecaGravar() {
     gravador.start(); mostraGravando(true);
     if (CFG.vibracao !== false && navigator.vibrate) navigator.vibrate(20);
     if (pararAoIniciar) { cancelado = true; paraGravador(); showNote('Segura o microfone enquanto fala'); }
-  } catch (e) { gravador = null; soltaMicStream(); showNote(e && e.name === 'NotAllowedError' ? 'Sem acesso ao microfone. Libera em Ajustes → Apps → Safari → Microfone (Permitir) e, no site, toca em aA → Ajustes do Site → Microfone → Permitir.' : 'Microfone não abriu (' + ((e && e.name) || 'erro') + (e && e.message ? ': ' + e.message : '') + ').', true); }
+  } catch (e) { if (vez !== comecaGravar.vez) return; gravador = null; soltaMicStream(); showNote(e && e.name === 'NotAllowedError' ? 'Sem acesso ao microfone. Libera em Ajustes → Apps → Safari → Microfone (Permitir) e, no site, toca em aA → Ajustes do Site → Microfone → Permitir.' : 'Microfone não abriu (' + ((e && e.name) || 'erro') + (e && e.message ? ': ' + e.message : '') + ').', true); }
+  finally { if (vez === comecaGravar.vez) comecaGravar.abrindo = 0; }
 }
 recX.onclick = () => { if (gravador) { cancelado = true; paraGravador(); } };
 // O áudio vai no pendente (nome fixo + gravação na memória e no IndexedDB): falhou o upload = "não foi" com reenvio, até depois
@@ -3343,7 +3404,7 @@ const overlayTxt = document.getElementById('overlay-txt');
 function syncBtn() {
   const vazio = !box.value.trim();
   const temFoto = typeof anexos !== 'undefined' && anexos.some(anexoPronto);
-  sendBtn.disabled = ocupado || (vazio && !gravador && !temFoto);
+  sendBtn.disabled = ocupado || (typeof esperandoFotos !== 'undefined' && esperandoFotos) || (vazio && !gravador && !temFoto);
   if (typeof micBtn !== 'undefined') { micBtn.hidden = !vazio || !!gravador || temFoto; sendBtn.hidden = vazio && !gravador && !temFoto; }
 }
 // @menção com sugestão (igual WhatsApp): digitou "@" + letras, mostra quem bate do GRUPO.
@@ -3417,6 +3478,17 @@ function mostraJuntando() {
 form.addEventListener('submit', async e => {
   e.preventDefault();
   if (gravador) { paraGravador(); return; }
+  if (typeof esperandoFotos !== 'undefined' && esperandoFotos) return;
+  if (typeof emPreparo !== 'undefined' && emPreparo.size && !ocupado) {   // M7: espera o lote inteiro, o álbum não sai pela metade
+    const de = FILE; esperandoFotos = true; syncBtn();
+    showNote('Preparando ' + qt(emPreparo.size, 'foto ou arquivo', 'fotos ou arquivos') + '. Envio assim que ficar pronto.');
+    let restam = emPreparo.size, parado = Date.now();
+    while (emPreparo.size && Date.now() - parado < 60000) { await new Promise(r => setTimeout(r, 100)); if (emPreparo.size !== restam) { restam = emPreparo.size; parado = Date.now(); } }
+    esperandoFotos = false; syncBtn();
+    if (emPreparo.size) { showNote('As fotos ainda estão sendo preparadas e nada foi enviado. Toque em enviar de novo quando elas aparecerem na bandeja.', true); return; }
+    if (FILE !== de) { showNote('Nada foi enviado porque a conversa mudou enquanto as fotos ficavam prontas. Volte nela e toque em enviar.', true); return; }
+    showNote('');
+  }
   const text = box.value.trim(); if ((!text && !anexos.some(anexoPronto)) || ocupado) return;
   const prontos = anexos.filter(anexoPronto);
   const fotos = prontos.map(a => a.video ? (({ nome, ...r }) => ({ ...r, titulo: nome }))(a) : a);   // v827: o cartão do vídeo traz o NOME DE EXIBIÇÃO em "nome", e o envio entende "nome" como "já subiu" (pulava o upload e gravava a linha com o nome do arquivo); o nome de exibição vai em "titulo"
@@ -3531,7 +3603,11 @@ function askToken() {
   document.getElementById('salvar-token').onclick = async () => {
     token = document.getElementById('token').value.trim(); if (!token) return;
     try { await carregaLista(true); store.set('gh-token', token); start(); }
-    catch (e) { token = ''; askToken(); showNote('Essa chave não abriu o repositório Inst. Confere e cola de novo.', true); }
+    catch (e) {
+      token = '';
+      if (recusouChave(e)) { askToken(); showNote('Essa chave não abriu o repositório Inst. Confere e cola de novo.', true); return; }
+      registraErro('conferir a chave', e, e && e.status); showNote(msgErro(e || {}, 'conferir a chave'), true);   // sem redesenhar: a chave colada continua no campo
+    }
   };
 }
 // ---- Lista de conversas (igual WhatsApp): Geral em cima + as de caixas/. Tocar abre; "+ Nova conversa" cria.
@@ -3633,15 +3709,18 @@ async function listar(estrito) {
     const arqs = [{ path: GERAL.arq, sha: '' }];
     const d = await api('https://api.github.com/repos/' + REPO + '/contents/caixas');
     if (d.status === 401) throw erroDe(401);
+    let falhou = null;   // o que não deu pra ler nesta volta: a conversa continua na lista e a tela avisa
     if (d.ok) (await d.json()).filter(x => x.type === 'file' && /\.md$/i.test(x.name) && x.path !== TRAB.arq).forEach(x => arqs.push({ path: x.path, sha: x.sha }));
+    else { falhou = erroDe(d.status, { gh: d.gh }); registraErro('lista de conversas: listar a pasta', falhou, d.status); Object.values(caixaCache).filter(c => /^caixas\//.test(c.arq) && c.arq !== TRAB.arq).forEach(c => arqs.push({ path: c.arq, sha: c.sha })); }
     // só baixa a caixa cujo sha mudou (a listagem da pasta já traz); a Geral não está em caixas/, vai pelo 304 do no-cache
     const lidas = await Promise.all(arqs.map(({ path: a, sha }) => {
       const c = caixaCache[a];
       if (sha && c && c.sha === sha) return c;
-      return lerArquivo(a).then(md => { const items = parseSeguro(md, a); return (caixaCache[a] = { arq: a, sha, md, items }); }, e => { if (a === GERAL.arq) throw e; return null; });
+      return lerArquivo(a).then(md => { const items = parseSeguro(md, a); return (caixaCache[a] = { arq: a, sha, md, items }); }, e => { if (a === GERAL.arq) throw e; if (e && e.status === 404) return null; falhou = falhou || e; registraErro('lista de conversas: ler ' + a, e, e && e.status); return c || { arq: a, md: '', items: [], falhou: true }; });
     }));
-    conversas = lidas.filter(Boolean).map(({ arq, md, items }) => {
+    conversas = lidas.filter(Boolean).map(({ arq, md, items, falhou: semLeitura }) => {
       const slug = arq.replace(/^.*\//, '').replace(/\.md$/i, '');
+      if (semLeitura) return { arq, foto: '', nome: slug, n: 0, nao: 0, previa: 'Não carregou agora. Toque para abrir.', day: '', time: '' };
       const nao = items.slice(primeiroNaoVisto(items, lerVisto(arq, items))).filter(x => x.from !== 'may').length;
       const ult = items[items.length - 1];
       const comHora = [...items].reverse().find(x => x.time);
@@ -3652,7 +3731,7 @@ async function listar(estrito) {
     conversas = [...conversas.filter(c => c.arq === GERAL.arq), ...outras];
     ultimaLista = ultimaLeituraOk = Date.now();
     checaStatus();
-    showNote('');
+    if (falhou && (!FILE || largo())) showNote(msgErro(falhou, 'atualizar todas as conversas'), true); else showNote('');
     if (!FILE || largo()) desenhaLista();
   } catch (e) {
     if (!FILE) showNote(msgErro(e, 'ler as conversas'), true);
@@ -12908,7 +12987,7 @@ async function versaoNova() {
 }
 function nadaPendente() {
   const ativo = document.activeElement;
-  return !gravandoAlgo() && !sending && !gravador && !anexos.length && !respondendo && !(ativo && ativo.matches('textarea, input')) && painel.hidden
+  return !gravandoAlgo() && !sending && !gravador && !anexos.length && !(typeof emPreparo !== 'undefined' && emPreparo.size) && !respondendo && !(ativo && ativo.matches('textarea, input')) && painel.hidden
     && !document.querySelector('.msg.pendente:not(.falhou), .pop, .zoom') && ![...document.querySelectorAll('audio, video')].some(a => !a.paused) && !document.querySelector('.rl-ver')
     && !Object.values(HD).some(j => j.estado === 'baixando' || j.estado === 'fila' || j.compartilhando || (j.estado === 'pronto' && !j.salvo && !j.fechou))   // recarregar jogava fora o vídeo baixando, na fila, no Compartilhar aberto ou baixado e ainda não visto
     && !Object.values(pendentes).some(x => x.p.fotos.some(f => f.b64 || f.arq) || (x.p.audio && !x.p.audio.subiu && !x.p.audio.guardou));   // "não foi" sobrevive ao reload; foto que não subiu (base64 só na memória) e áudio fora do IndexedDB, não

@@ -36,7 +36,7 @@ self.addEventListener('fetch', e => {
       const r = await fetch(e.request);
       if (r.ok) c.put(e.request, r.clone()).catch(err => reg('guardar vendor', err));
       return r;
-    }));
+    }).catch(err => { reg('cópia vendor ' + u.pathname, err); return fetch(e.request); }));
     return;
   }
   if (e.request.method === 'GET' && u.origin === self.location.origin && (e.request.mode === 'navigate' || /(\/|\.html|\.js|\.css|manifest\.json)$/i.test(u.pathname)) && !/sw\.js$/i.test(u.pathname)) {
@@ -49,7 +49,7 @@ self.addEventListener('fetch', e => {
         const r = await fetch(e.request);
         if (r.ok) c.put(k, r.clone()).catch(err => reg('guardar ' + k, err));
         return r;
-      }));
+      }).catch(err => { reg('cópia ' + k, err); return fetch(e.request); }));   // armazenamento com defeito não derruba o app: vai pela rede
       return;
     }
     // A casca (./ e index.html, 3 KB que quase nunca mudam) sai do cache na hora e a rede atualiza por tras: vale na abertura seguinte. A versao do app
