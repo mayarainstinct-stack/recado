@@ -234,6 +234,11 @@ const casos = {
     const s = abreComApp(ap), subiu = comRelato(s); await pausa(); s.c.registraErro('Agenda', 'novo', 500); await s.roda('relataFalhas()');
     ok(s.anel().length === 2 && subiu.length === 1 && subiu[0].includes('| novo') && subiu[0].includes('| antigo'), JSON.stringify([s.anel(), subiu]));
   },
+  async 'linha com a lista de telas estragada no anel gravado: erro sem internet entra e o relato sobe'() {
+    const ap = aparelho(); ap.ls.set('erros-anel', JSON.stringify([{ id: 'x', em: 1000, tela: 'Geral', msg: 'telas texto', st: '500', telas: 'solto' }, { id: 'y', em: Date.now() - 1000, off: 1, n: 1, tela: 'sem internet (agrupado)', st: 'sem rede' }]));
+    const s = abreComApp(ap), subiu = comRelato(s); await pausa(); s.c.navigator.onLine = false; s.c.registraErro('Agenda', 'caiu a rede', 'sem rede');
+    ok(s.anel().some(x => x.off && (x.telas || []).includes('Agenda')), 'não entrou: ' + JSON.stringify(s.anel())); s.c.navigator.onLine = true; await s.roda('relataFalhas()'); ok(subiu.length === 1, subiu.length + ' relatos');
+  },
   async 'erro no mesmo milissegundo da marca, ou com o relógio atrasado, sobe'() {
     for (const atraso of [0, 6e4]) {
       const s = abreComApp(aparelho()), subiu = comRelato(s); await pausa(); s.roda('const T0 = Date.now(); Date.now = () => T0'); s.c.registraErro('Geral', 'primeiro', 500);

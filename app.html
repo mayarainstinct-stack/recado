@@ -6480,7 +6480,7 @@ function abreMusica(m) {
     const PEND_MUS = 'mus-grav-pend', memGrav = new Map(), subindo = new Set(), pendMus = () => { try { return JSON.parse(store.get(PEND_MUS) || '[]'); } catch (e) { return []; } }, poePend = l => store.set(PEND_MUS, l.length ? JSON.stringify(l) : '');
     const tam = n => n >= 1048576 ? (n / 1048576).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB', mmss = s => Math.floor(s / 60) + ':' + pad(s % 60);
     const juntaWav = async blobs => {   // plano B (pause falhou no aparelho): cada retomada é uma parte; junta tudo num WAV mono 22 kHz, nada se perde
-      const ac = new (window.AudioContext || window.webkitAudioContext)(), bufs = []; for (const b of blobs) bufs.push(await new Promise((ok, erro) => b.arrayBuffer().then(a => ac.decodeAudioData(a, ok, erro)).catch(erro))); if (ac.close) ac.close();
+      const ac = new (window.AudioContext || window.webkitAudioContext)(), bufs = []; try { for (const b of blobs) bufs.push(await new Promise((ok, erro) => b.arrayBuffer().then(a => ac.decodeAudioData(a, ok, erro)).catch(erro))); } finally { if (ac.close) ac.close(); }
       const R = 22050, lens = bufs.map(bf => Math.floor(bf.length * R / bf.sampleRate)), mono = new Float32Array(lens.reduce((a, b) => a + b, 0)); let o = 0;
       bufs.forEach((bf, k) => { const f = bf.sampleRate / R, ch = [...Array(bf.numberOfChannels)].map((_, c) => bf.getChannelData(c)); for (let i = 0; i < lens[k]; i++) { const j = Math.floor(i * f); let v = 0; ch.forEach(c => { v += c[j]; }); mono[o++] = v / ch.length; } });
       const dv = new DataView(new ArrayBuffer(44 + mono.length * 2)), str = (at, t) => [...t].forEach((c, k) => dv.setUint8(at + k, c.charCodeAt(0)));

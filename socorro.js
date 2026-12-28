@@ -28,7 +28,7 @@ if (!window.ESCADA_GRAVACAO) { window.ESCADA_GRAVACAO = [600, 1200, 2500, 5000, 
       rq.onsuccess = () => { const db = rq.result; try { const tx = db.transaction('anel', modo), r = fn(tx.objectStore('anel')); tx.oncomplete = () => { db.close(); fim(ok, r && r.result); }; tx.onerror = tx.onabort = () => { db.close(); fim(erro, tx.error); }; } catch (e) { db.close(); fim(erro, e); } };
     } catch (e) { fim(erro, e); }
   });
-  const linhaOk = x => !!x && typeof x === 'object';   // null ou texto solto no anel gravado derrubava o registro e o relato
+  const linhaOk = x => !!x && typeof x === 'object' && (Array.isArray(x.telas) || (!x.off && x.telas === undefined));   // null, texto solto ou telas que não é lista no anel gravado derrubava o registro e o relato
   const lerAnel = () => { if (reserva) return reserva.slice(); try { const l = JSON.parse(ler(ANEL) || '[]'); return Array.isArray(l) ? l.filter(linhaOk) : []; } catch (e) { return []; } };
   const guardaCopia = () => {   // várias falhas seguidas = 1 gravação, sempre do anel mais novo, e só depois de ler a cópia anterior
     if (agendada) return; agendada = true;
