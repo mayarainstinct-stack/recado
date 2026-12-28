@@ -7491,6 +7491,18 @@ function abrePolaroid(fotos, n, dia) {
   if (!semMov && card.animate) card.animate([{ transform: 'translateY(60px) rotate(-8deg) scale(.9)' }, { transform: 'rotate(-1.5deg)' }], { duration: 320, easing: 'cubic-bezier(.2,.9,.3,1.15)' });
 }
 // Obra = mural na parede (May, 07/11/2026 12:42): bilhete com tachinha, etiqueta de preço, polaroid e a prancheta do Maicon; abas que deslizam
+// Obra: foto que não carregou fica no lugar com o aviso e o toque tenta de novo (antes sumia calada). 404 = apagada do repositório: só avisa, sem repetir.
+function obFoto(im, arq, pronta) {
+  let aviso = null;
+  const tenta = () => fotoUrl(arq).then(u => { if (aviso) aviso.remove(); aviso = null; im.style.display = ''; im.src = u; pronta(u); }, e => {
+    registraErro('obra: foto ' + arq, e, e && e.status);
+    const sumiu = !!(e && e.status === 404), a = elD('span', 'ob-semfoto' + (sumiu ? ' apagada' : ''), sumiu ? 'Essa foto foi apagada' : 'A foto não carregou: toca pra tentar de novo');
+    a.onclick = ev => { ev.stopPropagation(); if (sumiu) return; a.textContent = 'Carregando…'; a.onclick = x => x.stopPropagation(); tenta(); };
+    if (aviso) aviso.replaceWith(a); else im.after(a);
+    aviso = a; im.style.display = 'none';
+  });
+  tenta();
+}
 function abreObra(m) {
   const PAPEL = { amarelo: '#FEF08A', rosa: '#FBCFE8', azul: '#BFDBFE', verde: '#BBF7D0', branco: '#FFFDF5' }, GIRO = [-1.4, 1, -.6, 1.3, -1, .7];
   tela(m.nome, async c => {
@@ -7530,7 +7542,7 @@ function abreObra(m) {
         el.append(fonte(x.fonte));
       }
       else if (x.tipo === 'peca') {
-        if (x.foto) { const im = elD('img'); im.alt = x.titulo || ''; im.loading = 'lazy'; el.append(im); fotoUrl(x.foto).then(u => { im.src = u; im.onclick = () => abreZoom(u, x.foto); }).catch(() => im.remove()); }
+        if (x.foto) { const im = elD('img'); im.alt = x.titulo || ''; im.loading = 'lazy'; el.append(im); obFoto(im, x.foto, u => { im.onclick = () => abreZoom(u, x.foto); }); }
         el.append(elD('small', 'ob-tit', x.titulo || ''), elD('b', 'ob-modelo', x.modelo || ''));
         if (x.preco) el.append(elD('p', 'ob-sub', x.preco));
         if (x.estado) el.append(elD('span', 'ob-chip' + (/escolhid|comprad/.test(x.estado) ? ' ok' : ''), x.comprado ? 'comprado ' + x.comprado.slice(0, 5) + ' às ' + x.comprado.slice(11, 16) + (x.valor_comprado ? ' · ' + x.valor_comprado : '') : x.estado));
@@ -7541,7 +7553,7 @@ function abreObra(m) {
           el.append(cb); }
         el.append(fonte(x.fonte));
       }
-      else if (x.tipo === 'foto') { const im = elD('img'); im.alt = x.legenda || ''; im.loading = 'lazy'; el.append(im, elD('small', 'ob-leg', x.legenda || '')); fotoUrl(x.arq).then(u => { im.src = u; el.onclick = () => abreZoom(u, x.arq, fotos); }).catch(() => el.remove()); }
+      else if (x.tipo === 'foto') { const im = elD('img'); im.alt = x.legenda || ''; im.loading = 'lazy'; el.append(im, elD('small', 'ob-leg', x.legenda || '')); obFoto(im, x.arq, u => { el.onclick = () => abreZoom(u, x.arq, fotos); }); }
       else if (x.tipo === 'maicon') {
         el.append(elD('span', 'ob-clipe'), elD('b', 'ob-tit', x.titulo || 'Maicon'));
         const ds = vivo.dias || [], veio = ds.filter(z => z.veio).length;
@@ -7595,14 +7607,15 @@ function abreObra(m) {
           const ov = elD('div', 'fixa-pop'), card = elD('div', 'pp-card ob-pop'), x = elD('button', 'pp-x'), ta = elD('textarea'), b = elD('button', 'pp-op rec', 'Anotar'); card.style.setProperty('--quem', '#F97316');
           x.type = b.type = 'button'; x.setAttribute('aria-label', 'Fechar'); x.innerHTML = icone('close'); ta.rows = 3; ta.placeholder = dia ? 'Escreve aqui…' : 'O que teve nesse dia (quem veio, o que fez, o que comprou)…';
           const dtIn = elD('input', 'ob-data-in'), sem = elD('small', 'ob-data-sem'); dtIn.type = 'date'; dtIn.max = diaLocal(); dtIn.value = dtIn.max;   /* P5-28 (28/12): o dia é o do relógio dela; toISOString é a hora de Londres e, das 21h em diante, já vinha o dia de amanhã (e o máximo deixava escolher amanhã) */ const mostraSem = () => { const v = dtIn.value; sem.textContent = v ? ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'][new Date(v + 'T12:00').getDay()] : ''; }; dtIn.oninput = mostraSem; mostraSem();
-          const fecha = () => ov.remove(); let certo = false; const tem = () => !!ta.value.trim();   // P5-12 (28/12): com texto escrito, o toque fora e o puxar pra baixo não fecham mais (esbarrão perdia o texto); o X fecha, pedindo o 2º toque (igual ao formulário, M5)
+          const fecha = () => ov.remove(), cid = cidNovo(); let certo = false; const tem = () => !!ta.value.trim();   // P5-12 (28/12): com texto escrito, o toque fora e o puxar pra baixo não fecham mais (esbarrão perdia o texto); o X fecha, pedindo o 2º toque (igual ao formulário, M5)
           x.onclick = () => { if (tem() && !certo) { certo = true; showNote('O que você escreveu não foi anotado. Toca no X de novo pra descartar.', true); return; } if (certo) showNote(''); fecha(); };
           ov.onclick = e => { if (e.target !== ov) return; if (!tem()) return fecha(); certo = false; showNote('Pra sair sem anotar, toca no X.', true); };
           b.onclick = async () => {
             const t = ta.value.trim().replace(/\s+/g, ' '); if (!t) { ta.focus(); return; }
             const dt = new Date(), quando = String(dt.getDate()).padStart(2, '0') + '/' + String(dt.getMonth() + 1).padStart(2, '0') + '/' + dt.getFullYear() + ' ' + String(dt.getHours()).padStart(2, '0') + ':' + String(dt.getMinutes()).padStart(2, '0');
             if (!dia && !dtIn.value) { dtIn.focus(); return; } const data = dia ? dia.data : dtIn.value.split('-').reverse().join('/');
-            const cid = cidNovo(), poe = x2 => { x2.dias = x2.dias || []; if (x2.dias.some(z => (z.notas || []).some(n => n.cid === cid))) return; let di = x2.dias.find(z => z.data === data); if (!di) { di = { data, titulo: '', lancadoPelaMay: quando }; x2.dias.push(di); x2.dias.sort((p1, p2) => p2.data.split('/').reverse().join('').localeCompare(p1.data.split('/').reverse().join(''))); } (di.notas = di.notas || []).push({ sobre, texto: t, quando, cid }); };
+            const poe = x2 => { x2.dias = x2.dias || []; const onde = x2.dias.find(z => (z.notas || []).some(n => n.cid === cid));   // já chegou num toque anterior (só a resposta se perdeu): vale o texto e o dia de agora
+              if (onde) { const n = onde.notas.find(y => y.cid === cid); n.texto = t; if (onde.data === data) return; onde.notas.splice(onde.notas.indexOf(n), 1); } let di = x2.dias.find(z => z.data === data); if (!di) { di = { data, titulo: '', lancadoPelaMay: quando }; x2.dias.push(di); x2.dias.sort((p1, p2) => p2.data.split('/').reverse().join('').localeCompare(p1.data.split('/').reverse().join(''))); } (di.notas = di.notas || []).push({ sobre, texto: t, quando, cid }); };
             b.disabled = true; b.textContent = 'Anotando…';
             const ok = await gravaJson(a.fonte, poe, 'Diário da obra: anotação da May em ' + data);
             if (!ok) { b.disabled = false; b.textContent = 'Anotar'; showNote(msgGrava('anotar'), true); return; }
@@ -7624,13 +7637,14 @@ function abreObra(m) {
             const editaNota = n => edFormulario({ titulo: 'Editar anotação · ' + dia.data.slice(0, 5), campos: [{ nome: 'texto', rotulo: 'Anotação', tipo: 'texto_longo', obrigatorio: true }], v: { texto: n.texto },
               aoSalvar: async f => { const t = String(f.texto || '').trim().replace(/\s+/g, ' '); if (t) await mudaNota(n, nn => { nn.texto = t; nn.editado = edAgora(); }, 'Diário da obra: anotação editada pela May em ' + dia.data, t); },
               apagarForte: 'Apagar anotação', aoApagar: async () => { const q = edAgora(); if (await mudaNota(n, nn => { nn.apagado = q; }, 'Diário da obra: anotação apagada pela May (fica guardada)')) edFaixaDesfazer('Anotação apagada', () => mudaNota(Object.assign({}, n), nn => { delete nn.apagado; }, 'Apagado desfeito pela May')); } });
-            const notasDe = sobre => (dia.notas || []).filter(n => n.sobre === sobre && !n.apagado).map(n => { const e = elD('p', 'ob-anot', n.texto); e.title = n.quando || ''; e.append(elD('small', 'ob-anot-esp', 'O Orfeu passa a limpo'), edMini('note', 'Editar anotação', () => editaNota(n))); return e; });   // a anotação dela fica até um robô passar pro texto do dia (May 18:35)
+            const presas = ['feito', 'depois', 'decidido'].flatMap(c => dia[c] || []);   // anotação cujo item mudou de texto não some: cai no "Anotar no dia"
+            const notasDe = sobre => (dia.notas || []).filter(n => (sobre ? n.sobre === sobre : !presas.includes(n.sobre)) && !n.apagado).map(n => { const e = elD('p', 'ob-anot', n.texto); e.title = n.quando || ''; e.append(elD('small', 'ob-anot-esp', 'O Orfeu passa a limpo'), edMini('note', 'Editar anotação', () => editaNota(n))); return e; });   // a anotação dela fica até um robô passar pro texto do dia (May 18:35)
             const lapis = (sobre, rot) => { const b = elD('button', 'ob-lapis'); b.type = 'button'; b.innerHTML = icone('pen'); b.setAttribute('aria-label', 'Anotar sobre ' + rot); b.onclick = ev => { ev.stopPropagation(); anota(dd, dia, sobre, rot); }; return b; };   // um botão em cada coisa pra ela anotar (May 17:56)
             // v807: item que começa com a hora ("11:39: ..." ou "11:47 a 11:49: ...") mostra a hora numa pílula e o resto ao lado (mesmo texto, nada perdido); o lápis e as anotações seguem presos ao texto inteiro
             const horaDe = t => { const m = String(t).match(/^(\d{1,2}:\d{2})(?:\s*(?:a|às|e|-)\s*(\d{1,2}:\d{2}))?\s*:\s+([\s\S]+)$/); return m ? { h: m[1] + (m[2] ? '–' + m[2] : ''), t: m[3] } : null; };
             const lista = (rot, itens, cls) => { if (!(itens || []).length) return; f.append(elD('small', 'ob-folha-rot', rot + (itens.length > 1 ? ' · ' + itens.length : ''))); const ul = elD('ul', cls + ((itens || []).some(t => horaDe(t)) ? ' ob-linha' : '')); itens.forEach(t => { const li = elD('li', ''), h = horaDe(t); if (h) { li.className = 'ob-hr'; li.append(elD('b', 'ob-hora', h.h), elD('span', '', h.t)); } else li.append(elD('span', '', t)); li.append(lapis(t, t), ...notasDe(t)); ul.append(li); }); f.append(ul); };
             lista('Feito', dia.feito, 'ob-feito'); lista('Depois', dia.depois, 'ob-depois'); lista('Decidido', dia.decidido, 'ob-decidido');
-            if ((dia.fotos || []).length) { const tira = elD('div', 'ob-tira'), fs = dia.fotos.map(x => typeof x === 'string' ? { arq: x } : x); fs.forEach((fo, n) => { const pol = elD('div', 'ob-pol'), im = elD('img'); im.alt = fo.legenda || 'Obra ' + dia.data; im.loading = 'lazy'; pol.append(im); tira.append(pol); fotoUrl(fo.arq).then(u => { im.src = u; pol.onclick = () => abrePolaroid(fs, n, dia); }).catch(() => pol.remove()); }); f.append(tira); }
+            if ((dia.fotos || []).length) { const tira = elD('div', 'ob-tira'), fs = dia.fotos.map(x => typeof x === 'string' ? { arq: x } : x); fs.forEach((fo, n) => { const pol = elD('div', 'ob-pol'), im = elD('img'); im.alt = fo.legenda || 'Obra ' + dia.data; im.loading = 'lazy'; pol.append(im); tira.append(pol); obFoto(im, fo.arq, () => { pol.onclick = () => abrePolaroid(fs, n, dia); }); }); f.append(tira); }
             const dn = notasDe(''), fim = elD('div', 'ob-dia-fim'), bd = elD('button', 'ob-anotar'); bd.type = 'button'; bd.innerHTML = icone('pen'); bd.append(' Anotar no dia'); bd.onclick = () => anota(dd, dia, '', 'o dia ' + dia.data.slice(0, 5)); fim.append(...dn, bd); f.append(fim);
             // v807: dia vira cartão recolhível; o mais novo (e o que tem anotação dela esperando) abre sozinho, os outros mostram só data, título, chip e um resumo do que tem dentro
             const corpo = elD('div', 'ob-corpo'); [...f.children].slice(1).forEach(n => corpo.append(n)); f.append(corpo);
@@ -9493,7 +9507,7 @@ function abreAlbumViagem(v, comTx) {   // álbum da viagem que já foi (May 13/1
       const f = elD('figure', 'pl2-polaroide'), im = elD('img'); im.alt = l.legenda || ''; f.style.setProperty('--gira', [-2, 1.6, -.8, 2.2][i % 4] + 'deg');
       f.append(im); if (l.legenda) f.append(elD('figcaption', '', l.legenda));
       f.carrega = () => fotoUrl(l.foto).then(u => { im.src = u; }).catch(() => f.classList.add('sem'));
-      f.onclick = () => fotoUrl(l.foto, true).then(u => abreZoom(u, l.foto, fotos.map(x => x.foto))).catch(() => {});
+      f.onclick = () => fotoUrl(l.foto, true).then(u => abreZoom(u, l.foto, fotos.map(x => x.foto))).catch(e => showNote(msgCatch('álbum: abrir foto', e, 'abrir a foto'), true));
       grade.append(f); if (io) io.observe(f); else f.carrega();
     });
   });
@@ -12034,6 +12048,8 @@ function abreProjetosMay(m) {
   const salva = async (muda, msg) => { const d = await gravaJson(m.arq, muda, msg, { projetos: [] }); if (d) { D = d; return true; } showNote(msgGrava('guardar'), true); return false; };
   const X = {}, arqX = id => 'menu/projetos/' + id + '.json';   // Projetinhos fase 2 (25/11/2026): Próxima ação, Diário e os apagados deles moram no arquivo do projeto de painel; sem o arquivo = vazio, a 1ª gravação cria
   const salvaX = async (id, muda, msg) => { const d = await gravaJson(arqX(id), muda, msg, { proxima: null, diario: [], apagados: [] }); if (d) { X[id] = d; return true; } showNote(msgGrava('guardar'), true); return false; };
+  let telaLista = null;   // a lista dos projetos na pilha: o Desfazer redesenha só se ela ainda for o topo
+  const apagaProjeto = async (p, id) => { const pos = D.projetos.findIndex(x => x.id === id), copia = JSON.parse(JSON.stringify(p)); if (!(await salva(d => { d.projetos = d.projetos.filter(x => x.id !== id); }, 'Projeto apagado pelo app: ' + p.nome))) return; history.back(); edFaixaDesfazer('Projeto ' + p.nome + ' apagado', async () => { if (!(await salva(d => { if (!d.projetos.some(x => x.id === id)) d.projetos.splice(Math.max(0, pos), 0, copia); }, 'Apagar desfeito pelo app: ' + p.nome))) return; showNote('Projeto de volta.'); if (pilha[pilha.length - 1] === telaLista) desenhaTela(); }); };
   const doForm = p => { const b = p.botoes || [], site = b.find(x => /acessar/i.test(x.rotulo || '')), doc = b.find(x => /documenta/i.test(x.rotulo || '')); return { nome: p.nome, pra: p.pra, oque: p.oque, status: p.status, link: site ? site.link : '', doc: doc ? doc.link : '', fundo: (p.cores || {}).fundo || '', destaque: (p.cores || {}).destaque || '' }; };
   const praProjeto = (p, v) => {
     Object.assign(p, { nome: v.nome.trim(), pra: v.pra || '', oque: v.oque || '', status: v.status || '' });
@@ -12055,7 +12071,7 @@ function abreProjetosMay(m) {
       const ic = elD('span', 'pjm-ic'); ic.innerHTML = icone(p.icone || 'doc'); ic.style.color = k.destaque;
       const ttl = elD('div'); ttl.append(elD('b', '', p.nome), elD('small', '', p.pra || ''));
       { const pic = pTopo.querySelector('.p-ic'); if (pic) { pic.style.setProperty('--c', k.fundo); pic.style.background = k.fundo; pic.style.color = k.destaque; pic.style.boxShadow = 'none'; pic.style.border = '1px solid ' + k.destaque; pic.innerHTML = icone(p.icone || 'doc'); if ((p.tema || {}).icone) { const im = pjmLogo({ logo: p.tema.icone }, 'p-ic-img'); im.addEventListener('load', () => { pic.replaceChildren(im); }); } } }   // ícone da barra no tema do projeto, não a maleta do Projetinhos (Sigma #378)
-      topo.append(ic, ttl, edMini('pen', 'Editar ' + p.nome, () => edFormulario({ titulo: 'Editar projeto', campos: PJM_CAMPOS, v: doForm(p), aoSalvar: async v => { if (noForm(await salva(d => { const q = achou(d.projetos.find(x => x.id === id)); if (q) praProjeto(q, v); }, 'Projeto editado pelo app: ' + v.nome))) pinta(); }, apagarForte: 'Apagar projeto', aoApagar: async () => { const pos = D.projetos.findIndex(x => x.id === id), copia = JSON.parse(JSON.stringify(p)); if (await salva(d => { d.projetos = d.projetos.filter(x => x.id !== id); }, 'Projeto apagado pelo app: ' + p.nome)) { history.back(); edFaixaDesfazer('Projeto ' + p.nome + ' apagado', () => salva(d => { if (!d.projetos.some(x => x.id === id)) d.projetos.splice(Math.max(0, pos), 0, copia); }, 'Apagar desfeito pelo app: ' + p.nome)); } } })));
+      topo.append(ic, ttl, edMini('pen', 'Editar ' + p.nome, () => edFormulario({ titulo: 'Editar projeto', campos: PJM_CAMPOS, v: doForm(p), aoSalvar: async v => { if (noForm(await salva(d => { const q = achou(d.projetos.find(x => x.id === id)); if (q) praProjeto(q, v); }, 'Projeto editado pelo app: ' + v.nome))) pinta(); }, apagarForte: 'Apagar projeto', aoApagar: () => apagaProjeto(p, id) })));
       const lp = topo.querySelector('.ed-mini'); lp.remove(); if (!((p.tema || {}).estilo || (p.tema || {}).logo)) c.append(topo);   // um lápis só na tela: o Editar vai pra fila de botões embaixo (Sigma 18/11 07:35)
       // Abas em vez de rolar (May 12:32): Resumo · Pedidos · abas próprias do projeto; reabre na última aba de cada projeto
       const ABAS = [['resumo', 'Resumo'], ['pedidos', p.pedidosTitulo || 'A fazer']];
@@ -12122,7 +12138,7 @@ function abreProjetosMay(m) {
       const anota = () => {   // Anotação rápida: vira Nota no Diário; com o teclado aberto o resto do Resumo recolhe deslizando pra cima
         const f = elD('form', 'pjm-novo pjm-novo-linha pjm-anota'), inp = elD('input'), ok = elD('button', 'pjm-copia', 'Guardar'); inp.type = 'text'; inp.placeholder = 'Anotação rápida'; inp.setAttribute('aria-label', 'Anotação rápida'); inp.enterKeyHint = 'done'; ok.type = 'submit'; ok.style.background = k.destaque; ok.style.color = k.sobreDestaque;
         inp.onfocus = () => c.classList.add('pjm-anotando'); inp.onblur = () => setTimeout(() => { if (document.activeElement !== inp) c.classList.remove('pjm-anotando'); }, 150);
-        f.onsubmit = async e => { e.preventDefault(); const t = inp.value.trim(); if (!t) return; ok.disabled = true; if (await salvaX(id, d => { (d.diario = d.diario || []).unshift({ id: id + '-d' + Date.now().toString(36), quando: edAgora(), tipo: 'Nota', texto: t }); }, 'Anotação rápida em ' + p.nome)) { c.classList.remove('pjm-anotando'); showNote('Anotado no Diário.'); pinta(); } else ok.disabled = false; };
+        f.onsubmit = async e => { e.preventDefault(); const t = inp.value.trim(); if (!t) return; ok.disabled = true; const nid = id + '-d' + cidNovo(); if (await salvaX(id, d => { if (!(d.diario || []).some(z => z.id === nid)) (d.diario = d.diario || []).unshift({ id: nid, quando: edAgora(), tipo: 'Nota', texto: t }); }, 'Anotação rápida em ' + p.nome)) { c.classList.remove('pjm-anotando'); showNote('Anotado no Diário.'); pinta(); } else ok.disabled = false; };
         f.append(inp, ok); return f;
       };
       if (aba === 'resumo') {
@@ -12210,6 +12226,7 @@ function abreProjetosMay(m) {
     pinta();
   });
   tela(m.nome, async c => {
+    telaLista = pilha[pilha.length - 1];
     c.classList.add('pjm-tela'); pjmCarregaFontes(); const sk = skCarga(3); c.append(sk);
     try { D = objetoDe(JSON.parse(await lerArquivo(m.arq))); } catch (e) { sk.textContent = msgErro(e, 'abrir esta tela'); return; }
     sk.remove(); cabecalho({ sub: qt((D.projetos || []).length, 'projeto', 'projetos') });
