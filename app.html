@@ -9622,8 +9622,21 @@ function abreChecklist(v, l) {
 // ---- Imagens (plantas, referências…): menu/imagens.json = { grupos: [{ nome, capa?, imagens: [{ titulo, arq, nota }] }] }
 // Cada grupo é um ÁLBUM (May, 26/10): primeiro a lista de álbuns com capa; tocando, as imagens dele + Baixar tudo.
 const MIDIA_OV = 'menu/edicoes/midia.json';   // edições da Mídia (imagens, animações, vídeos) por cima dos JSON gerados; chave = caminho do arquivo (arq)
+// C1 (28/12): só as edições falharam (sem internet e sem cópia, GitHub fora) = a Mídia abre assim mesmo, com aviso e "Abrir de novo"; ao guardar, tenta ler as edições de novo e, se não der, diz o motivo (nunca grava por cima de uma lista vazia)
+async function midiaOv() {
+  try { return await ovAbre(MIDIA_OV); } catch (e) {
+    registraErro('mídia: abrir edições', e, e && e.status);
+    const via = f => async (op, msg) => { let R; try { R = await ovPronto(MIDIA_OV, 'guardar'); } catch (x) { if (op.tipo === 'apaga') { showNote(x.avisa, true); return false; } throw { avisa: x.avisa + ' O que você escreveu continua aqui.' }; } return R[f](op, msg); };
+    return { itens: [], erro: e || {}, op: via('op'), envia: via('envia') };
+  }
+}
+function midiaAvisa(O, antes) {   // mesma linha do mural da Obra
+  if (!O.erro) return;
+  const cx = elD('div', 'tela-erro'), bt = elD('button', 'tela-erro-bt', 'Abrir de novo'); cx.style.padding = '10px 16px'; bt.type = 'button'; bt.onclick = () => { bt.disabled = true; bt.textContent = 'Abrindo…'; desenhaTela(); };
+  cx.append(elD('p', 'tela-erro-txt', 'As edições não carregaram: ' + motivoCurto(O.erro) + '. O que você mudou pelo app pode não aparecer agora.'), bt); antes.before(cx);
+}
 async function midiaAplica(grupos) {   // junta as edições: título/nota mudados, apagados somem, imagens novas entram no álbum
-  const O = await ovAbre(MIDIA_OV), por = {}; O.itens.forEach(x => { por[x.id] = x; });
+  const O = await midiaOv(), por = {}; O.itens.forEach(x => { por[x.id] = x; });
   grupos.forEach(g => { g.imagens = g.imagens.filter(im => !(por[im.arq] && por[im.arq].apagado)).map(im => { const o = por[im.arq]; return o ? { ...im, ...(o.titulo != null ? { titulo: o.titulo } : {}), ...(o.nota != null ? { nota: o.nota } : {}) } : im; }); });
   O.itens.filter(x => x.novo && !x.apagado).forEach(x => { const g = grupos.find(y => y.nome === x.grupo); if (g && !g.imagens.some(im => im.arq === x.arq)) g.imagens.push({ titulo: x.titulo || '', arq: x.arq, nota: x.nota || '' }); });
   return O;
@@ -9632,6 +9645,7 @@ function abreImagens(m) {
   tela(m.nome, async c => {
     const p = skCarga(); c.append(p);
     let d, O; try { d = objetoDe(JSON.parse(await lerArquivo(m.arq))); faltaLista(d, m.arq, ['grupos'], c); d.grupos = soObjetos(d.grupos); d.grupos.forEach(g => { if (!Array.isArray(g.imagens)) g.imagens = []; }); O = await midiaAplica(d.grupos); } catch (e) { p.textContent = msgErro(e, 'abrir esta tela'); return; }
+    midiaAvisa(O, p);
     p.textContent = 'Toca num álbum pra abrir.';
     cabecalho({ sub: d.grupos.length + ' álbuns', acao: { icone: 'plus', rotulo: 'Imagem nova', fn: () => edFormulario({ titulo: 'Imagem nova', campos: [{ nome: 'grupo', rotulo: 'Álbum', tipo: 'escolha', opcoes: d.grupos.map(g => g.nome), obrigatorio: true }, { nome: 'arq', rotulo: 'Foto', tipo: 'foto', obrigatorio: true }, { nome: 'titulo', rotulo: 'Título', tipo: 'texto' }, { nome: 'nota', rotulo: 'Nota', tipo: 'texto_longo' }], aoSalvar: async v => { await O.op({ tipo: 'lanca', item: { id: v.arq, novo: true, ...v, criado: edAgora() } }, 'Imagem nova pelo app'); desenhaTela(); } }) } });
     if (m.estilo === 'estudio') return estudio(c, d.grupos.filter(g => g.imagens.length), m, p);
@@ -9708,7 +9722,8 @@ function estudio(c, gs, m, p) {
 function abreVideos(m) {
   tela(m.nome, async c => {
     const p = skCarga(); c.append(p);
-    let d, O; try { d = objetoDe(JSON.parse(await lerArquivo(m.arq))); O = await ovAbre(MIDIA_OV); } catch (e) { p.textContent = msgErro(e, 'abrir esta tela'); return; }
+    let d, O; try { d = objetoDe(JSON.parse(await lerArquivo(m.arq))); O = await midiaOv(); } catch (e) { p.textContent = msgErro(e, 'abrir esta tela'); return; }
+    midiaAvisa(O, p);
     const por = {}; O.itens.forEach(x => { por[x.id] = x; });
     const vs = (d.videos || []).filter(v => !(por[v.arq] && por[v.arq].apagado)).map(v => { const o = por[v.arq]; return o ? { ...v, ...(o.titulo != null ? { titulo: o.titulo } : {}), ...(o.nota != null ? { nota: o.nota } : {}) } : v; });
     const camposV = [{ nome: 'titulo', rotulo: 'Título', tipo: 'texto', obrigatorio: true }, { nome: 'nota', rotulo: 'Nota', tipo: 'texto_longo' }];
