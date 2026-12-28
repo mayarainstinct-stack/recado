@@ -108,11 +108,13 @@ const casos = {
   async 'cópia sem internet: arquivo/foto 404 não vira erro, outra falha vira'() {
     const s = abre(aparelho()), vistos = [];
     Object.assign(s.c, { vistos,
-      lerArquivo: async a => { if (a === 'menu/menu.json') return JSON.stringify({ itens: [{ nome: 'Agenda', arq: 'casa/nova.json', fotos: ['apagada.png', 'ruim.png'] }] }); throw Object.assign(new Error('http 404'), { status: 404 }); },
-      fotoUrl: async f => { throw Object.assign(new Error('falhou'), { status: f === 'apagada.png' ? 404 : 500 }); } });
-    s.roda("const DADOS_OK = /^casa\\//, SEM_REDE_OK = ['Agenda']; const registraErro = o => vistos.push(o);");
-    s.roda(trecho('async function guardaSaude', '\nfunction start()')); await s.roda('guardaSaude()');
-    ok(vistos.join() === 'cópia sem internet: foto ruim.png', vistos.join(' | ') || 'nada registrado');
+      lerArquivoCacheavel: async a => { if (a === 'menu/menu.json') return JSON.stringify({ itens: [{ nome: 'Agenda', arq: 'casa/nova.json', fotos: ['f/apagada.png', 'f/ruim.png'] }] }); throw Object.assign(new Error('http 404'), { status: 404 }); },
+      dadoGuarda: async () => {}, dadoLe: async () => ({ t: '{}' }), consSobeTudo: () => {}, RAW: {}, apiDe: a => a, tipoDe: () => 'image/png',
+      api: async f => ({ ok: false, status: f === 'f/apagada.png' ? 404 : 500 }), erroDe: st => Object.assign(new Error('http ' + st), { status: st }),
+      caches: { open: async () => ({ match: async () => undefined, put: async () => {} }) } });
+    s.roda("window.caches = caches; const DADOS_OK = /^casa\\//, SEM_REDE_OK = ['Agenda'], CACHE_FOTOS = 'c'; const registraErro = o => vistos.push(o); var store = { get: () => '', set: () => true };");
+    s.roda(trecho('const IMG_OFF', '\nfunction start()')); await s.roda('guardaSaude()');
+    ok(vistos.join() === 'cópia sem internet: foto f/ruim.png', vistos.join(' | ') || 'nada registrado');
   },
 
   // ---- armazenamento cheio ou bloqueado
