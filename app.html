@@ -3013,7 +3013,7 @@ function trataHashPush() {
   pushEm = Date.now(); store.set('push-conv', conv + '|' + pushEm);
   abreRespondendo(conv, h.get('foto') || '');
   if (h.get('abrir') === 'reavaliacao') setTimeout(abreReavaliacao, 900);
-  if (h.get('abrir') === 'musica') setTimeout(() => lerArquivo('menu/menu.json').then(x => JSON.parse(x).itens.find(i => i.tipo === 'musica')).then(m => { if (m) { menu.hidden = true; painel.hidden = false; pilha = []; abreItemMenu(m); } }).catch(() => {}), 900);   // fase 7 (#449): push do estúdio abre direto a tela Música   // push "Avaliação da semana feita" abre direto a avaliação, na semana mais nova; deslizar mostra as anteriores (May 19/11/2026)
+  if (h.get('abrir') === 'musica') setTimeout(() => lerArquivo('menu/menu.json').then(x => JSON.parse(x).itens.find(i => i.tipo === 'musica')).then(m => { if (m) { menu.hidden = true; painel.hidden = false; pilha = []; abreItemMenu(m); } else { registraErro('aviso: abrir Música', 'o menu veio sem a tela Música', 'formato'); showNote('Não achei a Música no Menu. Abre pelo Menu.', true); } }).catch(e => { registraErro('aviso: abrir Música', e, e && e.status); showNote('A Música não abriu (' + (e instanceof SyntaxError || e instanceof TypeError ? 'o arquivo do menu veio com defeito' : motivoCurto(e)) + '). Abre pelo Menu.', true); }), 900);   // revisão 28/12: menu.json que falha não fica mais em silêncio   // fase 7 (#449): push do estúdio abre direto a tela Música   // push "Avaliação da semana feita" abre direto a avaliação, na semana mais nova; deslizar mostra as anteriores (May 19/11/2026)
   return true;
 }
 window.addEventListener('hashchange', () => { if (token && !chaveVencida) trataHashPush(); });
@@ -3111,7 +3111,7 @@ function mostraProximoLembrete() {
     }
     lemTira(qs); esconde(); setTimeout(mostraProximoLembrete, 300); return true;
   };
-  const ver = async b => { if (!(await resolvido('Ver', b))) return; lerArquivo(conv === TRAB.arq ? 'menu/menu-trabalho.json' : 'menu/menu.json').then(x => JSON.parse(x).itens).then(its => { const m = its.find(i => h.get('t') === 'fin' ? i.tipo === 'financas' : i.tipo === 'checklist'); if (m) { menu.hidden = true; painel.hidden = false; pilha = []; if (conv === TRAB.arq) abreGrupo(pastaTrabalho(its)); abreItemMenu(m); } }).catch(e => registraErro('lembrete: abrir Ver', e)); };
+  const ver = async b => { if (!(await resolvido('Ver', b))) return; lerArquivo(conv === TRAB.arq ? 'menu/menu-trabalho.json' : 'menu/menu.json').then(x => JSON.parse(x).itens).then(its => { const m = its.find(i => h.get('t') === 'fin' ? i.tipo === 'financas' : i.tipo === 'checklist'); if (m) { menu.hidden = true; painel.hidden = false; pilha = []; if (conv === TRAB.arq) abreGrupo(pastaTrabalho(its)); abreItemMenu(m); } else { registraErro('lembrete: abrir Ver', 'o menu veio sem a tela do lembrete', 'formato'); showNote('Resposta guardada. Não achei a tela no Menu: abre pelo Menu.', true); } }).catch(e => { registraErro('lembrete: abrir Ver', e, e && e.status); showNote('Resposta guardada, mas a tela não abriu (' + (e instanceof SyntaxError || e instanceof TypeError ? 'o arquivo do menu veio com defeito' : motivoCurto(e)) + '). Abre pelo Menu.', true); }); };   // revisão 28/12: menu.json que falha avisa em vez de não abrir nada
   if (perg) {   // pergunta com 2 a 4 alternativas (#lembrete=t=pergunta&q=texto&ops=A|B|C): tocar numa grava a resposta na conversa; "Depois" mantém na fila
     bts.classList.add('pergunta'); const q = h.get('q') || 'Pergunta', ops = (h.get('ops') || '').split('|').map(x => x.trim()).filter(Boolean).slice(0, 4);
     ops.forEach(alt => { const b = bt(alt, 'rec', async () => { if (gravando) return; bts.querySelectorAll('button').forEach(x => { x.disabled = true; }); const linha = '- [' + stamp(new Date()) + '] @Lyra ' + alt + ' ⟪re: ' + q.replace(/[⟪⟫:\n]/g, ' ').slice(0, 60) + '⟫'; if (await gravaLinha(GERAL.arq, linha)) { if (await resolvido(alt, b)) showNote('Resposta enviada: ' + alt); } else { bts.querySelectorAll('button').forEach(x => { x.disabled = false; }); showNote('Não enviei (' + lemMotivo() + '). Toca de novo.', true); } }); });
@@ -3718,7 +3718,7 @@ function cabecalho({ icone: ic, sub, acao } = {}) {
 function botaoNovo(rotulo, fn, sec) { const b = elD('button', 'nv-mais' + (sec ? ' nv-mais-2' : ''), '+ ' + rotulo); b.type = 'button'; b.onclick = fn; return b; }   // botão de criar com palavra, junto da lista (mesmo desenho do "+ Música" da Música; Sigma #564: o "+" redondo sozinho não dizia o que fazia)
 function cabecalhoGenerico() { pTopo.classList.remove('proprio'); pTopo.querySelector('.p-ic')?.remove(); pTopo.querySelector('.p-acao')?.remove(); pSub.textContent = ''; pSub.hidden = true; pMais.hidden = false; }
 function desenhaTela() {
-  sincTrab(); leituraTela = {}; atualizaSeloPainel();   // v823: a tela nova começa sem selo; ele volta se algo que ela ler vier da cópia
+  sincTrab(); pcBarraSinc(); leituraTela = {}; atualizaSeloPainel();   // v823: a tela nova começa sem selo; ele volta se algo que ela ler vier da cópia
   const nAnt = desenhaTela.n || 0; desenhaTela.n = pilha.length; pCorpo.classList.remove('tela-dir', 'tela-esq');
   if (pilha.length !== nAnt && nAnt && !painel.hidden && pCorpo.firstChild && !matchMedia('(prefers-reduced-motion: reduce)').matches) {   // trocar de tela: uma empurra a outra (#110, Sigma 21:36): a velha sai pro lado oposto enquanto a nova entra
     const vai = pilha.length > nAnt ? 'tela-sai-esq' : 'tela-sai-dir', r = pCorpo.getBoundingClientRect(), g = pCorpo.cloneNode(true); g.removeAttribute('id'); g.classList.add('tela-velha', vai); g.setAttribute('aria-hidden', 'true'); g.inert = true;
@@ -3886,6 +3886,9 @@ function abreInfoConversa() {
   feed.addEventListener('touchend', e => { if (gx === null) return; const t = e.changedTouches[0], dx = t.clientX - gx, dy = t.clientY - gy; gx = null; if (dx < -70 && Math.abs(dy) < -dx * .6 && Date.now() - gt < 700) { abreMenu.click(); if (painel.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) painel.animate([{ transform: 'translateX(100%)' }, { transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.2,.8,.2,1)' }); } }, { passive: true });
   feed.addEventListener('touchcancel', () => { gx = null; }, { passive: true }); }
 abreMenu.onclick = () => {
+  if (pcBarraOn()) { pcAbreMenu(); return; }   // #337: no PC o Menu é a barra de cima com a tela aberta embaixo
+  abreMenuGrade(); };
+const abreMenuGrade = () => {
   menu.hidden = true; painel.hidden = false; pilha = []; painel.style.removeProperty('--c'); Som.pagina();
   tela('Menu', c => {
     const h = document.createElement('div'); h.className = 'p-hero'; if (FILE === TRAB.arq) { h.className = 'p-hero nx-hero'; const cb = cabNx('Simplificação', 'Trabalho', 'O seu dia de trabalho, num lugar só.'); h.append(cb); } else h.innerHTML = '<div class="logo" aria-hidden="true" style="background-image:url(' + (FILE === TRAB.arq ? '' : FOTO_GERAL) + ');background-color:' + (FILE === TRAB.arq ? '#FFFFFF' : '#0E0F12') + '"></div><div><b>' + (FILE === TRAB.arq ? 'Trabalho' : nomeApp()) + '</b><span>' + (FILE === TRAB.arq ? 'Simplificação · o dia de trabalho' : 'Atalhos da casa') + '</span></div>'; const eng = elD('button', 'p-engrenagem'); eng.type = 'button'; eng.innerHTML = icone('gear'); eng.setAttribute('aria-label', 'Configurações'); eng.onclick = abreConfig; h.append(eng); c.append(h);   // engrenagem no canto de cima, à direita (May 09/11)
@@ -3898,8 +3901,12 @@ abreMenu.onclick = () => {
     const conta = n => { uso[n] = (uso[n] || 0) + 1; try { store.set('menu-uso', JSON.stringify(uso)); } catch (e) {} };
     for (let k = 0; k < (FILE === TRAB.arq ? 6 : 15); k++) { const b = botaoGrade('', '\u00a0', '', () => {}); b.classList.add('sk-bt'); b.disabled = true; lista.append(b); }   // esqueleto do Menu: o mesmo número de azulejos no mesmo lugar, até o menu.json chegar
     // #524 (Sigma 23:09): menu que não carrega cai no reserva; no Trabalho o reserva é vazio com aviso (nada da casa no Trabalho)
-    menuComTrabalho().catch(() => [{ tipo: 'catalogo', icone: 'bag', nome: 'Catálogo', sub: 'Piscina, piso, borda, churrasqueira…' }])
-      .then(itens => {   // ordem: a que ela arrumou arrastando (fica neste aparelho); sem isso, a do menu.json (mão direita)
+    menuComTrabalho().catch(e => {   // C5 (revisão 28/12): menu que não carrega (sem cópia guardada) diz o motivo e deixa abrir de novo, em vez de virar um Menu só com "Catálogo"; a engrenagem de cima continua (Trocar chave)
+        registraErro('Menu: menu.json', e, e && e.status); if (!lista.isConnected) return null;
+        const cx = elD('div', 'p-menu-falha'), bt = elD('button', 'tela-erro-bt', 'Abrir de novo'); bt.type = 'button'; bt.style.marginTop = '14px'; bt.onclick = () => { if (pilha.length === 1 && pilha[0][0] === 'Menu') desenhaTela(); };
+        cx.append(elD('div', '', 'O Menu não carregou: ' + (e instanceof SyntaxError ? 'o arquivo do menu veio com defeito' : motivoCurto(e)) + '.' + (e && e.status === 401 ? ' Troca a chave na engrenagem aqui em cima.' : '')), bt); lista.replaceChildren(cx); return null; })
+      .then(itens => {
+        if (!itens) return;   // ordem: a que ela arrumou arrastando (fica neste aparelho); sem isso, a do menu.json (mão direita)
         if (!itens.length) { lista.replaceChildren(elD('p', 'p-menu-falha', 'O menu veio sem itens (arquivo com defeito); já ficou registrado. Abre de novo; se continuar, o menu precisa ser regravado.')); return; }
         let ordem = []; try { ordem = JSON.parse(store.get(FILE === TRAB.arq ? 'menu-ordem-trab' : 'menu-ordem') || '[]').map(n => n === 'Ideias' ? 'Tarefas' : n); } catch (e) {}   // Ideias virou Tarefas (May 16:16): a ordem que ela arrumou continua valendo
         lista.querySelectorAll('.sk-bt').forEach(x => x.remove());
@@ -3916,6 +3923,45 @@ abreMenu.onclick = () => {
 const EST_PC = { ok: ['Em ordem', '#22C55E'], atencao: ['Atenção', '#F59E0B'], investigando: ['Investigando', '#3B82F6'], peca: ['Precisa de peça', '#EF4444'] }, TOM_PC = { ok: '#22C55E', atencao: '#F59E0B', investigando: '#3B82F6', ruim: '#EF4444' };   // investigando = sem causa ainda, peça só depois do teste de graça (Sigma, 06/11/2026)
 const elD = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
 const fotoRobo = g => { const im = elD('img'); im.alt = ''; im.src = AVATAR_PAGES[g.foto] || ''; return im; };
+// #337 (May 16/11 08:27: "uma barra em cima com ícone e nome e embaixo a tela"): no PC (tela larga com mouse) o Menu da Geral é uma barra fixa no topo do painel; a tela escolhida fica aberta embaixo e trocar é um clique. Celular e tela estreita não entram aqui (pcBarraOn falso).
+const pcBarraOn = () => MODO_WEB && innerWidth >= 1280 && FILE !== TRAB.arq && !diagDeLink;
+const pcBarra = elD('nav', 'pc-barra'), pcLista = elD('div', 'pc-itens'); pcBarra.hidden = true; pcBarra.setAttribute('aria-label', 'Telas do Menu'); painel.prepend(pcBarra);
+const PC_CURTO = [[/m[aá]quina/i, 'Máquinas'], [/m[uú]sica/i, 'Música'], [/est[uú]dio/i, 'Estúdio']];   // nome curto: 15 telas cabem em 1366 px (condição 1 do Sigma)
+const PC_FICA = m => m && m.tipo !== 'pagina' && m.tipo !== 'carteirinha';   // página própria (Jogos, Máquinas) sai do app: não vira "última tela", senão o Menu jogaria pra fora toda vez
+let pcItens = null, pcCarga = null, pcAtual = '';
+const pcBt = (cls, ic, txt, dica, fn) => { const b = elD('button', 'pc-b ' + cls); b.type = 'button'; const i = elD('span', 'ic'); i.innerHTML = ic; b.append(i, elD('span', 't', txt)); b.title = dica; b.setAttribute('aria-label', dica); b.onclick = fn; return b; };
+function pcTroca(m) {   // troca de tela pela barra: desfaz os passos do histórico da tela anterior antes de abrir a nova (o voltar do navegador não acumula telas velhas)
+  if (navigator.onLine === false && !SEM_REDE_OK.includes(m.nome)) { showNote('Sem internet: abrem a Saúde, a Agenda, o Checklist e os Planos.'); return; }
+  if (!PC_FICA(m)) { abreItemMenu(m); return; }   // Jogos e Máquinas são páginas próprias: abrem por cima sem desmontar a tela atual
+  const n = history.state && history.state.painel, abre = () => { menu.hidden = true; painel.hidden = false; pilha = []; painel.style.removeProperty('--c'); abreItemMenu(m); };
+  if (!n || !pilha.length) { abre(); return; }
+  let feito = false; const vai = () => { if (feito) return; feito = true; removeEventListener('popstate', vai); abre(); };
+  pilha = []; fechandoPainel = true; addEventListener('popstate', vai); try { history.go(-n); } catch (e) { fechandoPainel = false; } setTimeout(() => { if (!feito) { fechandoPainel = false; vai(); } }, 500);
+}
+function pcBarraMonta() {
+  let ordem = []; try { ordem = JSON.parse(store.get('menu-ordem') || '[]').map(n => n === 'Ideias' ? 'Tarefas' : n); } catch (e) {}
+  const pos = n => { const i = ordem.indexOf(n); return i < 0 ? 999 : i; };
+  pcLista.replaceChildren(...pcItens.map((m, i) => [m, i]).sort((a, b) => pos(a[0].nome) - pos(b[0].nome) || a[1] - b[1]).map(([m]) => {
+    const curto = (PC_CURTO.find(([re]) => re.test(m.nome)) || [])[1] || m.nome, b = pcBt('', icDoMenu(m.nome) || icone(m.icone), curto, m.nome + (m.sub ? ': ' + maiusc(m.sub) : ''), () => pcTroca(m));
+    b.dataset.nome = m.nome; const cor = (COR_ASSUNTO.find(([re]) => re.test(m.nome)) || [])[1]; if (cor) b.style.setProperty('--c', cor); return b; }));
+  pcBarra.replaceChildren(pcBt('pc-volta', icone('back'), 'Conversas', 'Voltar para as conversas', () => { fechaPainel(); fechouPainel(); }), pcLista, pcBt('pc-cfg', icone('gear'), 'Ajustes', 'Configurações', () => { if (!pilha.some(p => p[0] === 'Configurações')) abreConfig(); }));
+}
+arrumaArrastando(pcLista, { sel: '.pc-b', aviso: 'Barra arrumada: fica assim neste computador' });   // segurar e arrastar muda a ordem, igual aos azulejos do Menu (mesma chave menu-ordem)
+function pcBarraSinc() {   // chamada a cada tela desenhada: mostra a barra, marca a tela escolhida na cor do assunto e tira a seta de voltar da raiz (condições 3 e 4)
+  const on = pcBarraOn();
+  if (on && !pcItens && !pcCarga) pcCarga = menuComTrabalho().then(its => { pcCarga = null; its = its.filter(m => m && m.nome && !m.apagado); if (!its.length) return; pcItens = its; pcBarraMonta(); if (!painel.hidden && pilha.length) pcBarraSinc(); }).catch(e => { pcCarga = null; registraErro('barra do PC: menu.json', e, e && e.status); });
+  const vis = on && !!pcItens; pcBarra.hidden = !vis; painel.classList.toggle('pc-com-barra', vis); painel.classList.toggle('pc-raiz', vis && pilha.length === 1);
+  if (vis) pcLista.querySelectorAll('.pc-b').forEach(b => { const at = b.dataset.nome === pcAtual; b.classList.toggle('on', at); if (at) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+}
+async function pcAbreMenu() {   // botão Menu no PC: abre na última tela usada (na 1ª vez, a Agenda), com a barra em cima; menu que não carrega cai na grade de sempre
+  let its; try { its = pcItens || (await menuComTrabalho()).filter(m => m && m.nome && !m.apagado); } catch (e) { its = null; }
+  if (!its || !its.length || !pcBarraOn()) { abreMenuGrade(); return; }
+  let ult = ''; try { ult = store.get('pc-ultima-tela') || ''; } catch (e) {}
+  const sr = navigator.onLine === false, serve = m => PC_FICA(m) && (!sr || SEM_REDE_OK.includes(m.nome)), m = its.find(x => x.nome === ult && serve(x)) || its.find(x => x.tipo === 'agenda' && serve(x)) || its.find(serve);
+  if (!m) { abreMenuGrade(); return; }
+  Som.pagina(); pcTroca(m);
+}
+addEventListener('resize', () => { if (!painel.hidden && pilha.length && MODO_WEB) pcBarraSinc(); });   // janela que encolhe abaixo de 1280: a barra sai e a seta de voltar volta
 // Botao de emergencia no cartao do robo (18/11/2026): grava casa/pcs/remoto/comando-<PC>.txt; o vigia do PC le em ate 1 min (formato em inst/casa/pcs/remoto/LEIA-ME.md)
 const RELIGA_PCS = { PC1: 'Orfeu', PC2: 'Nyx', PC5: 'Lyra' };   // mesmo mapa do vigia-comando.ps1; PC sem robo ali = guarda desligada
 function horaBrasilia() {
@@ -7558,7 +7604,7 @@ function abrePlanta(m) {   // planta com cara de AutoCAD (May 15:50); metade de 
       svg.addEventListener('wheel', e => { e.preventDefault(); const r = svg.getBoundingClientRect(), k = Math.max(0.6 / vb[2], Math.min((d.largura + 1.2) * 1.4 / vb[2], Math.exp(e.deltaY * 0.0015))), mx = vb[0] + (e.clientX - r.left) / r.width * vb[2], my = vb[1] + (e.clientY - r.top) / r.height * vb[3]; vb = [mx - (mx - vb[0]) * k, my - (my - vb[1]) * k, vb[2] * k, vb[3] * k]; poe(vb); }, { passive: false });   // no PC, a rodinha faz o mesmo
       svg.addEventListener('click', e => { if (arrastou) { e.stopPropagation(); e.preventDefault(); } }, true); }
     poe(vb);
-    const num = v => String(Math.round(v * 100) / 100).replace('.', ',');
+    const num = v => String(Math.round(v * 100) / 100).replace('.', ','), num2 = v => (Math.round(v * 100) / 100).toFixed(2).replace('.', ',');   // num2: cota no desenho sempre com 2 casas (3,00), igual à cadeia de fora (#451)
     const areaDe = k => k.pts ? Math.abs(k.pts.reduce((a, q, i) => { const o = k.pts[(i + 1) % k.pts.length]; return a + q[0] * o[1] - o[0] * q[1]; }, 0)) / 2 : k.w * k.h;   // em L a área é a do contorno, não a da caixa
     { const df = ns('defs'), pt = ns('pattern', { id: 'cad-grade', x: 0, y: 0, width: 1, height: 1, patternUnits: 'userSpaceOnUse' });   // v795 (#451 fase 3): grade em metros, fina a cada 0,5 m e forte a cada 1 m, acompanha o zoom
       pt.append(ns('path', { d: 'M.5 0V1M0 .5H1', class: 'cad-g1' }), ns('path', { d: 'M0 0V1M1 0V1M0 0H1M0 1H1', class: 'cad-g2' })); df.append(pt); svg.append(df, ns('rect', { x: -3, y: -3, width: d.largura + 6, height: d.altura + 6, fill: 'url(#cad-grade)', class: 'cad-grade' })); }
@@ -7628,10 +7674,10 @@ function abrePlanta(m) {   // planta com cara de AutoCAD (May 15:50); metade de 
         const livreEm = x => !d.comodos.some(o => o !== k && !o.pts && x > o.x - .05 && x < o.x + o.w + .05 && o.y < k.y + k.h && o.y + o.h > k.y), lados = (k.x + k.w / 2 < d.largura / 2 ? [true, false] : [false, true]).filter(e => livreEm(e ? k.x - 0.11 : k.x + k.w + 0.11));
         const esq = lados[0], xr = esq ? k.x - 0.11 : k.x + k.w + 0.11, cf = Math.min(0.15, k.h / 9), dxt = esq ? -0.06 : 0.06;
         if (lados.length) { linha(gq, xr, k.y + .08, xr, k.y + k.h - .08, 'cad-cota'); linha(gq, xr - .05, k.y + .08, xr + .05, k.y + .08, 'cad-cota'); linha(gq, xr - .05, k.y + k.h - .08, xr + .05, k.y + k.h - .08, 'cad-cota');
-        const tx0 = esq ? xr - .04 : xr + .04, th = ns('text', { x: tx0, y: k.y + k.h / 2, dy: esq ? '0' : '.85em', class: 'cad-cota-t', transform: 'rotate(-90 ' + tx0 + ' ' + (k.y + k.h / 2) + ')' }); th.textContent = num(k.h); gq.append(th); }   // os dois lados com cômodo encostado: sem cota de comprimento ali (fica na aba Medidas)
+        const tx0 = esq ? xr - .04 : xr + .04, th = ns('text', { x: tx0, y: k.y + k.h / 2, dy: esq ? '0' : '.85em', class: 'cad-cota-t', transform: 'rotate(-90 ' + tx0 + ' ' + (k.y + k.h / 2) + ')' }); th.textContent = num2(k.h); gq.append(th); }   // os dois lados com cômodo encostado: sem cota de comprimento ali (fica na aba Medidas)
         const yb = k.y + k.h + 0.13, aberto = !d.comodos.some(o => o !== k && !o.pts && o.y > k.y + k.h - .05 && o.y < yb + .3 && o.x < k.x + k.w && o.x + o.w > k.x);
         if (aberto) { linha(gq, k.x + .08, yb, k.x + k.w - .08, yb, 'cad-cota'); linha(gq, k.x + .08, yb - .05, k.x + .08, yb + .05, 'cad-cota'); linha(gq, k.x + k.w - .08, yb - .05, k.x + k.w - .08, yb + .05, 'cad-cota');
-          const tw = ns('text', { x: k.x + k.w / 2, y: yb, dy: '1.15em', class: 'cad-cota-t' }); tw.textContent = num(k.w); gq.append(tw); }
+          const tw = ns('text', { x: k.x + k.w / 2, y: yb, dy: '1.15em', class: 'cad-cota-t' }); tw.textContent = num2(k.w); gq.append(tw); }
       }
       if ((k.aberto || []).includes('cima')) {   // sala e cozinha são um cômodo só: sem parede entre os dois, só um tracejado fino na divisa (Sigma 10:27)
         camadas[0].append(ns('rect', { x: k.x, y: k.y - .24, width: k.w, height: .25, class: 'cad-vao' }));   // cobre também a parede do vizinho quando ela é desenhada no meio da borda (o quintal em L)
@@ -8334,6 +8380,7 @@ function abreGeralAntiga(m) {   // os dias arquivados da Geral (_geral/recados/a
   });
 }
 function abreItemMenu(m) {
+  if (!pilha.length && MODO_WEB) { pcAtual = m.nome || ''; if (PC_FICA(m) && pcBarraOn()) { try { store.set('pc-ultima-tela', pcAtual); } catch (e) {} } }   // #337: a barra do PC marca esta tela e o Menu reabre nela
   iconeTela = m.icone || ''; iconeTelaHtml = icDoMenu(m.nome || '') || iconeTelaHtml;
   if (m.donos && m.donos.length) donosTela = m.donos;   // dono da tela (e o item de dentro herda do grupo se não tiver o seu)
   painel.style.setProperty('--c', (COR_ASSUNTO.find(([re]) => re.test(m.nome)) || [])[1] || 'var(--accent)');   // a tela fica na cor do assunto, igual o azulejo dela
@@ -12254,9 +12301,9 @@ function start() {
   const semRede = navigator.onLine === false;
   if (semRede && !MODO_WEB) { document.body.classList.remove('modo-trab'); abreMenu.click(); }   // sem internet: cai direto no Menu Geral, só a Saúde funciona (May, 10/11/2026)
   else setTimeout(guardaSaude, 6000);
-  if (!start.guardando) { start.guardando = setInterval(() => { if (navigator.onLine !== false && !document.hidden) guardaSaude(); }, 15 * 60000); addEventListener('online', () => setTimeout(guardaSaude, 3000)); }   // aberto (Geral ou Trabalho): renova a cópia a cada 15 min e quando a internet volta (May, 10/11/2026)   // com internet: guarda a Saúde inteira no aparelho pra abrir sem rede
+  if (!start.guardando) { start.guardando = setInterval(() => { if (navigator.onLine !== false && !document.hidden) guardaSaude(); }, 15 * 60000); addEventListener('online', () => setTimeout(guardaSaude, 3000)); addEventListener('online', () => setTimeout(() => { if (!FILE && !MODO_WEB && token && navigator.onLine !== false) { try { Promise.resolve(abrir(ultimaConv())).catch(e => registraErro('rede voltou: abrir a Geral', e, e && e.status)); } catch (e) { registraErro('rede voltou: abrir a Geral', e); } } }, 1500)); }   // G5 (revisão 28/12): abriu sem internet e a rede voltou = a Geral carrega por trás do Menu; não fecha o painel nem troca a tela em que ela está (só entra se nenhuma conversa estiver aberta)   // aberto (Geral ou Trabalho): renova a cópia a cada 15 min e quando a internet volta (May, 10/11/2026)   // com internet: guarda a Saúde inteira no aparelho pra abrir sem rede
   // sem o "volta onde tava": reabria as telas sozinho e jogava a May pra outro lugar (May 14/11 01:37: "desliga")
-  if (!veioDoPush && !semRede) { if (MODO_WEB) mostraLista(); else abrir(ultimaConv()).then(() => { if (CFG.telaInicial === 'menu' && painel.hidden && !abreMenu.hidden) abreMenu.click(); }).catch(() => {}); }   // celular: Trabalho no horário de trabalho, senão Geral
+  if (!veioDoPush && !semRede) { if (MODO_WEB) mostraLista(); else Promise.resolve().then(() => abrir(ultimaConv())).catch(e => registraErro('abertura: carregar a conversa', e, e && e.status)).then(() => { if (CFG.telaInicial === 'menu' && painel.hidden && !abreMenu.hidden) abreMenu.click(); }).catch(e => registraErro('abertura: abrir no Menu', e)); }   // C6 (revisão 28/12): "ao abrir, ir pro Menu" vale também quando a conversa falha ao carregar   // celular: Trabalho no horário de trabalho, senão Geral
   if (!MODO_WEB && !veioDoPush) abreTreinoSeHora();   // na hora da academia, abre direto no treino de hoje (não se veio de notificação)
   // Conversa aberta: busca a cada 4 s (com 304 quase de graça); lista de conversas: a cada 15 s; status: 45-60 s (só com a página na tela).
   // Parado: chave vencida (401), limite do GitHub até o reset, GitHub fora (5xx) por 30 s.
