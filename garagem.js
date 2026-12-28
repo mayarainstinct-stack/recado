@@ -748,6 +748,9 @@ window.abreGaragem = function (m) {
     cabecalho({ icone: 'car', sub: 'Oficina da May' });
     const portao = elD('div', 'gr-portao'), pl = elD('div', 'gr-portao-placa', 'Garagem'); portao.append(pl, elD('span', 'gr-portao-puxa')); c.append(portao);
     const t0 = Date.now(); let d;
+    // "Reduzir movimento" desliga as animações (base.css): sem animationend o portão ficava na frente pra sempre. Nesse caso sai direto; no normal, há um prazo de segurança
+    const semMov = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const sobePortao = () => { if (semMov) return portao.remove(); portao.classList.add('gr-sobe'); portao.addEventListener('animationend', () => portao.remove(), { once: true }); setTimeout(() => portao.remove(), 1200); };
     let erroD = null, erroL = null;   // P5-9: a causa de não abrir fica guardada e vira aviso (antes: qualquer falha era "confere a internet", e os lançamentos sumiam calados)
     try { d = JSON.parse(await lerArquivo(arq)); } catch (e) { d = null; erroD = e; }
     let lanc = ''; try { lanc = await lerArquivo(ARQ_LANC); } catch (e) { lanc = ''; if (!(e && e.status === 404)) erroL = e || {}; }   // 404 = ainda não existe lançamento: sem aviso
@@ -777,11 +780,12 @@ window.abreGaragem = function (m) {
       let tq = 0; pager.addEventListener('scroll', () => { cancelAnimationFrame(tq); tq = requestAnimationFrame(() => { const w = pager.clientWidth || 1; ativa(Math.round(pager.scrollLeft / w)); }); }, { passive: true });
       ativa(0);
       const sobe = () => { aberto = true; const i = atual; atual = -1; ativa(i); if (document.body.classList.contains('web') && innerWidth >= 1280) pgs.forEach(p => p.classList.add('gr-no-ar')); };   // no PC as 3 vagas aparecem juntas: todas sobem o elevador e giram o odômetro (Sigma #334)
-      portao.addEventListener('animationend', () => { portao.remove(); }, { once: true });
-      setTimeout(() => { if (!c.isConnected) return; portao.classList.add('gr-sobe'); setTimeout(sobe, 620); }, Math.max(0, 450 - (Date.now() - t0)));
+      if (semMov) { portao.remove(); sobe(); return; }
+      setTimeout(() => { if (!c.isConnected) return; sobePortao(); setTimeout(sobe, 620); }, Math.max(0, 450 - (Date.now() - t0)));
       return;
     }
-    setTimeout(() => { portao.classList.add('gr-sobe'); portao.addEventListener('animationend', () => portao.remove(), { once: true }); }, 300);
+    if (semMov) return portao.remove();
+    setTimeout(sobePortao, 300);
   });
 };
 })();
