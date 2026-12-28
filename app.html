@@ -9230,7 +9230,7 @@ function abrePlanos(m) {   // Planos desenhado (#211, May 11/11 e 12/11 22:07-22
       return [...m.values()].map(l => Object.assign(l, { n: l.vs.length, foi: l.vs.every(passou), misto: l.vs.some(passou) && !l.vs.every(passou), aoTocar: () => l.vs.length === 1 ? abreV(l.vs[0]) : edEscolhe(l.nome + ': qual viagem?', l.vs.map(v => [v.id, v.nome + ' · ' + (passou(v) ? 'foi ' + quandoV(v) : quandoV(v) || 'sem data')])).then(id => { const v = l.vs.find(x => x.id === id); if (v) abreV(v); }) })); };
     const vistaMapa = {};
     const comTx = v => { const n = String(v.com || '').trim(); return n ? 'com ' + n : 'sozinha'; };
-    const cartaoViagem = (v, foi) => { const f = feitosV(v), t = itensV(v), fotos = (v.lembrancas || []).filter(l => !l.apagado), k = placa(v.nome || '', foi && fotos.length ? fotos.length + (fotos.length === 1 ? ' foto' : ' fotos') : v.listas.length + ' listas pra levar e conferir', foi ? 'Foi ' + quandoV(v) : (quandoV(v) || 'Sem data'), quem(v.com).map(n => (v.chibis || {})[n] || n), f == null || !t || foi ? null : barra(f, t), foi ? 'passou' : '', v.arte); k.querySelector('.pl2-top > div').append(elD('span', 'pl2-com', comTx(v)));   // quem foi junto escrito no cartão (May 13/11 13:51)
+    const cartaoViagem = (v, foi) => { const f = feitosV(v), t = itensV(v), fotos = (v.lembrancas || []).filter(l => !l.apagado), k = placa(v.nome || '', foi && fotos.length ? fotos.length + (fotos.length === 1 ? ' foto' : ' fotos') : !v.listas.length ? 'Sem lista ainda' : v.listas.length + (v.listas.length === 1 ? ' lista' : ' listas') + ' pra levar e conferir', foi ? 'Foi ' + quandoV(v) : (quandoV(v) || 'Sem data'), quem(v.com).map(n => (v.chibis || {})[n] || n), f == null || !t || foi ? null : barra(f, t), foi ? 'passou' : '', v.arte); k.querySelector('.pl2-top > div').append(elD('span', 'pl2-com', comTx(v)));   // quem foi junto escrito no cartão (May 13/11 13:51)
     if (foi && fotos.length) { const capa = elD('div', 'pl2-pilha'); fotos.slice(0, 3).forEach((l, i) => { const p = elD('span', 'pl2-polaroide mini'), im = elD('img'); im.alt = ''; im.loading = 'lazy'; p.style.setProperty('--gira', [-7, 4, -1][i] + 'deg'); p.append(im); fotoUrl(l.foto).then(u => { im.src = u; }).catch(() => p.remove()); capa.append(p); }); const ab = elD('button', 'pl2-abre-album', 'Abrir o álbum · ' + fotos.length + (fotos.length === 1 ? ' foto' : ' fotos')); ab.type = 'button'; capa.append(ab); k.append(capa); }   // capa do álbum: 3 polaroides empilhadas (May 13/11 16:19: "num álbum bonito, não só jogadas")
     const lap = elD('button', 'pl2-lapis'); lap.type = 'button'; lap.innerHTML = icone('pen'); lap.setAttribute('aria-label', 'Editar viagem'); lap.onclick = e => { e.stopPropagation(); formV(v); }; k.querySelector('.pl2-top').append(lap);   // tudo editável no app: nome, quando, com quem, cidade e ponto no mapa
     k.classList.add('toca'); k.onclick = () => abreV(v); return k; };
@@ -9509,9 +9509,19 @@ function abreViagem(v) {
     if (arteD) { const fig = document.createElement('div'), im = document.createElement('img'); fig.className = 'pl2-arte v-arte'; im.alt = ''; im.src = arteD + '?v=' + encodeURIComponent(VERSAO); fig.append(im); c.append(fig); }   // a arte da viagem no topo, igual ao cartão (May 17/11: "dentro de viagens tem q ser mais bonitinho")
     if (v.resumo) { const r = document.createElement('div'); r.className = 'p-texto'; r.textContent = v.resumo; c.append(r); }
     const lista = document.createElement('div'); lista.className = 'p-lista'; c.append(lista);
-    v.listas.forEach(l => lista.append(botao(l.icone, semHojeFalso(l.nome), marcados(v, l).size + ' de ' + totalItens(l) + ' feitos · ' + semHojeFalso(l.sub || ''), () => abreChecklist(v, l))));
+    v.listas.forEach(l => lista.append(botao(l.icone, semHojeFalso(l.nome), marcados(v, l).size + ' de ' + totalItens(l) + ' feitos' + (l.sub ? ' · ' + semHojeFalso(l.sub) : ''), () => abreChecklist(v, l))));
     (v.hospedagens || []).forEach(h => { if ((h.opcoes || []).length) lista.append(botao(h.icone || '🏠', h.nome, h.opcoes.length + ' opções · ' + (h.sub || ''), () => abreHospedagem(h))); });   // onde ficar com foto, preço e link (May 19/11/2026: "com fotos e tal", "hoteis e sugestoes em viagens com preço e tudo")
     if ((v.lugares || []).length) lista.append(botao(v.lugares_icone || '📍', v.lugares_nome || 'Lugares e contatos', v.lugares.length + ' lugares · ligar, mapa e regras', () => abreLugares(v)));
+    // P5-23 (28/12): viagem lançada pelo app abria em branco. Sem lista montada pelos robôs, ela cria a lista aqui ("+ Lista") e lança os itens dentro dela, com o mesmo "+ Item" do Pós-cirurgia (do_app liga o lançar/editar no abreChecklist). Viagem com lista dos robôs fica como era
+    if (v._arq && v.listas.every(l => l.do_app)) {
+      const minha = pilha[pilha.length - 1], id = 'l-' + Date.now().toString(36);   // id criado uma vez: repetir o Guardar não duplica
+      if (!lista.children.length) c.append(elD('p', 'p-nota', 'Ainda sem lista. Cria uma e lança o que levar.'));
+      c.append(botaoNovo('Lista', () => edFormulario({ titulo: 'Lista nova', campos: [{ nome: 'nome', rotulo: 'Nome da lista', tipo: 'texto', obrigatorio: true }], aoSalvar: async f => {
+        const nova = { id, nome: f.nome, do_app: true, criado: edAgora(), grupos: [{ nome: 'Itens', itens: [] }] };
+        if (!(await gravaJson(v._arq, dd => { const vv = achou((dd.viagens || []).find(x => x.id === v.id)); if (!Array.isArray(vv.listas)) vv.listas = []; if (!vv.listas.some(x => x.id === id)) vv.listas.push(nova); }, 'Lista nova pelo app', null))) throw { avisa: msgGrava('guardar') + ' O que você escreveu continua aqui.' };
+        if (!v.listas.some(x => x.id === id)) v.listas.push(nova); if (pilha[pilha.length - 1] === minha) desenhaTela();
+      } }), true));
+    }
   });
 }
 // Onde ficar (May 19/11/2026): viagens.json > viagem.hospedagens = [{ nome, sub, nota, noites, opcoes: [{ grupo, nome, tipo, bairro, quartos, nota, total, foto, link, obs }] }]; cada cartão abre o anúncio
@@ -9559,7 +9569,7 @@ function abreLugares(v) {
 }
 function abreChecklist(v, l) {
   tela(semHojeFalso(l.nome), c => {
-    const feitos = marcados(v, l); let total = totalItens(l); const ehTreino = v._arq === 'menu/treino.json', editavel = ehTreino || v._arq === 'menu/pos-cirurgia.json', NOME_IT = ehTreino ? 'exercício' : 'item', NOME_IT_M = ehTreino ? 'Exercício' : 'Item';   // Pós-cirurgia também lança, edita e apaga (Sigma #151, 12/11/2026)
+    const feitos = marcados(v, l); let total = totalItens(l); const ehTreino = v._arq === 'menu/treino.json', editavel = ehTreino || v._arq === 'menu/pos-cirurgia.json' || !!l.do_app, NOME_IT = ehTreino ? 'exercício' : 'item', NOME_IT_M = ehTreino ? 'Exercício' : 'Item';   // Pós-cirurgia também lança, edita e apaga (Sigma #151, 12/11/2026)
     const prog = document.createElement('p'); prog.className = 'p-nota';
     let conta = () => { prog.innerHTML = ''; prog.append(document.createTextNode(feitos.size + ' de ' + total + ' feitos')); if (feitos.size === total) { const ok = document.createElement('span'); ok.innerHTML = ' ' + icone('check'); ok.style.color = 'var(--accent)'; prog.append(ok); } };
     const barraP = document.createElement('div'); barraP.className = 'trilho-prog p-barra'; const barraI = document.createElement('i'); barraP.append(barraI);   // barra de progresso igual à do cartão da viagem (May 17/11: "mais bonitinho")
