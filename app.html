@@ -1587,20 +1587,29 @@ function render(items, manterPosicao) {
   mostraFixa(items, fixasI);
   recolocaPendentes();
   if (firstNew === items.length && !manterPosicao && !feed.dataset.jaAbriu) { feed.dataset.jaAbriu = '1'; feed.classList.add('chegando'); setTimeout(() => feed.classList.remove('chegando'), 1200); }
-  if (!pertoDoFim && shown > 0 && items.length > shown) { novasLaEmCima += items.length - shown; desceQtd.textContent = novasLaEmCima; desceQtd.hidden = false; }
+  // F11 M3: com o Menu, um popup ou foto por cima ela não vê o que chega: a tela não desce sozinha, o contador conta e a marca de visto espera
+  const coberta = conversaCoberta(), novas = shown > 0 && items.length > shown;
+  if ((!pertoDoFim || coberta) && novas) { novasLaEmCima += items.length - shown; desceQtd.textContent = novasLaEmCima; desceQtd.hidden = false; }
+  if (coberta && novas) { grudado = false; desce.hidden = false; }
   if (shown >= 0 && items.slice(firstNew).some(x => x.from !== 'may')) Som.chegou();   // chegou recado de alguém: uma gota
   shown = items.length;
   // só desce sozinho na primeira carga ou se ela já estava no fim; senão o balão que ela lia fica no mesmo lugar
-  if (primeira || (pertoDoFim && !manterPosicao)) feed.scrollTop = feed.scrollHeight;
+  if (primeira || (pertoDoFim && !manterPosicao && !coberta)) feed.scrollTop = feed.scrollHeight;
   else {
     const a = ancI !== null && feed.querySelector('.msg[data-i="' + ancI + '"]');
     feed.scrollTop = a ? feed.scrollTop + a.getBoundingClientRect().top - topoFeed - ancY : feed.scrollHeight - feed.clientHeight - distFim;
   }
-  if (document.visibilityState === 'visible' && FILE) {
-    store.set(vistoKey(FILE), JSON.stringify(marcaDe(items[items.length - 1])));
-    const c = conversas.find(x => x.arq === FILE);   // no PC a lista fica do lado: tira a bolinha na hora, sem esperar a próxima busca
-    if (c && c.nao) { c.nao = 0; if (largo()) desenhaLista(); }
-  }
+  marcaVisto();
+}
+const conversaCoberta = () => !painel.hidden || !!camadaDeCima();
+// Visto = só o que apareceu na tela dela: conversa à mostra, sem nada por cima e no fim. Chamada de novo quando o que cobria sai ou ela rola até o fim.
+function marcaVisto() {
+  if (document.visibilityState !== 'visible' || !FILE || renderArq !== FILE || !renderItens || !renderItens.length || feed.hidden) return;
+  if (feed.scrollHeight - feed.scrollTop - feed.clientHeight >= 120 || conversaCoberta()) return;
+  const marca = JSON.stringify(marcaDe(renderItens[renderItens.length - 1]));
+  if (store.get(vistoKey(FILE)) !== marca) store.set(vistoKey(FILE), marca);
+  const c = conversas.find(x => x.arq === FILE);   // no PC a lista fica do lado: tira a bolinha na hora, sem esperar a próxima busca
+  if (c && c.nao) { c.nao = 0; if (largo()) desenhaLista(); }
 }
 
 const syncEl = document.getElementById('statusbar');
@@ -3499,6 +3508,7 @@ feed.addEventListener('scroll', () => {
   grudado = dist < 120;
   desce.hidden = !longe;
   if (!longe) { novasLaEmCima = 0; desceQtd.hidden = true; }
+  marcaVisto();
 });
 desce.onclick = () => { irProFim(); novasLaEmCima = 0; desceQtd.hidden = true; };
 function irProFim() { requestAnimationFrame(() => feed.scrollTo({ top: feed.scrollHeight, behavior: 'smooth' })); }
@@ -4176,6 +4186,10 @@ function voltarNaCamada(el) {
   if (bt && !bt.disabled) bt.click();
 }
 // POPUP-BASE fim
+// F11 M3: o Menu fechou, o popup ou a foto saiu, ou ela voltou pro app: o que agora está na tela passa a contar como visto
+new MutationObserver(() => marcaVisto()).observe(painel, { attributes: true, attributeFilter: ['hidden'] });
+new MutationObserver(() => marcaVisto()).observe(document.body, { childList: true });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) marcaVisto(); });
 addEventListener('popstate', () => {   // voltar do navegador (deslizar da borda) = o mesmo voltar do app
   ultimoPop = Date.now();
   if (fechandoPainel) { fechandoPainel = false; return; }
