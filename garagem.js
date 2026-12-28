@@ -626,7 +626,7 @@ function diario(v, lanca, edita) {
 const hojeBr = () => stamp(new Date()).slice(0, 10);
 function folhaLancar(raiz, v, tipo0, item0, grava, depois) {   // o formulário do "+": manutenção, abastecimento ou troca de óleo
   const fo = elD('div', 'gr-folha'), f = elD('div', 'gr-form'), h = elD('h4', null, 'Lançar · ' + v.nome), x = elD('button', null, '×'); x.type = 'button'; x.setAttribute('aria-label', 'Fechar'); h.append(x);
-  const fecha = () => fo.remove(); x.onclick = fecha;
+  let p; const fecha = () => p.fecha(); x.onclick = () => p.fecha('x');   // p nasce no fim, quando a folha está montada
   const tipos = elD('div', 'gr-fases'); let t = tipo0 === 'feito' ? 'manutencao' : tipo0;
   const campos = elD('div'); campos.style.cssText = 'display:flex;flex-direction:column;gap:10px';
   const campo = (rot, el) => { const lb = elD('label', null, rot); lb.append(el); return lb; };
@@ -635,7 +635,6 @@ function folhaLancar(raiz, v, tipo0, item0, grava, depois) {   // o formulário 
   const erro = elD('p', 'gr-erro'), ok = elD('button', 'gr-ok', 'Lançar'); ok.type = 'button';
   let F = {}, veio = '';
   const retrato = () => Object.values(F).map(c => c.value).join('\u0001');
-  fo.addEventListener('click', e => { if (e.target === fo && retrato() === veio) fecha(); });   // D1 (28/12): com algo alterado o toque fora não fecha (o X descarta)
   const monta = () => {
     [...tipos.children].forEach((b, i) => b.classList.toggle('on', ['manutencao', 'abastecimento', 'uso', 'oleo'][i] === t));
     F = {}; campos.replaceChildren(); erro.textContent = '';
@@ -671,7 +670,9 @@ function folhaLancar(raiz, v, tipo0, item0, grava, depois) {   // o formulário 
     if (await gravaGar(v, lista, arr => poeItem(arr, lista, obj), 'Garagem: lançado pelo app', true)) { fecha(); depois(t); }
     else { ok.disabled = false; ok.textContent = 'Lançar'; erro.textContent = msgGrava('lançar') + ' O que você escreveu continua aqui.'; }
   };
-  f.append(h, tipos, campos, erro, ok); fo.append(f); raiz.append(fo);
+  f.append(h, tipos, campos, erro, ok); fo.append(f);
+  const mexido = () => retrato() !== veio;   // v866: a casca é a mesma; X, toque fora, Esc, voltar, puxar e a saída vêm do abrePopup
+  p = abrePopup({ casca: { ov: fo, card: f }, em: raiz, sujo: m => m === 'voltar' ? !!textoEscrito(fo) : mexido(), trava: m => m === 'fora' && mexido() });   // D1 (28/12): com algo alterado o toque fora não fecha (o X descarta)
 }
 function pagina(v, i, tot, raiz) {
   const cor = corOk(v.cor), pg = elD('article', 'gr-pag'); pg.style.setProperty('--v', cor); pg.setAttribute('aria-label', v.nome);
