@@ -1,8 +1,8 @@
 // Service worker dos Recados: notificação push, abrir sem internet e versão inteira de uma vez. Histórico: docs/HISTORICO-SW.md
-// v864 Registro de erros: só a marca de enviado não caber não gera relato a mais; linha estragada no registro não derruba mais o relato; app 2026-12-28.864, 28/12/2026.
+// v865 Procurar na conversa (lupa no topo); agenda e datas com seletor de dia; Responder no menu do balão; campos sem zoom no iPhone; app abre mais leve; avisos com a causa; app 2026-12-28.865, 28/12/2026.
 // Versao deste sw.js = a do app.html (meta app-versao). Subir junto TODA vez: o nome do cache das paginas leva a versao, e e isso que
 // faz app.html, base.css e scripts da MESMA versao sairem juntos (v824).
-const VERSAO = '2026-12-28.864';
+const VERSAO = '2026-12-28.865';
 const CACHE_PAGINAS = 'recados-paginas-' + VERSAO;   // so este prefixo e apagado ao ativar; dados, fotos e estaticos (outros nomes) ficam
 const PREFIXO_PAGINAS = 'recados-paginas-';
 const PAGINAS_BASE = ['./', 'index.html', 'app.html', 'manifest.json', 'jogos.html', 'maquinas.html'];   // jogos e maquinas entram ja na instalacao: abrem sem internet logo depois de uma publicacao
