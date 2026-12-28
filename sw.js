@@ -70,7 +70,7 @@ self.addEventListener('fetch', e => {
       return r;
     });
     e.waitUntil(rede.catch(err => { reg('rede ' + u.pathname, err); }));
-    e.respondWith(caches.open(CACHE_PAGINAS).then(c => c.match(chave)).then(salvo => {
+    e.respondWith(caches.open(CACHE_PAGINAS).then(c => c.match(chave)).catch(err => { reg('cópia ' + u.pathname, err); return null; }).then(salvo => {
       // sem cópia guardada: armazenamento com defeito não pode impedir a página de abrir; erro de rede continua sendo erro
       if (!salvo) return rede.catch(err => veio && !/^(TypeError|AbortError|NetworkError)$/.test(err && err.name) ? veio : Response.error());
       if (casca) return salvo;
