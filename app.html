@@ -2598,6 +2598,14 @@ let micStream = null, micSolta = null;
 const sessaoAudio = t => { try { if (navigator.audioSession) navigator.audioSession.type = t; } catch (e) {} };   // 'ambient' respeita o volume zero mas NÃO grava no iOS: pra gravar vira 'play-and-record' e volta pra 'ambient' ao soltar o microfone
 function soltaMicStream() { clearTimeout(micSolta); if (micStream) micStream.getTracks().forEach(t => t.stop()); micStream = null; sessaoAudio('ambient'); }
 const midiaTocando = new Set(), midiaVolta = () => { midiaTocando.forEach(x => { if (x.paused || x.ended) midiaTocando.delete(x); }); if (!midiaTocando.size && !micStream) sessaoAudio('ambient'); };   // Hermes 25/11 17:57: 'ambient' segue a chave de silencioso e o vídeo tocava mudo; vídeo e áudio que ela manda tocar vão em 'playback' e voltam pra 'ambient' quando param
+// v862: resume() recusado ("Failed to start the audio device") era erro solto na tela. Uma vez por som e por abertura do app, com o
+// que prova a causa (o registro corta em 220 letras: as medidas vêm primeiro).
+const somRegistrado = new Set();
+function somFalhou(qual, ac, e) {
+  if (somRegistrado.has(qual)) return; somRegistrado.add(qual);
+  registraErro('som: ' + qual, 'áudio não abriu (estado=' + (ac ? ac.state : 'sem') + ' sessao=' + ((navigator.audioSession && navigator.audioSession.type) || 'sem') + ' mic=' + (micStream ? 'aberto' : 'fechado') + ' tocando=' + midiaTocando.size + '): ' + ((e && e.message) || e));
+}
+function retomaSom(ac, falhou) { if (ac.resume) Promise.resolve(ac.resume()).catch(falhou); }
 const midiaMarca = x => { if (x.muted || micStream || midiaTocando.has(x)) return; midiaTocando.add(x); sessaoAudio('playback'); x.addEventListener('pause', midiaVolta); x.addEventListener('ended', midiaVolta); };
 { const tocaOrig = HTMLMediaElement.prototype.play; HTMLMediaElement.prototype.play = function () { midiaMarca(this); const r = tocaOrig.apply(this, arguments); if (r && r.catch) r.catch(midiaVolta); return r; }; document.addEventListener('play', e => { if (e.target instanceof HTMLMediaElement) midiaMarca(e.target); }, true); }   // play() do código e o play dos controles do próprio vídeo
 async function pegaMic() {
@@ -3196,7 +3204,9 @@ const Som = (() => {
   const ligado = () => store.get('som') !== 'off';
   const abre = () => { if (!ligado() || midiaTocando.size || micStream) return null; try {   // vídeo ou áudio tocando: sem gota, trocar a sessão pra 'ambient' pausava o vídeo no iPhone (May 25/11 21:31)
     if (navigator.audioSession) try { navigator.audioSession.type = 'ambient'; } catch (e) {}   // respeita o silencioso e o volume do iPhone (May 09/11)
-    ctx = ctx || new (window.AudioContext || window.webkitAudioContext)(); if (ctx.state === 'suspended') ctx.resume(); } catch (e) { return null; } return ctx; };
+    ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
+    const c = ctx; if (c.state === 'suspended') retomaSom(c, e => { somFalhou('interface', c, e); if (ctx === c) { ctx = null; Promise.resolve(c.close()).catch(x => somFalhou('interface: fechar', c, x)); } });   // preso em falha: o próximo toque cria outro
+  } catch (e) { somFalhou('interface', ctx, e); return null; } return ctx; };
   ['pointerdown', 'keydown'].forEach(ev => document.addEventListener(ev, () => abre(), { once: true, passive: true }));   // o celular só libera o som depois do 1º toque
   const vari = () => 1 + (Math.random() - .5) * .06;
   const ruido = (c, dur) => { const b = c.createBuffer(1, Math.ceil(c.sampleRate * dur), c.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; const n = c.createBufferSource(); n.buffer = b; return n; };
@@ -6156,8 +6166,13 @@ function abreMusica(m) {
       const bp = ac.createBiquadFilter(), ng = ac.createGain(); bp.type = 'bandpass'; bp.frequency.value = f * 1.5; bp.Q.value = 3; ng.gain.value = 0.5; n.buffer = b; n.connect(bp); bp.connect(ng); ng.connect(g); n.start(t);
     };
     const paraMetro = () => { if (!som) return; clearInterval(som.timer); const ac = som.ac; som = null; try { ac.close(); } catch (e) {} sessaoAudio('ambient'); if (wl) { wl.release().catch(() => {}); wl = null; } };
-    const tocaMetro = () => { const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return false; paraMetro(); sessaoAudio('playback'); const ac = new AC(), gain = ac.createGain(); gain.gain.value = MET.vol; gain.connect(ac.destination); if (ac.resume) ac.resume();   // playback: toca mesmo com a chave do silencioso
+    const SEM_SOM = ' não abriu o som. Encerra ligação ou outro app com áudio e toca em ';
+    const tocaMetro = aoFalhar => { const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return false; paraMetro(); sessaoAudio('playback');   // playback: toca mesmo com a chave do silencioso
+      const falhou = (ac, e) => { somFalhou('metrônomo', ac, e); paraMetro(); sessaoAudio('ambient'); showNote('O metrônomo' + SEM_SOM + 'Iniciar de novo. Se continuar, fecha o Recados e abre.', true); if (aoFalhar) aoFalhar(); };
+      let ac = null, gain; try { ac = new AC(); gain = ac.createGain(); } catch (e) { falhou(ac, e); if (ac) Promise.resolve(ac.close()).catch(x => somFalhou('metrônomo: fechar', ac, x)); return true; }
+      gain.gain.value = MET.vol; gain.connect(ac.destination);
       som = { ac, gain, prox: ac.currentTime + 0.06, batida: 0, fila: [] }; const eu = som;
+      retomaSom(ac, e => { if (som === eu) falhou(ac, e); });   // já parado (ela tocou em Parar antes) não é falha
       const agenda = () => { if (som !== eu) return; while (eu.prox < ac.currentTime + 0.12) { const b = eu.batida; clave(ac, gain, eu.prox, b === 0 ? 2 : MET.comp === 6 && b === 3 ? 1 : 0); eu.fila.push({ t: eu.prox, b }); eu.prox += 60 / MET.bpm; eu.batida = (b + 1) % MET.comp; } };
       eu.timer = setInterval(agenda, 25); agenda(); try { if (navigator.wakeLock) navigator.wakeLock.request('screen').then(w => { wl = w; }).catch(() => {}); } catch (e) {} return true; };
     const paraOuvido = () => { if (!ouvido) return; clearInterval(ouvido.timer); try { ouvido.ac.close(); } catch (e) {} ouvido = null; soltaMicStream(); };
@@ -6492,7 +6507,7 @@ function abreMusica(m) {
           vol.type = 'range'; vol.min = 0; vol.max = 100; vol.value = Math.round(MET.vol * 100); vol.className = 'tp-rg'; vol.setAttribute('aria-label', 'Volume'); vol.oninput = () => { MET.vol = vol.value / 100; if (som) som.gain.gain.setTargetAtTime(MET.vol, som.ac.currentTime, 0.02); guardaMet(); };
           const toques = []; const tap = elD('button', 'tp-bt sec', 'Toca no ritmo'); tap.type = 'button'; tap.onclick = () => { const t = performance.now(); if (toques.length && t - toques[toques.length - 1] > 2000) toques.length = 0; toques.push(t); if (toques.length > 5) toques.shift(); if (toques.length > 1) poeBpm(60000 / ((toques[toques.length - 1] - toques[0]) / (toques.length - 1))); };
           const estado = () => { lig.textContent = som ? 'Parar' : 'Iniciar'; lig.className = 'tp-bt ' + (som ? 'fim' : 'rec'); w.classList.toggle('rodando', !!som); };
-          lig.type = 'button'; lig.onclick = () => { if (som) paraMetro(); else if (!tocaMetro()) showNote('Este aparelho não toca o metrônomo.', true); estado(); };
+          lig.type = 'button'; lig.onclick = () => { if (som) paraMetro(); else if (!tocaMetro(estado)) showNote('Este aparelho não toca o metrônomo.', true); estado(); };
           const pisca = () => { if (!w.isConnected) return paraMetro(); if (som) { const ac = som.ac; let ult = null; while (som.fila.length && som.fila[0].t <= ac.currentTime) ult = som.fila.shift(); if (ult) [...luz.children].forEach((el, i) => { el.classList.toggle('bate', i === ult.b); if (i === ult.b && !reduz && el.animate) el.animate([{ transform: 'scale(1.35)' }, { transform: 'scale(1)' }], { duration: Math.min(180, 30000 / MET.bpm), easing: 'ease-out' }); }); } else [...luz.children].forEach(el => el.classList.remove('bate')); requestAnimationFrame(pisca); };
           const bts = elD('div', 'tp-bts'); bts.append(lig, tap);
           w.append(luz, bpmL, rg, elD('small', 'tm-pr-rot', 'Compasso'), cps, elD('small', 'tm-pr-rot', 'Volume'), vol, bts, aviso); poeBpm(MET.bpm); comps(); luzes(); estado(); miolo.append(w); requestAnimationFrame(pisca);
@@ -6508,7 +6523,9 @@ function abreMusica(m) {
           lig.type = 'button'; lig.onclick = async () => { if (ouvido) { paraOuvido(); estado(); return; } msg.hidden = true;
             if (!navigator.mediaDevices) { msg.textContent = 'Este navegador não abre o microfone. Abre pelo ícone da tela de início.'; msg.hidden = false; return; }
             let st; try { st = await pegaMic(); } catch (e) { soltaMicStream(); msg.textContent = e && e.name === 'NotAllowedError' ? 'Microfone bloqueado. Libera em Ajustes → Apps → Safari → Microfone (Permitir).' : 'O microfone não abriu (' + ((e && e.name) || 'erro') + ').'; msg.hidden = false; hz.textContent = 'Sem microfone'; msg.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); return; }
-            const ac = new (window.AudioContext || window.webkitAudioContext)(), an = ac.createAnalyser(); an.fftSize = 2048; ac.createMediaStreamSource(st).connect(an); if (ac.resume) ac.resume(); const buf = new Float32Array(an.fftSize), ult = [];
+            let ac = null, an; const falhou = e => { somFalhou('afinador', ac, e); paraOuvido(); soltaMicStream(); if (ac && ac.state !== 'closed') Promise.resolve(ac.close()).catch(x => somFalhou('afinador: fechar', ac, x)); estado(); msg.textContent = 'O afinador' + SEM_SOM + 'Ligar o afinador de novo. Se continuar, fecha o Recados e abre.'; msg.hidden = false; msg.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); };
+            try { ac = new (window.AudioContext || window.webkitAudioContext)(); an = ac.createAnalyser(); an.fftSize = 2048; ac.createMediaStreamSource(st).connect(an); } catch (e) { falhou(e); return; }
+            retomaSom(ac, e => { if (ouvido && ouvido.ac === ac) falhou(e); }); const buf = new Float32Array(an.fftSize), ult = [];
             ouvido = { ac, timer: setInterval(() => { if (!w.isConnected) return paraOuvido(); an.getFloatTimeDomainData(buf); const f = alturaDe(buf, ac.sampleRate); if (f > 60 && f < 1400) { ult.push(f); if (ult.length > 5) ult.shift(); mostra([...ult].sort((a, b) => a - b)[ult.length >> 1]); } else if (f < 0) ult.length = 0; }, 90) }; estado(); };
           w.append(nota, hz, mostr, diz, elD('small', 'tm-pr-rot', 'Corda'), cds, lig, msg); pintaC(); estado(); miolo.append(w);
         };
