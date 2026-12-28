@@ -363,11 +363,16 @@ function antesDepois(v) {
   const poe = p => { p = Math.max(0, Math.min(100, p)); ad.style.setProperty('--x', p + '%'); inp.value = Math.round(p); };
   arrasta(ad, poe);
   inp.addEventListener('input', () => poe(+inp.value));
-  const carrega = (img, cam) => cam ? fotoUrl(cam).then(u => new Promise((ok, erro) => { img.onload = ok; img.onerror = erro; img.src = u; })) : Promise.reject();
+  const carrega = (img, cam) => cam ? fotoUrl(cam).then(u => new Promise((ok, erro) => { img.onload = ok; img.onerror = () => erro({ imagem: true }); img.src = u; })) : Promise.reject({ semFoto: true });
+  const de = elD('button', 'tela-erro-bt', 'Abrir de novo'); de.type = 'button'; de.style.cssText = 'margin-top:10px;color:#1E1F23'; let tokAD = 0;   // P5-30 (28/12): a falha diz a causa de verdade (antes era sempre "Confere a internet", até com a chave vencida ou a foto apagada) e "não tem a foto" deixou de ser "não abriu"
   const ordemPar = q => { const n = String(q.nome || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase(); return n.startsWith('frente') ? 0 : n.startsWith('lado') ? 1 : n.startsWith('tras') ? 2 : 3; };   // mesma ordem e mesma aba aberta nos 3 veículos: Frente, Lado, Trás (Sigma #334)
   const pares = (v.pares || []).length ? v.pares.slice().sort((a, b) => ordemPar(a) - ordemPar(b)) : [{ antes: v.antes, depois: v.depois }];   // vários pares do mesmo lugar (frente, trás), um por vez (May 14/11 08:27 e 09:00)
-  const mostra = q => { if (!sem.isConnected) ad.prepend(sem); sem.textContent = 'Abrindo as fotos…'; ia.removeAttribute('src'); idp.removeAttribute('src'); poe(50);
-    Promise.allSettled([carrega(ia, q.antes), carrega(idp, q.depois)]).then(r => { const f = r.filter(x => x.status === 'rejected').length; if (!f) sem.remove(); else sem.textContent = f === 2 ? 'As fotos não abriram. Confere a internet.' : 'Uma das fotos não abriu.'; }); };
+  const mostra = q => { if (!sem.isConnected) ad.prepend(sem); sem.textContent = 'Abrindo as fotos…'; de.remove(); ia.removeAttribute('src'); idp.removeAttribute('src'); poe(50); const meu = ++tokAD;
+    Promise.allSettled([carrega(ia, q.antes), carrega(idp, q.depois)]).then(r => { if (meu !== tokAD) return; const ruim = r.map((x, i) => x.status === 'rejected' ? { e: x.reason || {}, lado: i ? 'depois' : 'antes' } : null).filter(Boolean), falha = ruim.filter(x => !x.e.semFoto); if (!ruim.length) { sem.remove(); return; }
+      sem.style.cssText = 'padding:0 16px;text-align:center';
+      if (!falha.length) { sem.textContent = ruim.length === 2 ? 'Este par ainda não tem foto.' : 'Ainda não tem a foto de ' + ruim[0].lado + '.'; return; }
+      const f = falha[0]; sem.textContent = f.e.imagem ? 'A foto de ' + f.lado + ' veio com defeito e não abre.' : msgErro(f.e, falha.length === 2 ? 'abrir as fotos' : 'abrir a foto de ' + f.lado);
+      if (falha.some(x => !x.e.imagem && x.e.status !== 404)) { de.onclick = () => mostra(q); k.append(de); } }); };   // foto apagada (404) ou com defeito: abrir de novo não resolve, fica sem o botão
   if (pares.length > 1) { const ab = elD('div', 'gr-ad-abas'); pares.forEach((q, i) => { const b = elD('button', i ? '' : 'on', q.nome || 'Par ' + (i + 1)); b.type = 'button'; b.onclick = () => { ab.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); mostra(q); }; ab.append(b); }); k.insertBefore(ab, ad); }
   mostra(pares[0]);
   return k;
@@ -406,7 +411,7 @@ function pendentes(v) {
   if (!l.length) { k.append(elD('p', 'gr-vazio', 'Nada pendente anotado.')); return k; }
   const fotosDe = t => ((v.pendente_fotos || []).find(x => x.de && t.startsWith(x.de)) || {}).fotos || [];   // fotos do estrago, tocar abre grande (May 18/11 11:29)
   l.forEach(t => { const [a, b] = parteDe(t), r = elD('div', 'gr-pend'), ic = elD('span', 'gr-alerta'), tx = elD('div'); ic.innerHTML = icone('warn'); tx.append(elD('p', null, a)); if (b) tx.append(elD('small', null, b));
-    const fs = fotosDe(t); if (fs.length) { const g = elD('div', 'gr-pend-fotos'); fs.forEach(f => { const bt = elD('button'); bt.type = 'button'; bt.setAttribute('aria-label', 'Ver a foto maior'); fotoUrl(f).then(u => { bt.style.backgroundImage = 'url(' + u + ')'; }).catch(() => bt.remove()); bt.onclick = () => fotoUrl(f, true).then(u => abreZoom(u, f, fs)).catch(() => {}); g.append(bt); }); tx.append(g); }
+    const fs = fotosDe(t); if (fs.length) { const g = elD('div', 'gr-pend-fotos'); fs.forEach(f => { const bt = elD('button'); bt.type = 'button'; bt.setAttribute('aria-label', 'Ver a foto maior'); fotoUrl(f).then(u => { bt.style.backgroundImage = 'url(' + u + ')'; }).catch(() => bt.remove()); bt.onclick = () => fotoUrl(f, true).then(u => abreZoom(u, f, fs)).catch(e => showNote(msgErro(e || {}, 'abrir a foto'), true));   /* P5-30: o toque que não abre a foto grande diz por quê (antes não fazia nada) */ g.append(bt); }); tx.append(g); }
     r.append(ic, tx); k.append(r); });
   return k;
 }
@@ -463,8 +468,9 @@ function elevador(v, vet) {
   arrasta(vet, poe, () => vet.classList.contains('cmp'));
   const img = (url, cls, alt) => { const i = elD('img', cls); i.alt = alt; i.decoding = 'async'; i.src = url; return i; };
   const velho = vet.innerHTML;   // o desenho antigo do veículo fica de reserva se o vetor não abrir
+  const de = elD('button', 'tela-erro-bt', 'Abrir de novo'); de.type = 'button'; de.style.cssText = 'display:block;margin:8px auto;color:#1E1F23'; de.onclick = () => desenha();   // P5-30 (28/12): só aparece quando o desenho NÃO carregou (rede, chave, GitHub); desenho que ainda não existe continua "desenho chegando"
   function desenha() {
-    const meu = ++tok;
+    const meu = ++tok; de.remove();
     { const pl = vet.closest('.gr-palco'); if (pl && pl.dataset.ang !== ang) { const VOLTA = ['lado-direito', 'frente', 'lado-esquerdo', 'traseira'], de = VOLTA.indexOf(pl.dataset.ang), pra = VOLTA.indexOf(ang), dir = de < 0 || pra < 0 ? 1 : ((pra - de + 4) % 4 === 3 ? -1 : 1); pl.style.setProperty('--gir', (dir * 70) + 'deg'); pl.style.setProperty('--gir-o', dir > 0 ? '100%' : '0%'); pl.dataset.ang = ang; const CANTOS = { 'lado-direito': ['prat', 'banc'], 'lado-esquerdo': ['banc', 'prat'], frente: ['porta', 'pino'], traseira: ['pino', 'porta'] }, cs = CANTOS[ang] || ['', '']; pl.querySelectorAll('.gr-canto').forEach((c, n) => { c.className = 'gr-canto ' + (n ? 'd ' : 'e ') + cs[n]; }); pl.classList.remove('gr-gira'); void pl.offsetWidth; { const r = pl.getBoundingClientRect(), px = dir > 0 ? r.right : r.left, py = r.top + r.height / 2; pl.querySelectorAll('.gr-parede, .gr-faixa, .gr-chao, .gr-mapa, .gr-coluna, .gr-sombra, .gr-rampa, .gr-vet').forEach(e => { const q = e.getBoundingClientRect(); e.style.setProperty('--gox', (px - q.left) + 'px'); e.style.setProperty('--goy', (py - q.top) + 'px'); }); } pl.classList.add('gr-gira'); } }   // v538 (Sigma #399): fundo e carro giram em volta do MESMO ponto do palco, o carro não descola da parede   // cada lado um fundo, como se a câmera desse a volta (May 19/11)
     chips.forEach(([f, b]) => b.classList.toggle('on', f === fase)); { const n = (angs.find(x => x[0] === ang) || [, ''])[1]; vb.innerHTML = GIRO_SVG; vb.append(elD('span', null, n)); vb.setAttribute('aria-label', 'Vista: ' + n + ' (toque pra girar)'); }
     { const pl = vet.closest('.gr-palco'); if (pl && olho.parentNode !== pl) pl.append(olho); }   // o olhinho mora no palco, no canto: ele muda o jeito de ver a cena
@@ -477,7 +483,10 @@ function elevador(v, vet) {
     leg.textContent = fase === 'original' ? (o ? 'Original: ' + o : 'Como saiu de fábrica.') : fase === 'meta' ? 'Meta: como ela quer deixar.' : fase === 'agora' ? 'Agora: como está hoje.' : 'Arraste a linha: de um lado o Agora, do outro a Meta.';
     Promise.allSettled(pedidos.map(f => desenho(id, f, ang, placa, modo))).then(r => {
       if (meu !== tok) return;
-      if (r.some(x => x.status === 'rejected')) { const falta = pedidos.filter((f, i) => r[i].status === 'rejected').map(f => FASES[f][0]); vet.innerHTML = velho; vet.append(elD('div', 'gr-vet-msg', 'desenho chegando' + (cmp ? ' (' + falta.join(' e ') + ')' : ''))); return; }
+      if (r.some(x => x.status === 'rejected')) { const falta = pedidos.filter((f, i) => r[i].status === 'rejected').map(f => FASES[f][0]), ruim = r.filter(x => x.status === 'rejected').map(x => x.reason || {}).find(e => e.status !== 404), quais = cmp ? ' (' + falta.join(' e ') + ')' : ''; vet.innerHTML = velho;
+        if (!ruim) { vet.append(elD('div', 'gr-vet-msg', 'desenho chegando' + quais)); return; }   // 404 = o desenho ainda não foi feito
+        vet.append(elD('div', 'gr-vet-msg', 'o desenho não abriu' + quais)); if (ruim.message === 'sem svg') { leg.textContent = 'O desenho veio com defeito e não abre.'; return; }
+        leg.textContent = msgErro(ruim, 'abrir o desenho'); leg.after(de); return; }
       if (!cmp) { vet.replaceChildren(img(r[0].value, '', FASES[fase][0])); return; }
       const cam = elD('div', 'gr-dep'); cam.append(img(r[1].value, '', 'Meta')); vet.replaceChildren(img(r[0].value, '', 'Agora'), cam, elD('div', 'gr-div'), elD('span', 'gr-rot a', 'AGORA'), elD('span', 'gr-rot d', 'META'));
     });
@@ -584,8 +593,8 @@ function manutencao(v, lanca, edita) {
         const li = elD('li', 'gr-item ' + (est === 'feito' ? 'feito' : '')); li.style.setProperty('--e', cor);
         const cx = elD('span', 'gr-caixa'); if (est === 'feito') cx.innerHTML = CHAVE;
         const curto = s => { const c = chaveData(s); if (!c) return dataBr(s || ''); return String(c[2]).padStart(2, '0') + '/' + String(c[1]).padStart(2, '0') + (c[0] === new Date().getFullYear() ? '' : '/' + c[0]); };
-        const dd = haDias(x.desde || ''), dt = est === 'agendado' ? 'para ' + dataBr(x.data || '') : est === 'feito' ? 'feito em ' + dataBr(x.data || x.desde || '') : 'desde ' + curto(x.desde || '') + (dd >= 0 ? ' · ' + txtDias(dd) : '');
-        const sp = elD('span', 'gr-man-dt' + (est === 'a fazer' && dd >= 30 ? ' velho' : ''), dt + (x.valor ? ' · ' + moeda(x.valor) : ''));
+        const dd = haDias(x.desde || ''), dt = est === 'agendado' ? (x.data ? 'para ' + dataBr(x.data) : '') : est === 'feito' ? (x.data || x.desde ? 'feito em ' + dataBr(x.data || x.desde) : '') : x.desde ? 'desde ' + curto(x.desde) + (dd >= 0 ? ' · ' + txtDias(dd) : '') : '';   // P5-30 (28/12): sem data não escreve "desde", "para" nem "feito em" soltos
+        const sp = elD('span', 'gr-man-dt' + (est === 'a fazer' && dd >= 30 ? ' velho' : ''), [dt, x.valor ? moeda(x.valor) : ''].filter(Boolean).join(' · '));
         li.append(cx, elD('span', 'gr-peca', x.item), sp);
         if (est !== 'feito') { const bt = elD('button', 'gr-feito-bt', 'Feito'); bt.type = 'button'; bt.onclick = () => lanca('feito', x); li.append(bt); }
         li.append(edMini('note', 'Editar', () => edita('manutencao', x))); ul.append(li);
