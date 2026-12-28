@@ -442,7 +442,14 @@ self.addEventListener('fetch', e => {
     // Pagina (navegacao, app.html): rede primeiro, a copia guardada vale se a rede falha ou demora mais de 3 s (4G fraco, Sigma 12/11/2026); a rede termina por tras e guarda a nova
     const chave = chaveDe(new URL(u.origin + u.pathname + (/\.(js|css)$/i.test(u.pathname) ? u.search : '')));
     // app.html de OUTRA versao passa pra pagina mas nao entra neste cache: guardada sem o css e os js dela, a proxima abertura sem internet vinha sem visual. A versao nova entra inteira pelo install do sw dela
-    const rede = fetch(e.request).then(async r => { if (r.ok && (!chave.endsWith('/app.html') || versaoDe(await r.clone().text()) === VERSAO)) { const c = await caches.open(CACHE_PAGINAS); await c.put(chave, r.clone()); } return r; });
+    // Mesmo ETag da cópia guardada = mesmo arquivo: não lê o 1,85 MB nem regrava (D3, 28/12/2026)
+    const rede = fetch(e.request).then(async r => {
+      if (!r.ok) return r;
+      const c = await caches.open(CACHE_PAGINAS), tag = r.headers.get('etag');
+      if (tag) { const tem = await c.match(chave); if (tem && tem.headers.get('etag') === tag) return r; }
+      if (!chave.endsWith('/app.html') || versaoDe(await r.clone().text()) === VERSAO) await c.put(chave, r.clone());
+      return r;
+    });
     e.waitUntil(rede.catch(err => { reg('rede ' + u.pathname, err); }));
     e.respondWith(caches.open(CACHE_PAGINAS).then(c => c.match(chave)).then(salvo => {
       if (!salvo) return rede.catch(() => Response.error());

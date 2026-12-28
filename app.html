@@ -12471,10 +12471,20 @@ const VERSAO = (document.querySelector('meta[name="app-versao"]') || {}).content
   if (false && VERSAO && vista && vista !== VERSAO && NOV) setTimeout(   // balão verde de "Atualizado" DESLIGADO (May 09/11/2026: "não precisa me falar q atualizou")
 () => { const b = document.createElement('button'); b.type = 'button'; b.className = 'novo-ver'; b.append(document.createElement('b'), document.createElement('span')); b.firstChild.textContent = 'Atualizado · versão ' + VERSAO.split('.').pop(); b.lastChild.textContent = NOV; document.body.append(b); const sai = () => { if (b.classList.contains('sai')) return; b.classList.add('sai'); setTimeout(() => b.remove(), 320); }; b.onclick = sai; setTimeout(sai, 7000); }, 1200);
   if (VERSAO) store.set('versao-vista', VERSAO); }
+// Número publicado: versao.txt (18 bytes, o sw não guarda). Sem ele (404, conteúdo estranho ou rede), volta a ler o app.html inteiro, como antes (D3, 28/12/2026)
+async function versaoPublicada() {
+  const falhou = (e, st) => { if (navigator.onLine !== false) registraErro('atualização: ler versao.txt', e, st); };
+  try { const v = await fetch('versao.txt', { cache: 'no-store' });
+    if (!v.ok) falhou(new Error('HTTP ' + v.status), v.status);
+    else { const t = (await v.text()).trim(); if (/^\d{4}-\d\d-\d\d\.\d+$/.test(t)) return t; falhou(new Error('não veio um número de versão')); }
+  } catch (e) { falhou(e); }
+  const r = await fetch('app.html', { cache: 'no-cache' }); if (!r.ok) throw Object.assign(new Error('app.html HTTP ' + r.status), { status: r.status });
+  return ((await r.text()).match(/<meta name="app-versao" content="([^"]+)"/) || [])[1] || '';
+}
 async function versaoNova() {
-  try { const r = await fetch('app.html', { cache: 'no-cache' }); if (!r.ok) return false; const m = (await r.text()).match(/<meta name="app-versao" content="([^"]+)"/); const nova = !!(m && VERSAO && m[1] !== VERSAO);
-    if (nova) swPronto.then(r => r && r.update()).catch(e => registraErro('atualização: buscar a versão ' + m[1], e));   // instala a versão nova inteira mesmo sem recarregar agora (algo pela metade): a próxima abertura sem internet já vem completa
-    return nova; } catch (e) { return false; }
+  try { const pub = await versaoPublicada(), nova = !!(pub && VERSAO && pub !== VERSAO);
+    if (nova) swPronto.then(r => r && r.update()).catch(e => registraErro('atualização: buscar a versão ' + pub, e));   // instala a versão nova inteira mesmo sem recarregar agora (algo pela metade): a próxima abertura sem internet já vem completa
+    return nova; } catch (e) { if (navigator.onLine !== false) registraErro('atualização: conferir a versão', e, e && e.status); return false; }
 }
 function nadaPendente() {
   const ativo = document.activeElement;
