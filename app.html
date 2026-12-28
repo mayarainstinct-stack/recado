@@ -3444,14 +3444,15 @@ document.addEventListener('keydown', async e => {   // Ctrl+K no PC: digita o no
   e.preventDefault(); if (document.querySelector('.ck-busca-pop')) return;
   let todos = []; try { todos = JSON.parse(await lerArquivo('menu/menu.json')).itens || []; } catch (er) { return; }
   const lst = []; const junta = (xs, pai) => xs.filter(m => m && m.nome && !m.apagado).forEach(m => { lst.push([m, pai]); if (Array.isArray(m.itens)) junta(m.itens, m.nome); }); junta(todos, '');
-  const ov = elD('div', 'pop ck-busca-pop'), cx = elD('div', 'ck-busca-cx'), inp = document.createElement('input'), ul = elD('div', 'ck-busca-lst'); inp.type = 'search'; inp.placeholder = 'Abrir tela pelo nome'; cx.append(inp, ul); ov.append(cx); document.body.append(ov);
-  let achados = [], sel = 0; const fecha = () => ov.remove();
+  const ov = elD('div', 'pop ck-busca-pop'), cx = elD('div', 'ck-busca-cx'), inp = document.createElement('input'), ul = elD('div', 'ck-busca-lst'); inp.type = 'search'; inp.placeholder = 'Abrir tela pelo nome'; cx.append(inp, ul); ov.append(cx);
+  const p = abrePopup({ casca: { ov, card: cx }, x: false, puxar: false }), fecha = () => p.fecha();
+  let achados = [], sel = 0;
   const vai = m => { fecha(); menu.hidden = true; painel.hidden = false; pilha = []; abreItemMenu(m); };
   const sem = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
   const pinta = () => { const q = sem(inp.value.trim()); achados = lst.filter(([m]) => !q || sem(m.nome).includes(q)).slice(0, 8); sel = Math.min(sel, Math.max(0, achados.length - 1)); ul.replaceChildren(...achados.map(([m, pai], i) => { const b = elD('button', 'ck-busca-it' + (i === sel ? ' on' : '')); b.type = 'button'; const ic = elD('span', 'ck-busca-ic'); ic.innerHTML = icone(m.icone); b.append(ic, elD('b', '', m.nome)); if (pai) b.append(elD('small', '', pai)); b.onclick = () => vai(m); return b; })); };
   inp.addEventListener('input', () => { sel = 0; pinta(); });
-  inp.addEventListener('keydown', k => { if (k.key === 'Escape') { k.stopPropagation(); fecha(); } else if (k.key === 'ArrowDown') { k.preventDefault(); sel = Math.min(achados.length - 1, sel + 1); pinta(); } else if (k.key === 'ArrowUp') { k.preventDefault(); sel = Math.max(0, sel - 1); pinta(); } else if (k.key === 'Enter' && achados[sel]) vai(achados[sel][0]); });
-  ov.addEventListener('click', k => { if (k.target === ov) fecha(); }); pinta(); requestAnimationFrame(() => inp.focus()); setTimeout(() => { if (document.activeElement !== inp) inp.focus(); }, 120);
+  inp.addEventListener('keydown', k => { if (k.key === 'ArrowDown') { k.preventDefault(); sel = Math.min(achados.length - 1, sel + 1); pinta(); } else if (k.key === 'ArrowUp') { k.preventDefault(); sel = Math.max(0, sel - 1); pinta(); } else if (k.key === 'Enter' && achados[sel]) vai(achados[sel][0]); });
+  pinta(); requestAnimationFrame(() => inp.focus()); setTimeout(() => { if (document.activeElement !== inp) inp.focus(); }, 120);
 });
 
 // ---- Notificação push: a assinatura do iPhone vai pro repo (recados-push/iphone.json); o notebook manda o aviso.
@@ -3926,8 +3927,9 @@ function popupDeCima() {   // tira da pilha quem já saiu da tela (fechado por q
   return pilhaPopups[pilhaPopups.length - 1] || null;
 }
 // forma: 'centro' | 'folha' | 'alto'. motivo do aoFechar: 'x' | 'fora' | 'esc' | 'voltar' | 'puxar' | 'codigo'. sujo() verdadeiro = tem texto que se perderia.
-function abrePopup({ titulo, corpo, forma = 'centro', tema = '', cor, x = true, fora = true, sujo = () => false, aoFechar, rotuloX = 'Fechar', foco, xDireto = false, puxar = true, aviso, teclado = true, trava } = {}) {   // xDireto: o X descarta na hora (voltar, Esc e puxar continuam protegendo o texto); aviso(motivo): o popup dá o próprio recado no lugar do aviso do app; teclado false: não muda de tamanho quando o teclado abre
-  const ov = elD('div', 'fixa-pop' + (forma === 'centro' ? '' : ' ' + forma) + (tema ? ' ' + tema : '')), card = elD('div', 'pp-card'), antes = document.activeElement, vv = teclado ? window.visualViewport : null;
+function abrePopup({ titulo, corpo, forma = 'centro', tema = '', cor, x = true, fora = true, sujo = () => false, aoFechar, rotuloX = 'Fechar', foco, xDireto = false, puxar = true, aviso, teclado = true, trava, casca, em, sai } = {}) {   // xDireto: o X descarta na hora (voltar, Esc e puxar continuam protegendo o texto); aviso(motivo): o popup dá o próprio recado no lugar do aviso do app; teclado false: não muda de tamanho quando o teclado abre
+  // casca { ov, card }: popup com desenho próprio já pronto, a base só dá o comportamento (não cria X, título nem muda o tamanho); em: onde pendurar; sai(fim, motivo): animação de saída própria
+  const ov = casca ? casca.ov : elD('div', 'fixa-pop' + (forma === 'centro' ? '' : ' ' + forma) + (tema ? ' ' + tema : '')), card = casca ? casca.card : elD('div', 'pp-card'), antes = document.activeElement, vv = teclado && !casca ? window.visualViewport : null;
   ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); if (titulo) ov.setAttribute('aria-label', titulo);
   if (cor) card.style.setProperty('--quem', cor);
   let fechado = false, certo = false;
@@ -3935,7 +3937,8 @@ function abrePopup({ titulo, corpo, forma = 'centro', tema = '', cor, x = true, 
   const cabe = () => { if (!ov.isConnected) return solta(); ov.style.setProperty('--vv-h', vv.height + 'px'); ov.style.top = vv.offsetTop + 'px'; ov.style.height = vv.height + 'px'; ov.style.bottom = 'auto'; };   // o cartão cabe acima do teclado
   const fecha = (motivo = 'codigo') => {
     if (fechado) return false; fechado = true; solta();
-    ov.classList.add('saindo'); setTimeout(() => { ov.remove(); const a = document.activeElement; if ((!a || a === document.body) && antes && antes.isConnected && antes.focus) antes.focus({ preventScroll: true }); }, 180);   // só devolve o foco se ninguém pegou (outro popup com campo aberto em seguida)
+    const fim = () => { ov.remove(); const a = document.activeElement; if ((!a || a === document.body) && antes && antes.isConnected && antes.focus) antes.focus({ preventScroll: true }); };   // só devolve o foco se ninguém pegou (outro popup com campo aberto em seguida)
+    ov.classList.add('saindo'); if (sai) sai(fim, motivo); else setTimeout(fim, 180);
     if (aoFechar) aoFechar(motivo);
     return true;
   };
@@ -3949,17 +3952,16 @@ function abrePopup({ titulo, corpo, forma = 'centro', tema = '', cor, x = true, 
     fecha(motivo); return true;
   };
   const esc = e => { if (!ov.isConnected) return solta(); if (e.key !== 'Escape' || document.querySelector('.zoom') || camadaDeCima() !== ov) return; e.stopPropagation(); pede('esc'); };   // só o de cima, inclusive com popup antigo por cima
-  if (x) { const xb = elD('button', 'pp-x'); xb.type = 'button'; xb.innerHTML = icone('close'); xb.setAttribute('aria-label', rotuloX); xb.onclick = () => xDireto ? fecha('x') : pede('x'); card.append(xb); }
-  if (titulo) card.append(elD('div', 'pp-perg', titulo));
-  card.append(...[].concat(corpo || []));
+  if (x && !casca) { const xb = elD('button', 'pp-x'); xb.type = 'button'; xb.innerHTML = icone('close'); xb.setAttribute('aria-label', rotuloX); xb.onclick = () => xDireto ? fecha('x') : pede('x'); card.append(xb); }
+  if (!casca) { if (titulo) card.append(elD('div', 'pp-perg', titulo)); card.append(...[].concat(corpo || [])); }
   card.addEventListener('input', () => { certo = false; });
   ov.onclick = e => { if (e.target === ov && fora) pede('fora'); };
-  ov.append(card); document.body.append(ov); popupDeCima(); pilhaPopups.push({ ov, voltar: () => pede('voltar') });
+  if (!casca) ov.append(card); (em || document.body).append(ov); popupDeCima(); pilhaPopups.push({ ov, voltar: () => pede('voltar') });
   document.addEventListener('keydown', esc, true); if (vv) { cabe(); vv.addEventListener('resize', cabe); vv.addEventListener('scroll', cabe); }
   let rolado = false; card.addEventListener('touchstart', e => { rolado = !!e.target && e.target !== card && e.target.scrollTop > 0; }, { passive: true });   // arrastar dentro de um campo já rolado é rolar o texto, não fechar
   if (puxar) fechaPuxando(ov, () => { if (!pede('puxar')) { card.classList.remove('puxado'); card.style.transition = card.style.transform = card.style.opacity = ''; } }, () => sujo() || rolado ? { scrollTop: 1 } : card, () => card);
   if (foco) foco.focus();
-  return { ov, card, fecha };
+  return { ov, card, fecha, pede };
 }
 // confirmação de 2 botões (sem X). aoNao vale pro botão que desiste, tocar fora, Esc, voltar e puxar. destacaNao: o destaque é o desistir e o sim vem primeiro.
 function abreConfirma({ titulo, nota, sim, nao = 'Agora não', aoSim, aoNao, tema, destacaNao = false }) {
@@ -3989,7 +3991,6 @@ function voltarNaCamada(el) {
   const tem = c => el.classList.contains(c);
   if (tem('chave-cara') || tem('emerg') || tem('saindo') || tem('sai')) return;
   if (tem('cracha-pop')) return (el.querySelector('.ct-exp') || el).click();   // primeiro a explicação, depois o crachá
-  if (tem('ck-busca-pop')) return el.click();
   const np = el.querySelector('#np-ok'); if (np && np.disabled) return;   // já criando a conversa
   const xis = el.querySelector(VOLTAR_XIS), bt = xis || VOLTAR_SAIDA.map(s => el.querySelector(s)).find(Boolean);
   const texto = el.querySelector('.ed-form, .ob-pop') ? '' : textoEscrito(el);   // o formulário e o Anotar já se protegem no próprio X
@@ -12689,12 +12690,12 @@ novaBtn.onclick = () => {
     <div class="foto-grupo"><div class="prev" id="np-prev">${icone('cam')}</div><button type="button" id="np-foto">Escolher foto</button><input type="file" id="np-arq" accept="image/*" hidden></div>
     <input type="text" id="np-nome" maxlength="40" placeholder="Nome (ex.: Casa, Obra)" required>
     <div class="acoes"><button type="button" class="sec" id="np-x">Cancelar</button><button type="submit" id="np-ok">Criar</button></div></form>`;
-  document.body.append(pop);
   const f = pop.querySelector('form'), nomeIn = pop.querySelector('#np-nome'), arqIn = pop.querySelector('#np-arq'), prev = pop.querySelector('#np-prev');
   let fotoB64 = '', fotoExt = 'jpg';
+  const nomeOuFoto = () => !!(nomeIn.value.trim() || fotoB64);
+  const p = abrePopup({ casca: { ov: pop, card: f }, x: false, sujo: m => m === 'voltar' ? !!nomeIn.value.trim() : nomeOuFoto(), trava: m => pop.querySelector('#np-ok').disabled || (m === 'fora' && nomeOuFoto()) });   // D1 (28/12): com nome ou foto o toque fora não fecha (o Cancelar descarta); criando, nada fecha
   setTimeout(() => nomeIn.focus(), 50);
-  pop.querySelector('#np-x').onclick = () => pop.remove();
-  pop.onclick = e => { if (e.target === pop && !nomeIn.value.trim() && !fotoB64) pop.remove(); };   // D1 (28/12): com nome ou foto o toque fora não fecha (o Cancelar descarta)
+  pop.querySelector('#np-x').onclick = () => p.fecha();
   pop.querySelector('#np-foto').onclick = () => arqIn.click();
   arqIn.onchange = async () => { const fl = arqIn.files[0]; if (!fl) return;
     try { const rd = await reduzir(fl); fotoB64 = rd.b64; fotoExt = rd.ext; prev.textContent = ''; prev.style.backgroundImage = 'url(data:' + rd.mime + ';base64,' + fotoB64 + ')'; } catch (e) { registraErro('foto do projeto', e || 'falhou'); showNote('Essa foto não abriu aqui. Escolhe de novo ou usa outra.', true); } };
@@ -12714,7 +12715,7 @@ novaBtn.onclick = () => {
       }
       const corpoConv = { message: 'nova conversa: ' + nome, content: b64encode('# ' + nome.replace(/[\r\n]+/g, ' ') + '\n' + fotoLinha + '\n## Recados\n') };
       try { await criaArquivo(apiDe(arq), corpoConv, 'nova conversa'); } catch (e) { if (e.status !== 422) throw e; }   // v833: pela escada, sem duplicar; 422 = já existe: só abre
-      pop.remove(); overlay.hidden = true;
+      p.fecha(); overlay.hidden = true;
       await carregaLista().catch(() => {});
       abrir({ arq, nome }).then(() => { if (fotoErro && FILE === arq) showNote('A conversa foi criada, mas sem a foto. ' + msgErro(fotoErro, 'subir a foto'), true); }, () => {});
     } catch (err) { overlay.hidden = true; pop.querySelector('#np-ok').disabled = false; showNote(msgErro(err, 'criar a conversa'), true); }
