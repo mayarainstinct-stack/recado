@@ -436,13 +436,17 @@ self.addEventListener('fetch', e => {
       }));
       return;
     }
-    // Pagina (navegacao, app.html, index): rede primeiro, a copia guardada vale se a rede falha ou demora mais de 3 s (4G fraco, Sigma 12/11/2026); a rede termina por tras e guarda a nova
+    // A casca (./ e index.html, 3 KB que quase nunca mudam) sai do cache na hora e a rede atualiza por tras: vale na abertura seguinte. A versao do app
+    // continua vindo do app.html, que e rede primeiro (D2, 28/12/2026)
+    const raiz = new URL(self.registration.scope).pathname, casca = u.pathname === raiz || u.pathname === raiz + 'index.html';
+    // Pagina (navegacao, app.html): rede primeiro, a copia guardada vale se a rede falha ou demora mais de 3 s (4G fraco, Sigma 12/11/2026); a rede termina por tras e guarda a nova
     const chave = chaveDe(new URL(u.origin + u.pathname + (/\.(js|css)$/i.test(u.pathname) ? u.search : '')));
     // app.html de OUTRA versao passa pra pagina mas nao entra neste cache: guardada sem o css e os js dela, a proxima abertura sem internet vinha sem visual. A versao nova entra inteira pelo install do sw dela
     const rede = fetch(e.request).then(async r => { if (r.ok && (!chave.endsWith('/app.html') || versaoDe(await r.clone().text()) === VERSAO)) { const c = await caches.open(CACHE_PAGINAS); await c.put(chave, r.clone()); } return r; });
     e.waitUntil(rede.catch(err => { reg('rede ' + u.pathname, err); }));
     e.respondWith(caches.open(CACHE_PAGINAS).then(c => c.match(chave)).then(salvo => {
       if (!salvo) return rede.catch(() => Response.error());
+      if (casca) return salvo;
       // v832: resposta nao-ok (404/5xx do Pages no meio de uma publicacao) nunca vale quando ha copia guardada, e nunca entra no cache
       return Promise.race([rede.then(r => r.ok ? r : salvo).catch(() => salvo), new Promise(ok => setTimeout(() => ok(salvo), 3000))]);
     }));
