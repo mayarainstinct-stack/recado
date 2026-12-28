@@ -1761,10 +1761,12 @@ function registraFalha(p, erro) {
 let relatandoFalhas = false;
 async function relataFalhas() {
   if (relatandoFalhas) return;
+  relatandoFalhas = true; try { if (window.anelPronto) await window.anelPronto(); } finally { relatandoFalhas = false; }   // a cópia reserva dos erros (e a marca do que já subiu) entra antes de escolher o que sobe
   let l = []; try { l = JSON.parse(store.get(FALHAS_KEY) || '[]'); } catch (e) { l = []; }
   if (!Array.isArray(l)) l = [];
   const jaEnviado = Math.max(Number(store.get('erros-anel-enviado')) || 0, window.anelEnviado || 0), erros = (window.erroAnel ? window.erroAnel() : []).filter(x => x.em > jaEnviado);   // o anel de erros sobe junto (v815)
   if (!l.length && !erros.some(x => x.tela !== 'armazenamento: erros-anel-enviado')) return;   // armazenamento cheio: a própria marca de enviado não grava; só por essa linha não sobe outro relato
+  const ateEm = Math.max(jaEnviado, ...erros.map(x => x.em));   // antes de subir: o mesmo erro repetido durante o envio muda a hora do registro e escondia outro erro novo
   relatandoFalhas = true;
   try {
     const linhas = l.map(f => '- [' + stamp(new Date(f.em)) + '] ' + String(f.motivo || '').replace(/[|\r\n]/g, ' ') + ' | ' + (f.status || '-') + ' | ' + (f.fotos || 0) + ' | ' + (f.audio ? 'sim' : 'não') + ' | ' + (f.tam || 0) + ' KB | ' + String(f.ua || '').replace(/[|\r\n]/g, ' ')).concat(erros.map(x => '- [' + stamp(new Date(x.em)) + '] ERRO DE TELA | ' + String((x.telas ? x.telas.join(', ') + (x.mais ? ' e mais ' + x.mais : '') : x.tela) || '').replace(/[|\r\n]/g, ' ') + ' | ' + String(x.msg || '').replace(/[|\r\n]/g, ' ') + ' | ' + (x.st || '-') + (x.n > 1 ? ' | x' + x.n : '') + ' | app ' + (x.v || '?') + ' | ' + (x.on === 0 ? 'sem internet' : 'online') + (x.gh ? ' | ' + String(x.gh).replace(/[|\r\n]/g, ' ') : ''))).join('\n');
@@ -1784,7 +1786,7 @@ async function relataFalhas() {
     let atual = []; try { atual = JSON.parse(store.get(FALHAS_KEY) || '[]'); } catch (e) {}
     const resto = (Array.isArray(atual) ? atual : []).filter(x => !l.some(y => y.em === x.em && y.motivo === x.motivo));
     store.set(FALHAS_KEY, resto.length ? JSON.stringify(resto) : '');
-    if (erros.length) { window.anelEnviado = Math.max(...erros.map(x => x.em)); store.set('erros-anel-enviado', String(window.anelEnviado)); if (window.anelMarcaCopia) window.anelMarcaCopia(); }
+    if (erros.length) { window.anelEnviado = ateEm; store.set('erros-anel-enviado', String(window.anelEnviado)); if (window.anelMarcaCopia) window.anelMarcaCopia(); }
   } catch (e) { registraErro('relataFalhas: subir o relato', e); } finally { relatandoFalhas = false; }   // a entrada não se perde: fica no anel e sobe na próxima
 }
 function novoPendente(text, fotos, arq, extra) {

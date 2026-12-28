@@ -46,7 +46,7 @@ if (!window.ESCADA_GRAVACAO) { window.ESCADA_GRAVACAO = [600, 1200, 2500, 5000, 
       reserva = l; guardaCopia();
     }
   };
-  const juntaAneis = (a, b) => { const m = new Map(); a.concat(b).forEach(x => { if (!x) return; const k = x.id || x.em + '|' + x.tela, y = m.get(k); if (!y || x.em >= y.em) m.set(k, x); }); return umaLinhaCheio(Array.from(m.values())).sort((x, y) => x.em - y.em).slice(-50); };
+  const juntaAneis = (a, b) => { const m = new Map(); a.concat(b).forEach(x => { if (!x) return; const k = x.id || x.em + '|' + x.tela, y = m.get(k); if (!y || x.em > y.em || (x.em === y.em && (x.n || 1) >= (y.n || 1))) m.set(k, x); }); return umaLinhaCheio(Array.from(m.values())).sort((x, y) => x.em - y.em).slice(-50); };
   // Cheio por dias: "o aparelho não deixou gravar o registro" é 1 linha com a contagem, não 1 por abertura (enchia as 50 vagas). A que já subiu no relato só soma, sem hora nova, pra não subir de novo
   function umaLinhaCheio(l) {
     const ig = l.filter(x => x.st === 'armazenamento' && x.tela === 'armazenamento: ' + ANEL).sort((x, y) => x.em - y.em); if (ig.length < 2) return l;
@@ -59,11 +59,14 @@ if (!window.ESCADA_GRAVACAO) { window.ESCADA_GRAVACAO = [600, 1200, 2500, 5000, 
     temCopia = true; window.anelEnviado = Math.max(window.anelEnviado || 0, Number(c.enviado) || 0);
     const l = juntaAneis(c.anel, lerAnel()); if (reserva) reserva = l; else gravaAnel(l);
   };
-  let cadeia = banco('readonly', s => s.get('erros')).then(c => {
-    restaurado = copiaLida = true; if (!c || !Array.isArray(c.anel)) return;
+  const leCopia = () => banco('readonly', s => s.get('erros')).then(c => {
+    restaurado = copiaLida = true; falhaCopia = ''; if (!c || !Array.isArray(c.anel)) return;
     temCopia = true; window.anelEnviado = Math.max(window.anelEnviado || 0, Number(c.enviado) || 0);
     gravaAnel(juntaAneis(c.anel, lerAnel()));
   }).catch(e => { restaurado = true; falhaCopia = nomeDe(e); });
+  let cadeia = leCopia();
+  // o relato espera por isto: a leitura da abertura falhou (banco demorou)? lê a cópia mais uma vez, senão erro já enviado sobe de novo e erro que só estava na cópia nunca sobe
+  window.anelPronto = () => { if (!copiaLida) cadeia = cadeia.then(() => copiaLida ? null : leCopia()); return cadeia; };
   window.anelEstado = () => !reserva ? '' : falhaCopia ? 'O aparelho não deixou guardar o registro de erros (' + falhaLocal + '; a cópia reserva também falhou: ' + falhaCopia + '). Eles estão só na memória e somem quando fechar o app.'
     : 'O armazenamento do app está cheio ou bloqueado (' + falhaLocal + '): os erros ' + (temCopia ? 'estão' : 'estão sendo guardados') + ' numa cópia reserva e voltam quando o app abrir de novo. Em aba privada o iPhone apaga tudo ao fechar.';
   window.anelMarcaCopia = () => { if (reserva) guardaCopia(); };   // o que já subiu no relato também vai pra cópia, pra não subir de novo depois de reabrir

@@ -49,8 +49,8 @@ function abre(ap, resposta, tempo = setTimeout) {
   vm.runInContext(socorro, c, { filename: 'socorro.js' });
   return { c, pedidos, leituras, roda: js => vm.runInContext(js, c), anel: () => c.erroAnel() };
 }
-function abreComApp(ap, resposta) {
-  const s = abre(ap, resposta);
+function abreComApp(ap, resposta, tempo) {
+  const s = abre(ap, resposta, tempo);
   s.roda(`const REPO = 'dona/caixa'; let token = 'ghp_segredoDeTeste123'; const pad = n => String(n).padStart(2, '0');
     const horaDe = t => pad(new Date(t).getHours()) + ':' + pad(new Date(t).getMinutes()); function chaveVenceu() {}`);
   s.roda(trecho('const store = {', '// texto com link tocável'));
@@ -182,6 +182,31 @@ const casos = {
       ap.cheio = false; const c = abre(ap); await pausa(); const msgs = c.anel().map(x => x.msg);
       ok(msgs.includes('de ontem') && msgs.includes('de agora') && (!voltou || msgs.includes('voltou')), 'voltou=' + voltou + ' ' + JSON.stringify(msgs));
     }
+  },
+
+  async 'voltou o espaço e encheu de novo: a contagem da linha do cheio segue subindo'() {
+    const ap = aparelho(), L = 'armazenamento: erros-anel'; ap.cheio = true;
+    let s = abre(ap); await pausa(); s.c.registraErro('Geral', 'um'); await pausa();
+    s.c.anelEnviado = Math.max(...s.anel().map(x => x.em)); s.c.anelMarcaCopia(); await pausa();
+    ap.cheio = false; s.c.registraErro('Geral', 'dois'); await pausa(); ap.cheio = true;
+    for (let i = 2; i <= 5; i++) { s = abre(ap); await pausa(); s.c.registraErro('Geral', 'erro ' + i); await pausa(); const l = s.anel().filter(x => x.tela === L); ok(l.length === 1 && l[0].n === i, 'abertura ' + i + ': ' + JSON.stringify(l)); }
+  },
+  async 'banco lento na abertura com espaço livre: o já enviado não sobe de novo e o da cópia sobe'() {
+    const rapido = (f, ms) => setTimeout(f, ms === 4000 ? 20 : ms);
+    for (const enviado of [true, false]) {
+      const ap = aparelho(); ap.cheio = !enviado; const a = abreComApp(ap), sa = comRelato(a); await pausa(); a.c.registraErro('Geral', 'de ontem', 500); await pausa(); ap.cheio = true;   // já enviado: o erro está no normal e só a marca foi pra cópia
+      if (enviado) { await a.roda('relataFalhas()'); await pausa(); ok(sa.length === 1, 'o 1º relato não subiu'); }
+      ap.cheio = false; ap.demora = 60; const b = abreComApp(ap, null, rapido), sb = comRelato(b); await pausa(40); ap.demora = 0;
+      b.c.registraErro('Agenda', 'de agora', 500); await b.roda('relataFalhas()'); await pausa();
+      ok(sb.length === 1 && sb[0].includes('de agora') && sb[0].includes('de ontem') === !enviado, 'enviado=' + enviado + ' ' + JSON.stringify(sb));
+    }
+  },
+  async 'erro que se repete durante o envio não esconde outro erro novo'() {
+    const ap = aparelho(); ap.cheio = true; const s = abreComApp(ap), subiu = comRelato(s); await pausa();
+    s.c.registraErro('Geral', 'repete', 500); await pausa();
+    s.roda('api = async () => { await new Promise(ok => setTimeout(ok, 20)); return { status: 404 }; };');
+    const envio = s.roda('relataFalhas()'); await pausa(8); s.c.registraErro('Agenda', 'novo no meio', 500); await pausa(4); s.c.registraErro('Geral', 'repete', 500); await envio; await pausa();
+    await s.roda('relataFalhas()'); ok(subiu.length === 2 && !subiu[0].includes('novo no meio') && subiu[1].includes('novo no meio'), JSON.stringify(subiu));
   },
 
   // ---- medida do armazenamento
