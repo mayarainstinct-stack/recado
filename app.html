@@ -10901,6 +10901,13 @@ const dbxB64 = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/
 const dbxTok = () => { try { return JSON.parse(store.get('dbx-tok') || 'null'); } catch (e) { return null; } };
 const dbxSolo = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;   // app instalado no iPhone: a volta do login cairia no Safari, então ela cola o código
 const dbxTam = n => n >= 1e9 ? (n / 1e9).toFixed(1).replace('.', ',') + ' GB' : n >= 1e6 ? Math.round(n / 1e6) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB';
+// S2 v866: impressão do arquivo igual à do Dropbox (SHA-256 de cada bloco de 4 MB e SHA-256 da junção), pra saber se o que está lá é este arquivo
+async function dbxHash(f) {
+  const B = 4 * 1024 * 1024, partes = [];
+  for (let i = 0; i < f.size; i += B) partes.push(new Uint8Array(await crypto.subtle.digest('SHA-256', await f.slice(i, i + B).arrayBuffer())));
+  const junto = new Uint8Array(partes.length * 32); partes.forEach((p, i) => junto.set(p, i * 32));
+  return [...new Uint8Array(await crypto.subtle.digest('SHA-256', junto))].map(b => b.toString(16).padStart(2, '0')).join('');
+}
 // M5 v866: pedido ao Dropbox com tempo máximo e Cancelar (rede que trava sem cair deixava o envio parado pra sempre)
 const DBX_MS = 60000, DBX_MS_PARTE = 300000;
 async function dbxFetch(url, o, ms, cancela) {
@@ -10987,8 +10994,23 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
         if (f.size > livre) { env.replaceChildren(); env.hidden = false; const a = elD('div', 'dbx-aviso erro'); a.append(elD('b', '', 'Não cabe no Dropbox'), elD('p', '', '"' + f.name + '" tem ' + dbxTam(f.size) + ' e sobram ' + dbxTam(Math.max(0, livre)) + '. Faltam ' + dbxTam(f.size - livre) + '. O Orfeu move o que já chegou pro PC1 e libera espaço.')); env.append(a, bt('dbx-bt', 'Ok', pintaEnvio)); return; }
         dbxEnvio = { f, pasta, sid: null, off: 0, erro: '', indo: false }; sobe();
       };
-      const fim = async (e, parte) => { await dbxApi('files/upload_session/finish', parte, true, { cursor: { session_id: e.sid, offset: e.off }, commit: { path: e.pasta.replace(/\/$/, '') + '/' + e.f.name, mode: 'add', autorename: true } }, e.ctl.signal); e.off = e.f.size; return true; };
+      // S2 v866: o nome é escolhido aqui e não muda entre as tentativas (autorename desligado). No Dropbox, gravar de novo o MESMO conteúdo no mesmo caminho não é conflito e não cria cópia, então repetir o finish nunca duplica; conflito = outro arquivo com o nome, aí vai "nome (1)"
+      const destino = e => e.pasta.replace(/\/$/, '') + '/' + (e.n ? e.f.name.replace(/(\.[^.]*)?$/, ' (' + e.n + ')$1') : e.f.name);
+      const chegou = async e => {   // o finish já foi pedido: confere se o arquivo está lá antes de mandar de novo (a resposta pode ter se perdido)
+        let m; try { m = await dbxApi('files/get_metadata', { path: destino(e) }, false, undefined, e.ctl.signal); } catch (x) { if (/path\/not_found/.test(x.message)) return false; throw x; }
+        if (m.size !== e.f.size || !m.content_hash) return false;
+        e.hash = e.hash || await dbxHash(e.f); return m.content_hash === e.hash;
+      };
+      const fim = async (e, parte) => {
+        for (;;) {
+          e.tentouFim = true;
+          try { await dbxApi('files/upload_session/finish', parte, true, { cursor: { session_id: e.sid, offset: e.off }, commit: { path: destino(e), mode: 'add', autorename: false } }, e.ctl.signal); break; }
+          catch (x) { if (!/path\/conflict/.test(x.message) || (e.n || 0) >= 50) throw x; e.n = (e.n || 0) + 1; e.off = e.f.size; parte = new Blob([]); }   // os dados já estão na sessão: só fecha com o próximo nome
+        }
+        e.off = e.f.size; return true;
+      };
       const passo = async e => {
+        if (e.tentouFim && await chegou(e)) { e.off = e.f.size; return true; }
         const ate = Math.min(e.f.size, e.off + DBX_PARTE), parte = e.f.slice(e.off, ate), ult = ate >= e.f.size;
         if (!e.sid) { const r = await dbxApi('files/upload_session/start', parte, true, { close: ult }, e.ctl.signal); e.sid = r.session_id; e.off = ate; return ult ? fim(e, new Blob([])) : false; }
         if (!ult) { await dbxApi('files/upload_session/append_v2', parte, true, { cursor: { session_id: e.sid, offset: e.off }, close: false }, e.ctl.signal); e.off = ate; return false; }
@@ -11013,7 +11035,7 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
           dbxEnvio = null; showNote('Enviado: ' + e.f.name); dbxUi.feito(e);
         } catch (x) { if (dbxEnvio !== e) return;
           if (x.message === 'sem login') { e.erro = 'Saiu do Dropbox, entra de novo'; dbxUi.pinta(); return; }
-          e.erro = dbxMsg('enviar arquivo', x, 'enviar o arquivo', 'parou em ' + e.off + ' de ' + e.f.size + ' bytes, online=' + (navigator.onLine !== false) + ', ' + ((x && x.message) || x) + ', arquivo ' + String(e.f.name).slice(-40)); }   // M6 v866: diz a causa e registra a medida
+          e.erro = dbxMsg('enviar arquivo', x, 'enviar o arquivo', 'parou em ' + e.off + ' de ' + e.f.size + ' bytes, online=' + (navigator.onLine !== false) + ', ' + ((x && x.message) || x) + ', arquivo ' + String(e.f.name).slice(-40)) + (e.tentouFim ? ' "Tentar de novo" confere antes se o arquivo já chegou.' : ''); }   // M6 v866: diz a causa e registra a medida
         finally { e.indo = false; if (dbxEnvio === e) dbxUi.envio(); }
       };
       const carrega = async () => {
