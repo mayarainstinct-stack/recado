@@ -19,7 +19,8 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 #app{position:relative;z-index:1;height:100dvh;display:flex;flex-direction:column;padding:max(16px,env(safe-area-inset-top)) 0 env(safe-area-inset-bottom);overflow:hidden}   /* uma tela só, sem rolar pra baixo: o resto vai em abas que deslizam (May 07/11 11:27) */
 .topo{flex:none;display:flex;align-items:center;gap:10px;padding:0 16px 12px}.anota{flex:none;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;background:var(--vidro);border:1px solid var(--borda);color:var(--texto);cursor:pointer;padding:0}.anota svg{width:20px;height:20px}.anota:active{transform:scale(.92)}
 .topo .marca-sis{display:flex;align-items:center;gap:8px;font-weight:700;font-size:12px;letter-spacing:.18em;text-transform:uppercase;color:var(--texto2)}
-.topo .marca-sis i{width:10px;height:10px;border-radius:3px;background:var(--k1);box-shadow:0 0 10px var(--k1);transform:rotate(45deg)}
+.topo .marca-sis .ms-ic{display:grid;place-items:center;flex:none;width:22px;height:22px;color:#fff;filter:drop-shadow(0 0 6px var(--k1))}.marca-sis .ms-ic svg{width:22px;height:22px}
+.marca-sis i{width:10px;height:10px;border-radius:3px;background:var(--k1);box-shadow:0 0 10px var(--k1);transform:rotate(45deg)}
 .topo .tit{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}.topo .tot{font-size:12px;color:var(--texto3)}
 /* a fileira de máquinas, igual à tela inicial de um console */
 #fundo.marca{background-position:center}
@@ -231,7 +232,7 @@ function jogosDe(m){   // os jogos da máquina pelo nome do console no tela-jogo
   return jogosCache.then(t=>{const c=(t.consoles||[]).find(x=>x.id===m.console),nome=m.id==="pc2"?"PC":(c?c.nome:m.nome);return(t.jogos||[]).filter(j=>j.console===nome)})
 }
 function fotoFundo(x){const k=W_FOTO[x.console];return k?foto("casa/fotos/maquinas/wallpaper/"+k+".jpg"):Promise.reject()}
-function wallpaper(x){const k=x.robo?"pc":W_DE[x.console];if(!k)return null;const [bg,g]=W_SVG[k],cor0=bg||cor(x);return{cor:cor0,url:'url("data:image/svg+xml;charset=utf-8,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120">'+g+'</svg>')+'")'}}
+function wallpaper(x){const k=x.robo?"pc":W_DE[x.console];if(!k)return null;const [bg,g]=W_SVG[k],cor0=(!x.robo&&x.cor)||bg||cor(x);return{cor:cor0,url:'url("data:image/svg+xml;charset=utf-8,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120">'+g+'</svg>')+'")'}}
 const MARCA_SVG={ps1:"playstation",ps2:"playstation",ps4:"playstation",ps5:"playstation",switch:"switch","3ds":"3ds",snes:"snes",n64:"n64"},svgs={}
 function logo(x){const k=x.robo?"pc":MARCA_SVG[x.console];if(!k)return Promise.reject();if(svgs[k])return svgs[k];return svgs[k]=gh("marca/consoles/"+k+".svg",true).then(r=>{if(!r.ok)throw 0;return r.text()}).then(t=>"data:image/svg+xml;charset=utf-8,"+encodeURIComponent(t.replace(/currentColor/g,"#ffffff").replace(/color="[^"]*"/,'color="#ffffff"')))}
 // v808 (May 11/12: "as fotos dos PCs sumiram"): a causa da falha, a mesma leitura da v804 nas outras telas; nunca quadrado vazio no escuro
@@ -301,9 +302,11 @@ async function inicio(){
 }
 const LAPIS='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg>'
 function anota(tela){const b=el("button","anota");b.type="button";b.setAttribute("aria-label","Escrever sobre esta tela");b.innerHTML=LAPIS;b.onclick=()=>{if(window.Socorro&&Socorro.compoe)Socorro.compoe(tela,"Orfeu","#4F46E5")};return b}   // mandar recado sem sair da tela, no mesmo lugar do app (May 08/11 12:50)
+// #322 (Sigma 16/11): o ícone de dentro é o mesmo do botão Máquinas do Menu (ICONE_LIMPO.maquinas do app.html); mudou lá, muda aqui
+const IC_MENU='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="1.6"/><path d="M8 20h8M12 16v4"/><path d="M7.5 10h3M9 8.5v3"/><circle cx="15.5" cy="10" r=".9"/></svg>'
 function grade(){
   VB.onclick=volta;document.documentElement.style.setProperty("--k1","#4F46E5");fundo.style.backgroundImage="none";app.replaceChildren()
-  const topo=el("div","topo"),ms2=el("div","marca-sis");ms2.append(el("i"),"Minha coleção");const t=D.total||{}
+  const topo=el("div","topo"),ms2=el("div","marca-sis"),msI=el("span","ms-ic");msI.innerHTML=IC_MENU;ms2.append(msI,"Minha coleção");const t=D.total||{}
   const nv=el("button","ed-bt","+");nv.type="button";nv.setAttribute("aria-label","Máquina nova");nv.onclick=lancaMaq
   const tt=el("div","tit");tt.append(ms2,el("span","tot",D.maquinas.length+" máquinas · "+(t.zerados??"–")+(t.zerados===1?" zerado":" zerados")));topo.append(VB,tt,nv,anota("Máquinas"));app.append(topo)
   const g=el("div","grade")
