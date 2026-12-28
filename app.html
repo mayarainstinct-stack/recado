@@ -2615,13 +2615,19 @@ async function quadrosDoVideo(file, maxQ = 20) {
 }
 // M6: a recusa diz o que fazer (antes só "(máx. 50 MB)")
 const recusaVideo = (tam, motivo) => 'O vídeo de ' + tamanhoLegivel(tam) + ' não foi: ' + (motivo === 'grande' ? 'mesmo diminuído passou de ' + tamanhoLegivel(LIMITE_ARQ) + '.' : motivo === 'parado' ? 'a diminuição parou no meio.' : 'o aparelho não conseguiu diminuir.') + ' Corta o vídeo em pedaços menores e manda de novo' + (motivo === 'parado' ? ', com o app aberto na tela.' : '.');
+// B5: .docx e outros tipos caíam em "Uma das fotos não abriu"
+const ehImagem = f => /^image\//i.test(f.type || '') || /\.(jpe?g|png|heic|heif|webp|gif|bmp|avif|tiff?)$/i.test(f.name || '');
+const avisoNaoAbriu = f => ehImagem(f) ? 'Uma das fotos não abriu. Escolhe ela de novo.' : (f.name ? f.name.replace(/[\r\n]/g, ' ') : 'Esse arquivo') + ' não vai pela conversa: aqui entra foto, vídeo, PDF, zip e música. Manda como PDF ou zip.';
 let filaArq = Promise.resolve();   // #445 (May 24/11 21:53): vários vídeos de uma vez; escolheu de novo no meio = entra na fila, nunca dois diminuindo juntos
 const ehVideo = f => /^video\//.test(f.type) || /\.(mov|mp4|m4v|webm)$/i.test(f.name || '');
 arquivo.addEventListener('change', () => {
-  const files = [...arquivo.files]; arquivo.value = ''; if (!files.length || ocupado) return;
+  const files = [...arquivo.files]; arquivo.value = ''; if (!files.length) return;   // B4: escolhido enquanto o app guardava um áudio era jogado fora calado; a bandeja aceita, quem espera é o envio
   const cartoes = new Map(files.filter(f => ehVideo(f) && !ehDocEnvio(f)).map(f => [f, { video: true, nome: (f.name || 'vídeo').replace(/[\[\]\r\n]/g, ' ').trim(), tam: f.size, espera: 'Na fila' }]));
   cartoes.forEach(c => anexos.push(c)); if (cartoes.size) desenhaBandeja();
-  filaArq = filaArq.then(() => trataArquivos(files, cartoes)).catch(() => {});
+  filaArq = filaArq.then(() => trataArquivos(files, cartoes)).catch(e => {   // erro que ninguém previu: o cartão não fica "Na fila" pra sempre
+    registraErro('preparar anexos da conversa', e); cartoes.forEach(c => { if (c.espera && !c.tirado) { c.espera = ''; c.recusa = 'Não foi'; } }); desenhaBandeja();
+    showNote('Os arquivos escolhidos não ficaram prontos. Escolhe eles de novo.', true);
+  });
 });
 async function trataArquivos(files, cartoes) {
   for (const f of files) {
@@ -2646,7 +2652,7 @@ async function trataArquivos(files, cartoes) {
       if (qs.length) desenhaBandeja(); continue;
     }
     try { const rd = await reduzir(f); anexos.push({ b64: rd.b64, ext: rd.ext, url: URL.createObjectURL(f), tirada: await horaTirada(f), orig: f }); }
-    catch (e) { showNote('Uma das fotos não abriu.', true); }
+    catch (e) { showNote(avisoNaoAbriu(f), true); }
   }
   desenhaBandeja(); box.focus();
 }
