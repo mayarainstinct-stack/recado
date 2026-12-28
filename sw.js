@@ -388,8 +388,9 @@
 const VERSAO = '2026-12-28.863';
 const CACHE_PAGINAS = 'recados-paginas-' + VERSAO;   // so este prefixo e apagado ao ativar; dados, fotos e estaticos (outros nomes) ficam
 const PREFIXO_PAGINAS = 'recados-paginas-';
-const PAGINAS_BASE = ['./', 'index.html', 'app.html', 'manifest.json'];
+const PAGINAS_BASE = ['./', 'index.html', 'app.html', 'manifest.json', 'jogos.html', 'maquinas.html'];   // jogos e maquinas entram ja na instalacao: abrem sem internet logo depois de uma publicacao
 const reg = (onde, err) => console.error('[sw ' + VERSAO + '] ' + onde + ': ' + ((err && err.message) || err));
+const versaoDe = html => (html.match(/<meta name="app-versao" content="([^"]+)"/) || [])[1] || '';
 const chaveDe = u => u.origin + u.pathname + u.search;   // URL inteira, com o ?v=: base.css?v=823 e base.css?v=824 sao arquivos diferentes
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil((async () => {
   // Pagina e tudo o que ela usa entram juntos, da mesma publicacao; se um dos que ela exige falhar, a instalacao falha e o sw velho (com o cache velho inteiro) segue valendo
@@ -400,7 +401,7 @@ self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil((async (
     catch (err) { reg('guardar ' + n, err); if (exige) throw err; return ''; }
   };
   const html = await pega('app.html', true);
-  const m = html.match(/<meta name="app-versao" content="([^"]+)"/); if (m && m[1] !== VERSAO) reg('versao do app.html (' + m[1] + ') difere da do sw', 'subir a VERSAO do sw.js junto');
+  const vHtml = versaoDe(html); if (vHtml && vHtml !== VERSAO) reg('versao do app.html (' + vHtml + ') difere da do sw', 'subir a VERSAO do sw.js junto');
   const usados = [...html.matchAll(/(?:src|href)="([^"#:]+\.(?:js|css)(?:\?[^"]*)?)"/gi)].map(x => x[1]);   // base.css?v=, socorro.js?v=, garagem.js?v= exatamente como a pagina pede
   await Promise.all([...PAGINAS_BASE.filter(n => n !== 'app.html').map(n => pega(n, false)), ...usados.map(n => pega(n, true))]);   // ja guarda a pagina na instalacao: a 1a abertura sem rede funciona
 })()); });
@@ -436,7 +437,8 @@ self.addEventListener('fetch', e => {
     }
     // Pagina (navegacao, app.html, index): rede primeiro, a copia guardada vale se a rede falha ou demora mais de 3 s (4G fraco, Sigma 12/11/2026); a rede termina por tras e guarda a nova
     const chave = chaveDe(new URL(u.origin + u.pathname + (/\.(js|css)$/i.test(u.pathname) ? u.search : '')));
-    const rede = fetch(e.request).then(async r => { if (r.ok) { const c = await caches.open(CACHE_PAGINAS); await c.put(chave, r.clone()); } return r; });
+    // app.html de OUTRA versao passa pra pagina mas nao entra neste cache: guardada sem o css e os js dela, a proxima abertura sem internet vinha sem visual. A versao nova entra inteira pelo install do sw dela
+    const rede = fetch(e.request).then(async r => { if (r.ok && (!chave.endsWith('/app.html') || versaoDe(await r.clone().text()) === VERSAO)) { const c = await caches.open(CACHE_PAGINAS); await c.put(chave, r.clone()); } return r; });
     e.waitUntil(rede.catch(err => { reg('rede ' + u.pathname, err); }));
     e.respondWith(caches.open(CACHE_PAGINAS).then(c => c.match(chave)).then(salvo => {
       if (!salvo) return rede.catch(() => Response.error());

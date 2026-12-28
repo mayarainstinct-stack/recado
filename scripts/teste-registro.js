@@ -8,17 +8,17 @@ const trecho = (de, ate) => { const i = app.indexOf(de), j = app.indexOf(ate, i)
 const pausa = (ms = 30) => new Promise(ok => setTimeout(ok, ms));
 
 // aparelho = o que sobrevive a fechar o app
-const aparelho = () => ({ ls: new Map(), idb: new Map(), cheio: false, semBanco: false });
+const aparelho = () => ({ ls: new Map(), idb: new Map(), cheio: false, semBanco: false, demora: 0 });
 
 function banco(ap) {
   return { open() {
-    const rq = {};
-    setImmediate(() => {
+    const rq = {}, abre = ap.demora ? f => setTimeout(f, ap.demora) : setImmediate;
+    abre(() => {
       if (ap.semBanco) { rq.error = Object.assign(new Error('bloqueado'), { name: 'SecurityError' }); return rq.onerror(); }
       rq.result = { createObjectStore() {}, close() {}, transaction() {
         const tx = {}, fim = () => setImmediate(() => tx.oncomplete && tx.oncomplete());
         tx.objectStore = () => ({
-          get: k => ({ result: ap.idb.has(k) ? structuredClone(ap.idb.get(k)) : undefined }),
+          get: k => { const g = { result: ap.idb.has(k) ? structuredClone(ap.idb.get(k)) : undefined }; queueMicrotask(() => g.onsuccess && g.onsuccess()); return g; },
           put: (v, k) => { ap.idb.set(k, JSON.parse(JSON.stringify(v))); return {}; },
           delete: k => { ap.idb.delete(k); return {}; }
         });
@@ -31,7 +31,7 @@ function banco(ap) {
 }
 
 // uma sessão do app (abre no aparelho dado); resposta(url, op) = o GitHub falso
-function abre(ap, resposta) {
+function abre(ap, resposta, tempo = setTimeout) {
   const pedidos = [], leituras = { n: 0 };
   const localStorage = {
     getItem: k => { leituras.n++; return ap.ls.has(k) ? ap.ls.get(k) : null; },
@@ -40,7 +40,7 @@ function abre(ap, resposta) {
     key: i => Array.from(ap.ls.keys())[i],
     get length() { return ap.ls.size; }
   };
-  const c = { console, setTimeout, clearTimeout, setImmediate, AbortController, structuredClone, localStorage, indexedDB: banco(ap),
+  const c = { console, setTimeout: tempo, clearTimeout, setImmediate, AbortController, structuredClone, localStorage, indexedDB: banco(ap),
     navigator: { onLine: true, userAgent: 'teste' }, location: { pathname: '/maquinas.html' }, document: { querySelector: () => null },
     addEventListener() {}, setInterval: () => 0,
     fetch: (url, op = {}) => { pedidos.push(url); return Promise.resolve(resposta ? resposta(url, op) : new Response('', { status: 404 })); } };
@@ -60,6 +60,13 @@ function abreComApp(ap, resposta) {
 const masters = s => s.pedidos.filter(u => u.endsWith('/commits/master')).length;
 const github = status => url => url.endsWith('/commits/master') ? new Response('abcdef1234567', { status: 200 })
   : new Response(JSON.stringify({ message: 'resposta ' + status }), { status, headers: { 'x-ratelimit-remaining': '4000' } });
+
+// o relataFalhas de verdade, com um GitHub falso que guarda o que subiu
+const comRelato = s => { const subiu = []; s.c.subiu = subiu;
+  s.roda(`const FALHAS_KEY = 'falhas-envio', FALHAS_ARQ = 'f.md', stamp = d => d.toISOString(), apiDe = a => a, b64encode = t => t, b64decode = t => t;
+    api = async () => ({ status: 404 }); const apiOk = async (u, op) => { subiu.push(JSON.parse(op.body).content); };`);
+  s.roda(trecho('let relatandoFalhas', 'function novoPendente')); return subiu; };
+const telasDe = s => s.anel().map(x => x.tela);
 
 const casos = {
   // ---- o que o registro já prometia
@@ -136,6 +143,45 @@ const casos = {
     const s = abre(ap); s.c.registraErro('Geral', 'x'); await pausa();
     const t = s.c.anelEstado(); ok(/somem quando fechar/.test(t) && /QuotaExceededError/.test(t) && /SecurityError/.test(t), t);
     ok(s.anel().some(x => x.msg === 'x'), 'nem na memória ficou');
+  },
+
+  async 'erro já enviado não sobe de novo depois de reabrir duas vezes'() {
+    const ap = aparelho(); ap.cheio = true;
+    const a = abreComApp(ap), sa = comRelato(a); await pausa(); a.c.registraErro('Geral', 'uma vez só', 500); await pausa();
+    await a.roda('relataFalhas()'); await pausa(); ok(sa.length === 1 && sa[0].includes('uma vez só'), 'o 1º relato não subiu');
+    ap.cheio = false;
+    for (const vez of [1, 2]) { const b = abreComApp(ap), sb = comRelato(b); await pausa(); await b.roda('relataFalhas()'); await pausa(); ok(!sb.join().includes('uma vez só'), 'subiu de novo na abertura ' + vez); }
+  },
+  async 'commit do master que lança ou volta vazio: o 409 fica no anel'() {
+    for (const f of ['() => { throw new Error("quebrou"); }', '() => Promise.resolve(null)']) {
+      const s = abre(aparelho()); s.roda('window.commitMaster = ' + f); s.c.registraErro('gravar', { message: 'http 409', status: 409, gh: 'resposta 409' }); await pausa();
+      ok(s.anel().some(x => x.st === '409' && x.gh === 'resposta 409'), f + ': ' + JSON.stringify(s.anel()));
+    }
+  },
+  async 'cheio: a marca de enviado que não grava não gera relato novo'() {
+    const ap = aparelho(), s = abreComApp(ap), subiu = comRelato(s); await pausa(); ap.cheio = true;
+    s.c.registraErro('Geral', 'de verdade', 500); await pausa();
+    for (let i = 0; i < 5; i++) { await s.roda('relataFalhas()'); await pausa(5); }
+    ok(subiu.length === 1, subiu.length + ' relatos');
+    s.c.registraErro('Agenda', 'outro de verdade', 500); await s.roda('relataFalhas()'); ok(subiu.length === 2 && subiu[1].includes('outro de verdade'), 'erro novo não subiu');
+  },
+  async 'cheio por várias aberturas: 1 linha só com a contagem, e a já enviada não sobe de novo'() {
+    const ap = aparelho(); ap.cheio = true; let s;
+    for (let i = 0; i < 5; i++) { s = abre(ap); await pausa(); if (!i) { s.c.registraErro('Geral', 'um erro'); await pausa(); } }
+    let l = s.anel().filter(x => x.tela === 'armazenamento: erros-anel'); ok(l.length === 1 && l[0].n === 5 && s.anel().length === 2, JSON.stringify(s.anel()));
+    const env = s.c.anelEnviado = Math.max(...s.anel().map(x => x.em)); s.c.anelMarcaCopia(); await pausa();
+    s = abre(ap); await pausa(); l = s.anel().filter(x => x.tela === 'armazenamento: erros-anel');
+    ok(l.length === 1 && l[0].n === 6 && !s.anel().some(x => x.em > env), 'depois de enviada: ' + JSON.stringify(s.anel()));
+  },
+  async 'banco lento na abertura: a cópia antiga não é apagada'() {
+    for (const voltou of [false, true]) {
+      const ap = aparelho(); ap.cheio = true; abre(ap).c.registraErro('Geral', 'de ontem'); await pausa();
+      const rapido = (f, ms) => setTimeout(f, ms === 4000 ? 20 : ms);   // o teto de 4 s do banco vira 20 ms
+      ap.demora = 60; const b = abre(ap, null, rapido); await pausa(40); ok(b.c.anelEstado() === '' && !b.anel().length, 'a leitura da abertura não falhou como o caso pede');
+      ap.demora = 0; b.c.registraErro('Agenda', 'de agora'); if (voltou) queueMicrotask(() => { ap.cheio = false; b.c.registraErro('Saúde', 'voltou'); }); await pausa();
+      ap.cheio = false; const c = abre(ap); await pausa(); const msgs = c.anel().map(x => x.msg);
+      ok(msgs.includes('de ontem') && msgs.includes('de agora') && (!voltou || msgs.includes('voltou')), 'voltou=' + voltou + ' ' + JSON.stringify(msgs));
+    }
   },
 
   // ---- medida do armazenamento

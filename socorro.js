@@ -16,7 +16,7 @@ if (!window.ESCADA_GRAVACAO) { window.ESCADA_GRAVACAO = [600, 1200, 2500, 5000, 
   // Anel de erros (v815): TODO erro de script ou promessa sem tratamento (antes e depois do app ficar pronto) entra num anel de 50 no aparelho: hora, tela, mensagem e status. Nunca guarda chave nem senha.
   const ANEL = 'erros-anel';
   // Armazenamento cheio ou bloqueado: o anel segue na memória E vai pra uma cópia no IndexedDB, que volta quando o app abrir de novo. Se nem a cópia gravar, o Diagnóstico diz (anelEstado).
-  let reserva = null, falhaLocal = '', falhaCopia = '', temCopia = false, restaurado = false, agendada = false;
+  let reserva = null, falhaLocal = '', falhaCopia = '', temCopia = false, copiaLida = false, restaurado = false, agendada = false;
   const nomeDe = e => String((e && (e.name && e.name !== 'Error' ? e.name : e.message)) || e || 'sem causa informada').slice(0, 60);
   const idDe = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
   const banco = (modo, fn) => new Promise((ok, erro) => {
@@ -31,20 +31,36 @@ if (!window.ESCADA_GRAVACAO) { window.ESCADA_GRAVACAO = [600, 1200, 2500, 5000, 
   const lerAnel = () => { if (reserva) return reserva.slice(); try { const l = JSON.parse(ler(ANEL) || '[]'); return Array.isArray(l) ? l : []; } catch (e) { return []; } };
   const guardaCopia = () => {   // várias falhas seguidas = 1 gravação, sempre do anel mais novo, e só depois de ler a cópia anterior
     if (agendada) return; agendada = true;
-    cadeia = cadeia.then(() => { agendada = false; if (!reserva) return; return banco('readwrite', s => s.put({ anel: reserva, enviado: window.anelEnviado || 0 }, 'erros')).then(() => { temCopia = true; falhaCopia = ''; }); }).catch(e => { falhaCopia = nomeDe(e); });
+    cadeia = cadeia.then(() => { agendada = false; if (!reserva) return; return banco('readwrite', s => {
+      const poe = () => reserva ? s.put({ anel: reserva, enviado: window.anelEnviado || 0 }, 'erros') : null;
+      if (copiaLida) return poe();
+      const g = s.get('erros'); g.onsuccess = () => { copiaLida = true; juntaCopia(g.result); poe(); };   // a leitura da abertura falhou (banco demorou): junta a cópia antiga antes de gravar por cima, na mesma transação
+    }).then(() => { temCopia = true; falhaCopia = ''; }); }).catch(e => { falhaCopia = nomeDe(e); });
   };
   const gravaAnel = l => {
     try {
       localStorage.setItem(ANEL, JSON.stringify(l)); reserva = null; falhaLocal = '';
       if (temCopia && restaurado) { temCopia = false; const env = Math.max(Number(ler('erros-anel-enviado')) || 0, window.anelEnviado || 0); if (env) grava('erros-anel-enviado', String(env)); cadeia = cadeia.then(() => banco('readwrite', s => s.delete('erros'))).catch(e => { falhaCopia = nomeDe(e); }); }
     } catch (e) {
-      if (!falhaLocal) { falhaLocal = nomeDe(e); l = l.concat({ id: idDe(), em: Date.now(), tela: 'armazenamento: ' + ANEL, msg: 'o aparelho não deixou gravar o registro de erros (' + falhaLocal + '): vai para a cópia reserva', st: 'armazenamento', on: navigator.onLine === false ? 0 : 1, v: versao() }).slice(-50); }
+      if (!falhaLocal) { falhaLocal = nomeDe(e); l = juntaAneis(l, [{ id: idDe(), em: Date.now(), tela: 'armazenamento: ' + ANEL, msg: 'o aparelho não deixou gravar o registro de erros (' + falhaLocal + '): vai para a cópia reserva', st: 'armazenamento', on: navigator.onLine === false ? 0 : 1, v: versao() }]); }
       reserva = l; guardaCopia();
     }
   };
-  const juntaAneis = (a, b) => { const m = new Map(); a.concat(b).forEach(x => { if (!x) return; const k = x.id || x.em + '|' + x.tela, y = m.get(k); if (!y || x.em >= y.em) m.set(k, x); }); return Array.from(m.values()).sort((x, y) => x.em - y.em).slice(-50); };
+  const juntaAneis = (a, b) => { const m = new Map(); a.concat(b).forEach(x => { if (!x) return; const k = x.id || x.em + '|' + x.tela, y = m.get(k); if (!y || x.em >= y.em) m.set(k, x); }); return umaLinhaCheio(Array.from(m.values())).sort((x, y) => x.em - y.em).slice(-50); };
+  // Cheio por dias: "o aparelho não deixou gravar o registro" é 1 linha com a contagem, não 1 por abertura (enchia as 50 vagas). A que já subiu no relato só soma, sem hora nova, pra não subir de novo
+  function umaLinhaCheio(l) {
+    const ig = l.filter(x => x.st === 'armazenamento' && x.tela === 'armazenamento: ' + ANEL).sort((x, y) => x.em - y.em); if (ig.length < 2) return l;
+    const enviado = Math.max(Number(ler('erros-anel-enviado')) || 0, window.anelEnviado || 0), p = ig[0], u = ig[ig.length - 1];
+    const uma = Object.assign({}, p, { n: ig.reduce((t, x) => t + (x.n || 1), 0) }, p.em > enviado ? { em: u.em, msg: u.msg, on: u.on, v: u.v } : {});
+    return l.filter(x => !ig.includes(x)).concat(uma);
+  }
+  const juntaCopia = c => {   // traz a cópia guardada pro anel de agora (e pro armazenamento normal, se ele voltou)
+    if (!c || !Array.isArray(c.anel)) return;
+    temCopia = true; window.anelEnviado = Math.max(window.anelEnviado || 0, Number(c.enviado) || 0);
+    const l = juntaAneis(c.anel, lerAnel()); if (reserva) reserva = l; else gravaAnel(l);
+  };
   let cadeia = banco('readonly', s => s.get('erros')).then(c => {
-    restaurado = true; if (!c || !Array.isArray(c.anel)) return;
+    restaurado = copiaLida = true; if (!c || !Array.isArray(c.anel)) return;
     temCopia = true; window.anelEnviado = Math.max(window.anelEnviado || 0, Number(c.enviado) || 0);
     gravaAnel(juntaAneis(c.anel, lerAnel()));
   }).catch(e => { restaurado = true; falhaCopia = nomeDe(e); });
