@@ -28,11 +28,21 @@
 <script>
 // no-cache: revalida (304 quando nada mudou) e sempre pega a versão nova; sem cache offline de propósito (incidente de 03/11)
 // "Tentar de novo": no app da tela de início do iPhone não existe puxar pra recarregar
+// Sem internet: com o sw no controle quem guarda o app.html é o cache dele; a cópia grande no localStorage (3,7 MB gravados a cada abertura) só fica
+// quando não há sw ou quando o cache ainda não tem o app.html (D1, 28/12/2026)
+function guardaCopia(html) {
+  const sw = navigator.serviceWorker && navigator.serviceWorker.controller;
+  return Promise.resolve(sw && caches.match('app.html'))
+    .catch(e => { console.error('cópia do app: não li o cache do sw', e); })
+    .then(tem => { if (tem) localStorage.removeItem('app-html'); else localStorage.setItem('app-html', html); })
+    .catch(e => { console.error('cópia do app no aparelho', e); })
+    .then(() => html);
+}
 function abre() {
   document.body.innerHTML = '<div class="ld"><i></i></div>';
   fetch('app.html', { cache: 'no-cache' })
     .then(r => { if (!r.ok) throw new Error(r.status); return r.text(); })
-    .then(html => { try { localStorage.setItem('app-html', html); } catch (e) {} return html; })   // cópia no celular: sem internet abre a última (May, 10/11/2026)
+    .then(guardaCopia)   // cópia no celular: sem internet abre a última (May, 10/11/2026)
     .catch(e => { let h = null; try { h = localStorage.getItem('app-html'); } catch (e2) {} if (h) return h; throw e; })
     .then(html => { document.open(); document.write(html); document.close(); })
     .catch(() => { document.body.innerHTML = '<div class="ld"><div><p>Não consegui abrir. Confere a internet.</p><button type="button" onclick="abre()">Tentar de novo</button></div></div>'; });
