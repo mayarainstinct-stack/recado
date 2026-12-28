@@ -3368,7 +3368,7 @@ function lemTelaLote(k, its, trab) {
   const salvaTudo = async () => { let ok; do ok = await salva(); while (ok && Object.keys(pend).length); return ok; };   // e o que ela tocar enquanto espera
   its.forEach((x, i) => {
     const c = elD('div', 'lote-c'), fb = elD('button', 'lote-foto esq'), im = elD('img'), ops = elD('div', 'lote-ops'); fb.type = 'button'; im.alt = 'Foto ' + (i + 1); im.loading = 'lazy'; fb.append(im, elD('span', 'lote-n', String(i + 1)));
-    const abre = () => fotoPraZoom(fb, x.foto, o => abreZoom(o, x.foto)).catch(e => showNote(msgCatch('lote: abrir foto', e, 'abrir a foto'), true));   // tocar abre a foto inteira desde o primeiro toque (Sigma 15:02)
+    const abre = () => fotoUrl(x.foto, true).then(o => { if ((fb.getClientRects && !fb.getClientRects().length) || Date.now() - fb.abriu < 1000) return; fb.abriu = Date.now(); abreZoom(o, x.foto); }).catch(e => showNote(msgCatch('lote: abrir foto', e, 'abrir a foto'), true));   // tocar abre a foto inteira desde o primeiro toque (Sigma 15:02)
     const carrega = () => { fb.onclick = abre; fotoUrl(x.foto).then(u => { im.src = u; im.onload = () => fb.classList.remove('esq'); }).catch(e => {   // B1: diz que não veio; o toque no quadro tenta de novo
       const sumiu = !!e && e.status === 404, t = elD('span', 'lote-falha', sumiu ? 'Foto apagada' : 'Não carregou, toca'); t.style.cssText = 'position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:8px;background:#111;color:#fff;font-size:13px';
       fb.classList.remove('esq'); fb.classList.add('falhou'); fb.append(t);
@@ -6337,7 +6337,7 @@ function abreMaquina(x) {
     if (f.childElementCount) d.append(f);
     if ((x.conquistas || []).length) { d.append(elD('div', 'p-sec', 'Insígnias')); const i = elD('div', 'mq-ins'); x.conquistas.forEach(t => i.append(elD('span', '', t))); d.append(i); }
     if ((x.acessorios || []).length) { d.append(elD('div', 'p-sec', 'Acessórios')); const a = elD('div', 'mq-chips'); x.acessorios.forEach(t => a.append(elD('span', '', t))); d.append(a); }
-    if ((x.fotos || []).length) { d.append(elD('div', 'p-sec', 'Fotos')); const fs = elD('div', 'mq-fotos'); x.fotos.forEach(pth => { const b = elD('button'); b.type = 'button'; b.setAttribute('aria-label', 'Abrir foto'); fundoFoto(b, pth); b.onclick = () => fotoPraZoom(b, pth, u => { fundoFoto(b, pth); abreZoom(u, pth, x.fotos); }).catch(e => { registraErro('máquinas: abrir a foto ' + pth, e, e && e.status); showNote(msgErro(e, 'abrir a foto'), true); }); fs.append(b); }); d.append(fs); }
+    if ((x.fotos || []).length) { d.append(elD('div', 'p-sec', 'Fotos')); const fs = elD('div', 'mq-fotos'); x.fotos.forEach(pth => { const b = elD('button'); b.type = 'button'; b.setAttribute('aria-label', 'Abrir foto'); fundoFoto(b, pth); b.onclick = () => fotoUrl(pth, true).then(u => { fundoFoto(b, pth); if ((b.getClientRects && !b.getClientRects().length) || Date.now() - b.abriu < 1000) return; b.abriu = Date.now(); abreZoom(u, pth, x.fotos); }).catch(e => { registraErro('máquinas: abrir a foto ' + pth, e, e && e.status); showNote(msgErro(e, 'abrir a foto'), true); }); fs.append(b); }); d.append(fs); }
     if ((x.falta || []).length) { d.append(elD('div', 'p-sec', 'A descobrir')); const ul = elD('ul', 'mq-falta'); x.falta.forEach(t => ul.append(elD('li', '', t))); d.append(ul); }
   });
 }
@@ -9964,7 +9964,7 @@ function abreAlbumViagem(v, comTx) {   // álbum da viagem que já foi (May 13/1
       const f = elD('figure', 'pl2-polaroide'), im = elD('img'); im.alt = l.legenda || ''; f.style.setProperty('--gira', [-2, 1.6, -.8, 2.2][i % 4] + 'deg');
       f.append(im); if (l.legenda) f.append(elD('figcaption', '', l.legenda));
       f.carrega = () => fotoUrl(l.foto).then(u => { im.src = u; }).catch(() => f.classList.add('sem'));
-      f.onclick = () => fotoPraZoom(f, l.foto, u => abreZoom(u, l.foto, fotos.map(x => x.foto))).catch(e => showNote(msgCatch('álbum: abrir foto', e, 'abrir a foto'), true));
+      f.onclick = () => fotoUrl(l.foto, true).then(u => { if ((f.getClientRects && !f.getClientRects().length) || Date.now() - f.abriu < 1000) return; f.abriu = Date.now(); abreZoom(u, l.foto, fotos.map(x => x.foto)); }).catch(e => showNote(msgCatch('álbum: abrir foto', e, 'abrir a foto'), true));
       grade.append(f); if (io) io.observe(f); else f.carrega();
     });
   });
@@ -13203,9 +13203,6 @@ function zoomFim(v, max, foco, base, tela, rola) {   // onde a foto pousa quando
   return { s: 1, x: base.x, y: rola ? Math.min(base.y0, Math.max(Math.min(base.y0, tela.h - base.y0 - base.h), zoomAncora(v, 1, foco, foco).y)) : base.y0 };
 }
 // ZOOM-CONTA fim
-// a foto que demora só abre se a tela do toque ainda está à vista; vale o último toque (dois toques não empilham dois zooms)
-let zoomVez = 0;
-const fotoPraZoom = (el, path, abre) => { const vez = ++zoomVez; return fotoUrl(path, true).then(u => { if (vez === zoomVez && el.isConnected && el.getClientRects().length) abre(u); }); };
 function abreZoom(src, path, listaFotos) {   // listaFotos: as fotos do álbum (sem ela, as da conversa)
   const z = document.createElement('div'); z.className = 'zoom';
   const im = document.createElement('img'); im.alt = 'Foto';
