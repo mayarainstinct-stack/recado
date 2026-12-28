@@ -6031,8 +6031,9 @@ function edPedeValor(titulo, sugestao) {
     x.type = 'button'; x.innerHTML = icone('close'); inp.type = 'text'; inp.inputMode = 'decimal'; inp.placeholder = 'Valor (opcional)'; inp.value = sugestao != null ? String(edNumTxt(sugestao)) : ''; bt.type = 'button';
     const fecha = v => { ov.remove(); ok(v); };
     const veio = inp.value; x.onclick = () => fecha(null); ov.onclick = e => { if (e.target === ov && inp.value === veio) fecha(null); };   // M5: com valor digitado, o toque fora não fecha (o X fecha)
-    bt.onclick = () => { const n = edNumero(inp.value); fecha(n === '' || isNaN(n) ? '' : n); };
-    card.append(x, elD('div', 'pp-perg', titulo), inp, bt); ov.append(card); document.body.append(ov); setTimeout(() => inp.focus(), 50);
+    const er = elD('p', 'ed-erro'); er.hidden = true;
+    bt.onclick = () => { const n = edNumero(inp.value); if (n !== '' && isNaN(n)) { er.textContent = 'Confere o valor: só o número, por exemplo 349,90. Sem valor, deixa em branco.'; er.hidden = false; return; } fecha(n); };
+    card.append(x, elD('div', 'pp-perg', titulo), inp, er, bt); ov.append(card); document.body.append(ov); setTimeout(() => inp.focus(), 50);
   });
 }
 // A1 (28/12): texto de campo de número/valor vira número. Ponto só é milhar quando há vírgula (1.234,56) ou quando vem em grupos de 3 (1.234); senão é decimal (436.01). Vazio = ''; não é número = NaN.
@@ -6120,7 +6121,7 @@ function edFormulario({ titulo, campos, v = {}, aoSalvar, aoApagar, rodape, apag
   form.onsubmit = async e => {
     e.preventDefault(); const out = {}, fotosDepois = [];
     for (const c of campos) { if (!lbs[c.nome] || lbs[c.nome].hidden || !c.precisa || String(els[c.nome].value).trim()) continue; marcaErro(c); erro.textContent = 'Falta preencher ' + edRotulo(c) + '.'; erro.hidden = false; return; }
-    for (const c of campos) { if (!els[c.nome]) continue; if (c.tipo === 'chips' || c.tipo === 'audios') { out[c.nome] = els[c.nome].lista(); continue; } if (c.tipo === 'fotos') { fotosDepois.push(c); continue; } if (c.tipo === 'foto') { const f = els[c.nome].files && els[c.nome].files[0]; if (!f && c.obrigatorio && !els[c.nome].dataset.atual) { erro.textContent = 'Falta escolher a foto.'; erro.hidden = false; return; } out[c.nome] = els[c.nome].dataset.atual || ''; if (f) { try { ok.disabled = true; ok.textContent = 'Subindo a foto…'; out[c.nome] = await edSobeFoto(f); } catch (er) { ok.disabled = false; ok.textContent = 'Guardar'; erro.textContent = msgCatch('foto do formulário', er, 'subir a foto') + ' O que você digitou continua aqui.'; erro.hidden = false; return; } } continue; } let val = els[c.nome].value.trim(); if (c.tipo === 'numero' || c.tipo === 'valor') { const n = edNumero(val); val = n === '' ? '' : (isNaN(n) ? val : n); } if (c.obrigatorio && val === '') { erro.textContent = 'Falta preencher: ' + edRotulo(c); erro.hidden = false; return; } out[c.nome] = val; }
+    for (const c of campos) { if (!els[c.nome]) continue; if (c.tipo === 'chips' || c.tipo === 'audios') { out[c.nome] = els[c.nome].lista(); continue; } if (c.tipo === 'fotos') { fotosDepois.push(c); continue; } if (c.tipo === 'foto') { const f = els[c.nome].files && els[c.nome].files[0]; if (!f && c.obrigatorio && !els[c.nome].dataset.atual) { erro.textContent = 'Falta escolher a foto.'; erro.hidden = false; return; } out[c.nome] = els[c.nome].dataset.atual || ''; if (f) { try { ok.disabled = true; ok.textContent = 'Subindo a foto…'; out[c.nome] = await edSobeFoto(f); } catch (er) { ok.disabled = false; ok.textContent = 'Guardar'; erro.textContent = msgCatch('foto do formulário', er, 'subir a foto') + ' O que você digitou continua aqui.'; erro.hidden = false; return; } } continue; } let val = els[c.nome].value.trim(); if (c.tipo === 'numero' || c.tipo === 'valor') { const n = edNumero(val); if (n !== '' && isNaN(n) && !(lbs[c.nome] && lbs[c.nome].hidden) && val !== String(v[c.nome] != null ? edNumTxt(v[c.nome]) : '').trim()) { marcaErro(c); erro.textContent = c.erro || ('Confere o campo ' + edRotulo(c) + ': só o número, por exemplo 349,90.'); erro.hidden = false; return; } val = n === '' ? '' : (isNaN(n) ? val : n); } if (c.obrigatorio && val === '') { erro.textContent = 'Falta preencher: ' + edRotulo(c); erro.hidden = false; return; } out[c.nome] = val; }
     for (const c of campos) if (c.valida && out[c.nome] && !VALIDA[c.valida](String(out[c.nome]).trim())) { marcaErro(c); erro.textContent = c.erro || ('Confere o campo ' + edRotulo(c) + '.'); erro.hidden = false; return; }   // campo com valida (data DD/MM/AAAA de verdade, número); "padrao" é o valor inicial, nunca regra (Sigma #151 rodada 2)
     for (const c of fotosDepois) { const l = els[c.nome].lista(), nov = l.filter(f => f.rd); try { ok.disabled = true; for (let k = 0; k < nov.length; k++) { ok.textContent = 'Subindo foto ' + (k + 1) + ' de ' + nov.length + '…'; nov[k].arq = await edSobeFoto(nov[k].file, nov[k].rd); delete nov[k].rd; } } catch (er) { ok.disabled = false; ok.textContent = 'Guardar'; erro.textContent = msgCatch('fotos do formulário', er, 'subir uma das fotos') + ' As que já subiram ficam.'; erro.hidden = false; return; } ok.textContent = 'Guardar'; const arqs = l.map(f => f.arq); if (c.capa) { out[c.capa] = arqs[0] || ''; out[c.nome] = arqs.slice(1); } else out[c.nome] = arqs; }   // as fotos sobem só depois de tudo validado (4a)
     ok.disabled = true; ok.textContent = 'Guardando…'; erro.hidden = true; const colhe = edColhe = [];
@@ -8041,7 +8042,7 @@ function finMonta(o) {
   const alvo = {}; pessoas.forEach(p => { alvo[p.id] = p; }); fixas.forEach(f => { alvo[f.id] = f; });
   (o.pagos || []).filter(g => !g.apagado && g.feito).forEach(g => {
     const a = alvo[g.conta]; if (!a) return; const v = tem(g.valor_feito) ? finNum(g.valor_feito) : '', y = { data: String(g.feito).slice(0, 10), quando: g.feito, valor: v, forma: g.forma || '', nota: g.nota || '', appId: g.id, chave: g.mes || finChaveDe(g.feito), venc: g.data || '' };
-    if (a.pagos) a.pagos.push(y); else { a.pagamentos.push(y); a.pago += v || 0; a.falta = Math.max(0, a.falta - (v || 0)); }
+    if (a.pagos) a.pagos.push(y); else { a.pagamentos.push(y); a.pago = Math.round((a.pago + (v || 0)) * 100) / 100; a.falta = Math.max(0, Math.round((a.falta - (v || 0)) * 100) / 100); }   // em centavos certos: a sobra de 0,00000001 deixava a conta quitada aberta com "Falta R$ 0"
   });
   const fecha = ls => ls.filter(x => !x.apagado);
   fecha(pessoas).forEach(p => { p.pagamentos.forEach(y => { if (!y.chave) y.chave = finChaveDe(y.data); }); p.pagamentos.sort((a, b) => finTs(a) - finTs(b)); p.cat = p.lado === 'receber' ? 'receber' : p.divida ? 'divida' : p.dia ? 'parcela' : 'avulsa'; });
@@ -8083,9 +8084,10 @@ function finPedePago(titulo, sugestao, lado, forma) {
     x.type = 'button'; x.innerHTML = icone('close'); inp.type = 'text'; inp.inputMode = 'decimal'; inp.placeholder = 'Valor'; inp.value = sugestao != null && sugestao !== '' ? String(Math.round(sugestao * 100) / 100).replace('.', ',') : ''; bt.type = 'button';
     FIN_FORMAS.forEach(([v, t]) => { const o = elD('option', '', t); o.value = v; sel.append(o); }); if (forma) sel.value = forma;
     const fecha = v => { ov.remove(); ok(v); }; x.onclick = () => fecha(null); ov.onclick = e => { if (e.target === ov) fecha(null); };
-    bt.onclick = () => { const n = edNumero(inp.value); fecha({ valor: n === '' || isNaN(n) ? '' : n, forma: sel.value }); };
+    const er = elD('p', 'ed-erro'); er.hidden = true;
+    bt.onclick = () => { const n = edNumero(inp.value); if (n !== '' && isNaN(n)) { er.textContent = 'Confere o valor: só o número, por exemplo 349,90. Sem valor, deixa em branco.'; er.hidden = false; return; } fecha({ valor: n, forma: sel.value }); };
     const l1 = elD('label', 'ed-campo'), l2 = elD('label', 'ed-campo'); l1.append(elD('span', '', 'Valor (R$)'), inp); l2.append(elD('span', '', 'Forma (opcional)'), sel);
-    card.append(x, elD('div', 'pp-perg', titulo), l1, l2, bt); ov.append(card); document.body.append(ov); setTimeout(() => inp.focus(), 50);
+    card.append(x, elD('div', 'pp-perg', titulo), l1, l2, er, bt); ov.append(card); document.body.append(ov); setTimeout(() => inp.focus(), 50);
   });
 }
 // lembrete: conta do financas.json com "lembrar em" que chegou e ainda não foi paga entra na fila do popup de lembrete (uma vez por conta e data)
@@ -8502,21 +8504,22 @@ const dataFeito = q => { const m = String(q || '').match(/^(\d\d)\/(\d\d)\/(\d{4
 const marcados = (v, l) => { if (v._json) { const s = new Set(), pre = v.id + ':' + l.id + ':', seg = v._semana ? segundaDe() : ''; Object.keys(v._feitos || {}).forEach(k => { if (k.startsWith(pre) && (!seg || dataFeito(v._feitos[k]) >= seg)) s.add(k.slice(pre.length)); }); return s; }   // Treino (Sigma #151, 12/11/2026): também no JSON, e só conta o feito desta semana (zera na segunda sozinho)   // Pós-cirurgia: o feito mora no JSON (feitos: viagem:lista:item = DD/MM/AAAA HH:MM)
   try { return new Set(JSON.parse(store.get('viagem:' + v.id + ':' + l.id) || '[]')); } catch (e) { return new Set(); } };
 const diaLocal = () => new Date().toLocaleDateString('sv');   // AAAA-MM-DD no fuso dela (toISOString virava o dia às 21h)
-const filaMarcas = {}, vezMarca = {}; let nMarca = 0;
+const filaMarcas = {}, vezMarca = {}, gravouMarca = {}; let nMarca = 0;
 const guardaMarcados = (v, l, s) => {
   if (v._json) {
     const pre = v.id + ':' + l.id + ':', antes = marcados(v, l), agora = edAgora(), mud = [];
     l.grupos.forEach(g => g.itens.filter(itemVivo).forEach(([id]) => { const t = s.has(id), era = antes.has(id); if (t && !era) mud.push([id, agora]); else if (!t && era) mud.push([id, null]); }));
     if (!mud.length) return;
-    const velhos = mud.map(([id]) => [id, v._feitos[pre + id]]);
+    const chM = id => v._arq + '|' + pre + id;
+    mud.forEach(([id]) => { const b = gravouMarca[chM(id)] = gravouMarca[chM(id)] || { n: 0, era: v._feitos[pre + id], tinha: antes.has(id) }; b.n++; });   // o que está GRAVADO de cada caixinha enquanto há toque na fila: é pra isso que a tela volta se falhar (e não pro toque anterior, que pode nem ter gravado)
     mud.forEach(([id, q]) => { if (q) v._feitos[pre + id] = q; else delete v._feitos[pre + id]; });
     const telaM = pilha[pilha.length - 1], arqM = v._arq, vez = ++nMarca; mud.forEach(([id]) => { vezMarca[arqM + '|' + pre + id] = vez; });   // P5-21c: uma gravação por vez em cada arquivo (dois toques rápidos gravavam juntos e a ordem de chegada decidia o que ficava)
     filaMarcas[arqM] = (filaMarcas[arqM] || Promise.resolve()).then(() => gravaJson(arqM, d => { d.feitos = d.feitos || {}; mud.forEach(([id, q]) => { if (q) d.feitos[pre + id] = q; else delete d.feitos[pre + id]; }); }, 'Marcado pelo app', null)).then(ok => {
-      if (ok) return;
-      const volta = mud.map(([id, q], k) => [id, q, velhos[k][1]]).filter(([id]) => vezMarca[arqM + '|' + pre + id] === vez);   // só volta a caixinha que ainda está como ESTE toque deixou; a que ela já tocou de novo fica com o toque mais novo (que grava em seguida)
-      volta.forEach(([id, q, era]) => { if (era) v._feitos[pre + id] = era; else delete v._feitos[pre + id]; if (q) s.delete(id); else s.add(id); });   // falhou: a tela volta como estava (Sigma #151), igual o Planos
+      if (ok) { mud.forEach(([id, q]) => { const b = gravouMarca[chM(id)]; b.era = q || undefined; b.tinha = !!q; }); return; }
+      const volta = mud.filter(([id]) => vezMarca[arqM + '|' + pre + id] === vez);   // só volta a caixinha que ainda está como ESTE toque deixou; a que ela já tocou de novo fica com o toque mais novo (que grava em seguida)
+      volta.forEach(([id]) => { const b = gravouMarca[chM(id)]; if (b.era) v._feitos[pre + id] = b.era; else delete v._feitos[pre + id]; if (b.tinha) s.add(id); else s.delete(id); });   // falhou: a tela volta como estava (Sigma #151), igual o Planos
       showNote(msgGrava('guardar') + ' Voltou como estava.', true); if (pilha.length && pilha[pilha.length - 1] === telaM) desenhaTela();   // só redesenha a tela onde o toque foi dado (antes redesenhava a que estivesse aberta)
-    }).catch(e => { registraErro('viagens: marcar ' + arqM, e); });
+    }).catch(e => { registraErro('viagens: marcar ' + arqM, e); }).then(() => { mud.forEach(([id]) => { if (!--gravouMarca[chM(id)].n) delete gravouMarca[chM(id)]; }); });
   } else store.set('viagem:' + v.id + ':' + l.id, s.size ? JSON.stringify([...s]) : '');
   if (v._arq !== 'menu/treino.json') return;
   if (s.size) { const m = diasMarcados(); m[diaLocal()] = l.nome; store.set('treino-dias', JSON.stringify(m)); }
@@ -8640,7 +8643,7 @@ function trGrafico(pts, tipo, un, rot) {   // pts: [{ dia, v }] (os 10 últimos)
 const trSegunda = s => { const [a, m, d] = s.split('-').map(Number), x = new Date(a, m - 1, d); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x.toLocaleDateString('sv'); };
 // conquistas só do histórico: nada guardado à parte
 function trConquistas(hist) {
-  const feitos = hist.filter(h => h.parcial !== true), dias = [...new Set(feitos.map(h => h.dia))].sort(), sem = new Set(dias.map(trSegunda));
+  const feitos = hist.filter(h => h.parcial !== true), dias = [...new Set(feitos.map(h => h.dia))].filter(d => d <= diaLocal()).sort(), sem = new Set(dias.map(trSegunda));   // dia na frente de hoje não conta, igual a constância
   const prox = s => { const [a, m, d] = s.split('-').map(Number), x = new Date(a, m - 1, d); x.setDate(x.getDate() + 7); return x.toLocaleDateString('sv'); };
   let melhorSeq = 0; [...sem].sort().forEach(w => { let n = 1, c = w; const ant = s => { const [a, m, d] = s.split('-').map(Number), x = new Date(a, m - 1, d); x.setDate(x.getDate() - 7); return x.toLocaleDateString('sv'); }; if (sem.has(ant(w))) return; while (sem.has(c = prox(c))) n++; melhorSeq = Math.max(melhorSeq, n); });
   let seqAtual = 0; { let w = trSegunda(diaLocal()); const ant = s => { const [a, m, d] = s.split('-').map(Number), x = new Date(a, m - 1, d); x.setDate(x.getDate() - 7); return x.toLocaleDateString('sv'); }; if (!sem.has(w)) w = ant(w); while (sem.has(w)) { seqAtual++; w = ant(w); } }
