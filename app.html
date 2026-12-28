@@ -9174,7 +9174,17 @@ function abrePlanos(m) {   // Planos desenhado (#211, May 11/11 e 12/11 22:07-22
     const hoje = () => { const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), n.getDate()); };
     const quandoV = v => (v.sub || '').split('·')[0].trim();
     const fimV = v => v.fim ? new Date(v.fim + 'T12:00') : null;   // fim: aaaa-mm-dd da volta (viagens de outros anos, May 13/11 13:50)
-    const passou = v => { if (fimV(v)) return fimV(v) < hoje(); const ds = [...quandoV(v).matchAll(/(\d{1,2})\/(\d{1,2})/g)]; if (!ds.length) return false; const u = ds[ds.length - 1]; return new Date(hoje().getFullYear(), +u[2] - 1, +u[1]) < hoje(); };
+    // P5-20 e P5-22 (28/12): UMA conta de data pro "já foi" e pra ordem. Ano escrito manda; depois o "Dia da volta"; depois o ano guardado na viagem (ano = o da ida, gravado ao lançar e ao mudar o "quando"); depois a 1ª vez que a data chega a partir de "criado". Nunca mais o ano de hoje (a viagem trocava de lado na virada do ano), salvo viagem sem nenhuma dessas pistas
+    const datasV = v => {
+      const cru = [...quandoV(v).matchAll(/(\d{1,2})\/(\d{1,2})(?:\/(\d{4}|\d{2})(?!\d))?/g)].map(u => ({ d: +u[1], m: +u[2], a: u[3] ? (u[3].length === 2 ? 2000 + +u[3] : +u[3]) : 0, tx: u[0] })), ds = cru.filter(u => u.m >= 1 && u.m <= 12 && u.d >= 1 && u.d <= new Date(2024, u.m, 0).getDate()), ruim = (cru.find(u => !ds.includes(u)) || {}).tx || '';
+      const f = fimV(v), fd = f ? new Date(f.getFullYear(), f.getMonth(), f.getDate()) : null; if (!ds.length) return { ida: fd, volta: fd, escrita: false, ruim };
+      const em = (u, a) => new Date(a, u.m - 1, u.d), i = ds[0], u = ds[ds.length - 1];
+      const aPartir = (x, de) => { const t = em(x, de.getFullYear()); return t < de ? em(x, de.getFullYear() + 1) : t; }, ate = (x, lim) => { const t = em(x, lim.getFullYear()); return t > lim ? em(x, lim.getFullYear() - 1) : t; };
+      const q = String(v.criado || v.atualizado || '').match(/^(\d\d)\/(\d\d)\/(\d{4})/);
+      const volta = fd || (u.a ? em(u, u.a) : i.a ? aPartir(u, em(i, i.a)) : +v.ano ? aPartir(u, em(i, +v.ano)) : aPartir(u, q ? new Date(+q[3], +q[2] - 1, +q[1]) : new Date(hoje().getFullYear(), 0, 1)));
+      return { ida: i.a ? em(i, i.a) : ate(i, volta), volta, escrita: true, ruim };
+    };
+    const passou = v => { const t = datasV(v).volta; return !!t && t < hoje(); };
     const itensV = v => v.listas.reduce((s, l) => s + (l.grupos || []).reduce((t, g) => t + (g.itens || []).length, 0), 0);
     const feitosV = v => V.feito_no_json ? Object.keys(V.feitos).filter(k => k.startsWith(v.id + ':')).length : null;
     const CHIBI = { may: 'may', gabriel: 'gabriel', gabi: 'gabriel', polly: 'polly', mae: 'mae', ruiva: 'ruiva', nathy: 'nathy', rodrigo: 'rodrigo' };   // quem foi junto ganha o bonequinho (Sigma 13/11 16:48)
@@ -9189,10 +9199,10 @@ function abrePlanos(m) {   // Planos desenhado (#211, May 11/11 e 12/11 22:07-22
       const ex = elD('div', 'pl2-acoes'); ex.append(ok, lap);
       return placa(p.o_que_e, p.feito ? edRotuloFeito(p) : (p.proximo_passo || ''), p.quando || 'um dia', quem(p.com_quem), ex, p.feito ? 'feito' : '');
     };
-    const dataV = v => { const ds = [...quandoV(v).matchAll(/(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?/g)]; if (ds.length) { const u = ds[0]; return new Date(+(u[3] || (fimV(v) ? fimV(v).getFullYear() : hoje().getFullYear())), +u[2] - 1, +u[1]); } return fimV(v); };   // a data da ida (ou a da volta) pra ordenar
+    const dataV = v => datasV(v).ida;   // a data da ida (ou a da volta) pra ordenar
     const ordemVai = l => l.map((v, i) => [v, dataV(v), i]).sort((a, b) => (a[1] ? 0 : 1) - (b[1] ? 0 : 1) || (a[1] && b[1] ? a[1] - b[1] : 0) || a[2] - b[2]).map(x => x[0]);   // 1º as que vão com data (a mais perto primeiro), depois as sem data, depois as que já foram (May 16/11)
     const vivasV = () => (V.viagens || []).filter(v => !v.apagado);
-    const ordenadas = () => { const vg = vivasV(); return [...ordemVai(vg.filter(v => !passou(v))), ...vg.filter(passou).sort((a, b) => (fimV(b) || 0) - (fimV(a) || 0))]; };
+    const ordenadas = () => { const vg = vivasV(); return [...ordemVai(vg.filter(v => !passou(v))), ...vg.filter(passou).sort((a, b) => datasV(b).volta - datasV(a).volta)]; };
     const abreV = v => { const fotos = (v.lembrancas || []).filter(l => !l.apagado); return passou(v) && fotos.length ? abreAlbumViagem(v, comTx(v)) : abreViagem(v); };   // o pino abre igual ao cartão
     const mudaV = async (fn, msg) => {   // muda a viagem na tela na hora e grava no viagens.json; não gravou, volta como estava
       V.viagens = V.viagens || []; const antes = V.viagens.map(x => ({ ...x })); fn(V.viagens); pinta();
@@ -9203,9 +9213,11 @@ function abrePlanos(m) {   // Planos desenhado (#211, May 11/11 e 12/11 22:07-22
     const CIDADES = Object.keys(MAPA_CIDADES).sort((a, b) => a.localeCompare(b, 'pt'));
     const camposV = [{ nome: 'nome', rotulo: 'Nome da viagem', tipo: 'texto', obrigatorio: true }, { nome: 'sub', rotulo: 'Quando e o quê', tipo: 'texto' }, { nome: 'com', rotulo: 'Com quem', tipo: 'texto' }, { nome: 'fim', rotulo: 'Dia da volta', tipo: 'data' }, { nome: 'cidade', rotulo: 'Cidade', tipo: 'escolha', opcoes: [['', 'Escolher a cidade'], ...CIDADES.map(c => [c, c]), ['outra', 'Outro lugar: marcar no mapa']] }, { nome: 'cidade_outra', rotulo: 'Nome do lugar (se for outro)', tipo: 'texto' }, { nome: 'ponto', rotulo: 'Ponto no mapa', tipo: 'escolha', opcoes: [['cidade', 'No meio da cidade'], ['mapa', 'Marcar no mapa (fora da cidade)']] }];
     const formV = v => edFormulario({ titulo: v ? 'Editar viagem' : 'Viagem nova', campos: camposV, v: v ? { nome: v.nome, sub: v.sub, com: v.com, fim: v.fim, cidade: !v.cidade ? '' : MAPA_CIDADES[v.cidade] ? v.cidade : 'outra', cidade_outra: v.cidade && !MAPA_CIDADES[v.cidade] ? v.cidade : '', ponto: v.mapa ? 'mapa' : 'cidade' } : { ponto: 'cidade' }, aoSalvar: async f => {
+      const dt = datasV(!v || (f.sub || '') !== (v.sub || '') ? { sub: f.sub, fim: f.fim, criado: edAgora() } : f.fim ? { ...v, fim: f.fim } : v);   // P5-20/22: o ano da ida fica gravado na viagem. "Quando" novo ou mudado sem ano escrito = a próxima vez que a data chega a partir de hoje; "quando" igual = o ano que já valia
+      if (dt.ruim) throw { avisa: 'A data ' + dt.ruim + ' não existe. Confere o dia e o mês em “Quando e o quê”.' };
       const outra = f.cidade === 'outra', lugar = outra ? (f.cidade_outra || f.nome) : f.cidade; let mapa = null;
       if (outra || (f.cidade && f.ponto === 'mapa')) { mapa = await mapaEscolhe(lugar, (v && v.mapa) || (MAPA_CIDADES[f.cidade] ? MAPA_PROJ(...MAPA_CIDADES[f.cidade]) : null)); if (!mapa && v && v.mapa) mapa = v.mapa; if (!mapa) showNote('Ficou sem ponto no mapa: dá pra marcar depois pelo lápis da viagem.'); }
-      const dados = { nome: f.nome, sub: f.sub, com: f.com, fim: f.fim, cidade: lugar }, poe = x => { Object.entries(dados).forEach(([k, val]) => { if (val) x[k] = val; else delete x[k]; }); if (mapa) x.mapa = { x: mapa.x, y: mapa.y }; else delete x.mapa; };
+      const dados = { nome: f.nome, sub: f.sub, com: f.com, fim: f.fim, cidade: lugar, ano: dt.escrita ? dt.ida.getFullYear() : '' }, poe = x => { Object.entries(dados).forEach(([k, val]) => { if (val) x[k] = val; else delete x[k]; }); if (mapa) x.mapa = { x: mapa.x, y: mapa.y }; else delete x.mapa; };
       if (v) { await mudaV(l => { const x = l.find(y => y.id === v.id); if (x) { poe(x); x.atualizado = edAgora(); } }, 'Viagem editada pelo app'); return; }
       const nova = { id: edNovoId(f.nome), icone: '📍', criado: edAgora() }; poe(nova);
       await mudaV(l => { if (l.some(y => y.id === nova.id)) return; const x = { ...nova, listas: [] }; if (l === V.viagens) Object.assign(x, { _arq: VARQ, _json: !!V.feito_no_json, _feitos: V.feitos }); l.unshift(x); }, 'Viagem nova pelo app');
@@ -9232,7 +9244,7 @@ function abrePlanos(m) {   // Planos desenhado (#211, May 11/11 e 12/11 22:07-22
       }
       const vivos = E.itens.filter(p => !p.apagado && !p.viagem), vg = vivasV();   // plano ligado a uma viagem aparece como a viagem (sem repetir)
       const lista = aba === 'agora' ? vivos.filter(p => p.prioridade === 'agora' && !p.feito) : aba === 'umdia' ? vivos.filter(p => p.prioridade !== 'agora' && !p.feito) : [];
-      const vAg = aba === 'viagens' ? ordemVai(vg.filter(v => !passou(v))) : [], vFoi = aba === 'viagens' ? vg.filter(passou).sort((a, b) => (fimV(b) || 0) - (fimV(a) || 0)) : [];   // as que já foram: da mais nova pra mais antiga (May 13/11 13:50)
+      const vAg = aba === 'viagens' ? ordemVai(vg.filter(v => !passou(v))) : [], vFoi = aba === 'viagens' ? vg.filter(passou).sort((a, b) => datasV(b).volta - datasV(a).volta) : [];   // as que já foram: da mais nova pra mais antiga (May 13/11 13:50)
       // v848 Viagens: com viagem que vai e viagem que já foi, aparecem os chips "Todas 7 | Vai ainda 3 | Já foi 4"; tocar mostra só aquele grupo (sem rolar 2.700 px de cartões); só exibição, nada é gravado e a escolha não fica guardada
       const temFiltro = aba === 'viagens' && vAg.length > 0 && vFoi.length > 0, fv = temFiltro ? filtroV : '';
       if (temFiltro) { const fl = elD('div', 'pl2-filtro'); [['', 'Todas', vAg.length + vFoi.length], ['vai', 'Vai ainda', vAg.length], ['foi', 'Já foi', vFoi.length]].forEach(([id, rot, q]) => { const f = elD('button', fv === id ? 'on' : ''); f.type = 'button'; f.setAttribute('aria-pressed', String(fv === id)); f.append(elD('span', '', rot), elD('b', '', String(q))); f.onclick = () => { filtroV = id; pinta(); }; fl.append(f); }); corpo.append(fl); }
