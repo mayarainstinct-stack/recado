@@ -2541,25 +2541,50 @@ function desenhaBandeja() {
 // olha o vídeo a cada ~0,4 s, junta os quadros parecidos em CENAS e fica com o mais nítido de cada (May 15:47: "não adianta quadro tremido");
 // cena que volta (A, B, A) não repete: compara com TODAS as já guardadas (Sigma #145, 12/11/2026); só as imagens sobem, o vídeo não
 // Vídeo acima do limite: toca escondido num canvas de até 720p e regrava com o MediaRecorder (~2 Mbps, com o som); demora o tempo do vídeo
-async function encolheVideo(file, aviso) {
+// M6 (revisão 28/12): a espera do fim tinha só o onended. Vídeo que para (app em segundo plano, tela bloqueada, ligação) nunca chegava ao fim e prendia a fila de anexos.
+// Agora: voltou pra tela = retoma; cartão tirado = para; erro do vídeo, 30 s na tela sem andar ou o dobro da duração + 30 s na tela = desiste com o motivo e a medida.
+function esperaFimVideo(v, parou) {
+  return new Promise((ok, erro) => {
+    let ultimo = -1, parado = 0, visto = 0;
+    const medida = () => ({ em: Math.round(v.currentTime || 0), de: Math.round(v.duration || 0), naTela: visto, semAndar: parado, pausado: !!v.paused });
+    const fim = (f, motivo) => { clearInterval(tic); document.removeEventListener('visibilitychange', toca); v.onended = v.onerror = null; f(motivo ? Object.assign({ motivo }, medida()) : undefined); };
+    const toca = () => { if (document.hidden || !v.paused || v.ended) return; Promise.resolve().then(() => v.play()).catch(() => { v.muted = true; return v.play(); }).catch(() => {}); };   // não retomou: o contador de parado desiste em 30 s
+    const tic = setInterval(() => {
+      if (parou && parou()) return fim(erro, 'tirado');
+      if (v.ended) return fim(ok);
+      if (document.hidden) return;   // fora da tela o iPhone pausa: não conta contra o prazo
+      visto++; if (v.currentTime !== ultimo) { ultimo = v.currentTime; parado = 0; } else parado++;
+      if (parado >= 30 || (isFinite(v.duration) && v.duration > 0 && visto > v.duration * 2 + 30)) return fim(erro, 'parado');
+      toca();
+    }, 1000);
+    v.onended = () => fim(ok); v.onerror = () => fim(erro, 'erro');
+    document.addEventListener('visibilitychange', toca);
+  });
+}
+async function encolheVideo(file, aviso, parou) {
   const url = URL.createObjectURL(file), v = document.createElement('video'); v.playsInline = true; v.setAttribute('playsinline', ''); v.preload = 'auto'; v.src = url;
+  let rec = null, ac = null, vivo = true;
   try {
     await new Promise((ok, erro) => { v.onloadedmetadata = ok; v.onerror = erro; setTimeout(erro, 20000); });
     const k = Math.min(1, 1280 / Math.max(v.videoWidth, v.videoHeight)), c = document.createElement('canvas'), cx = c.getContext('2d');
     c.width = Math.round(v.videoWidth * k / 2) * 2; c.height = Math.round(v.videoHeight * k / 2) * 2;
-    const st = c.captureStream(30), Ctx = window.AudioContext || window.webkitAudioContext; let ac = null;
+    const st = c.captureStream(30), Ctx = window.AudioContext || window.webkitAudioContext;
     try { ac = new Ctx(); const src = ac.createMediaElementSource(v), dst = ac.createMediaStreamDestination(); src.connect(dst); dst.stream.getAudioTracks().forEach(t => st.addTrack(t)); } catch (e) {}
     const tipo = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp8,opus', 'video/webm'].find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || '';
-    const rec = new MediaRecorder(st, Object.assign({ videoBitsPerSecond: 2000000, audioBitsPerSecond: 96000 }, tipo ? { mimeType: tipo } : {})), partes = [];
+    rec = new MediaRecorder(st, Object.assign({ videoBitsPerSecond: 2000000, audioBitsPerSecond: 96000 }, tipo ? { mimeType: tipo } : {})), partes = [];
     rec.ondataavailable = e => { if (e.data && e.data.size) partes.push(e.data); };
     const fim = new Promise(ok => { rec.onstop = ok; });
-    let vivo = true; const pinta = () => { if (!vivo) return; cx.drawImage(v, 0, 0, c.width, c.height); if (v.duration) aviso && aviso(Math.min(99, Math.round(v.currentTime / v.duration * 100))); requestAnimationFrame(pinta); };
+    const pinta = () => { if (!vivo) return; cx.drawImage(v, 0, 0, c.width, c.height); if (v.duration) aviso && aviso(Math.min(99, Math.round(v.currentTime / v.duration * 100))); requestAnimationFrame(pinta); };
     rec.start(1000); await v.play().catch(() => { v.muted = true; return v.play(); }); pinta();   // iPhone pode barrar o play com som fora do toque: vai sem som
-    await new Promise(ok => { v.onended = ok; });
-    vivo = false; rec.stop(); await fim; if (ac) ac.close().catch(() => {});
+    v.onpause = () => { try { if (rec.state === 'recording') rec.pause(); } catch (e) {} }; v.onplaying = () => { try { if (rec.state === 'paused') rec.resume(); } catch (e) {} };   // parado não grava: sem trecho congelado no meio
+    await esperaFimVideo(v, parou);
+    vivo = false; rec.stop(); await fim;
     const mt = (rec.mimeType || tipo || 'video/mp4').split(';')[0];
     return new File(partes, 'video.' + (/webm/.test(mt) ? 'webm' : 'mp4'), { type: mt });
-  } finally { URL.revokeObjectURL(url); }
+  } finally {   // desistiu no meio: para a gravação, o desenho e o som antes de soltar o arquivo
+    vivo = false; v.onpause = v.onplaying = null; try { if (rec && rec.state !== 'inactive') rec.stop(); } catch (e) {} try { v.pause(); } catch (e) {}
+    if (ac) ac.close().catch(() => {}); URL.revokeObjectURL(url);
+  }
 }
 async function quadrosDoVideo(file, maxQ = 20) {
   const url = URL.createObjectURL(file), v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = url;
@@ -2588,6 +2613,8 @@ async function quadrosDoVideo(file, maxQ = 20) {
     return out;
   } finally { URL.revokeObjectURL(url); }
 }
+// M6: a recusa diz o que fazer (antes só "(máx. 50 MB)")
+const recusaVideo = (tam, motivo) => 'O vídeo de ' + tamanhoLegivel(tam) + ' não foi: ' + (motivo === 'grande' ? 'mesmo diminuído passou de ' + tamanhoLegivel(LIMITE_ARQ) + '.' : motivo === 'parado' ? 'a diminuição parou no meio.' : 'o aparelho não conseguiu diminuir.') + ' Corta o vídeo em pedaços menores e manda de novo' + (motivo === 'parado' ? ', com o app aberto na tela.' : '.');
 let filaArq = Promise.resolve();   // #445 (May 24/11 21:53): vários vídeos de uma vez; escolheu de novo no meio = entra na fila, nunca dois diminuindo juntos
 const ehVideo = f => /^video\//.test(f.type) || /\.(mov|mp4|m4v|webm)$/i.test(f.name || '');
 arquivo.addEventListener('change', () => {
@@ -2608,10 +2635,10 @@ async function trataArquivos(files, cartoes) {
     if (cartoes.has(f)) {   // vídeo sobe INTEIRO em recados-videos/ (Sigma #221, May 13/11 13:07); cada um tem o seu cartão parado na bandeja com o estado (#445), recusado fica até ela tirar
       const c = cartoes.get(f), marca = s => { c.espera = s; if (c.elEstado) c.elEstado.textContent = s; };
       if (c.tirado) continue;
-      let vid = f;
-      if (f.size > LIMITE_ARQ) { marca('Diminuindo pra 720p, 2 Mbps…'); showNote('Diminuindo o vídeo pra 720p, 2 Mbps: fica mais leve e um pouco pior. Deixa o app aberto.'); try { vid = await encolheVideo(f, pc => marca('Diminuindo pra 720p, 2 Mbps · ' + pc + '%')); c.reduzido = true; } catch (e) { vid = null; } }
+      let vid = f, motivo = '';
+      if (f.size > LIMITE_ARQ) { marca('Diminuindo · deixa o app aberto'); showNote('Diminuindo o vídeo pra 720p, 2 Mbps: fica mais leve e um pouco pior. Deixa o app aberto.'); try { vid = await encolheVideo(f, pc => marca('Diminuindo ' + pc + '% · deixa o app aberto'), () => c.tirado); c.reduzido = true; } catch (e) { vid = null; motivo = (e && e.motivo) || 'erro'; if (motivo !== 'tirado') registraErro('diminuir vídeo da conversa', 'motivo ' + motivo + ' · ' + tamanhoLegivel(f.size) + ' · ' + (f.type || 'sem tipo') + (e && e.motivo ? ' · parou em ' + e.em + ' s de ' + e.de + ' s · ' + e.naTela + ' s na tela · ' + e.semAndar + ' s sem andar' + (e.pausado ? ' · pausado' : '') : ' · ' + ((e && (e.message || e.name)) || 'vídeo não abriu ou não tocou'))); } }
       if (c.tirado) continue;
-      if (!vid || vid.size > LIMITE_ARQ) { c.espera = ''; c.recusa = 'Não foi: ' + tamanhoLegivel(f.size) + ' (máx. 50 MB)'; showNote(''); desenhaBandeja(); continue; }
+      if (!vid || vid.size > LIMITE_ARQ) { c.espera = ''; c.recusa = 'Não foi: ' + tamanhoLegivel(f.size); showNote(recusaVideo(f.size, vid ? 'grande' : motivo), true); desenhaBandeja(); continue; }
       const ext = /quicktime/i.test(vid.type) || /\.mov$/i.test(vid.name || f.name || '') ? 'mov' : /webm/i.test(vid.type) ? 'webm' : 'mp4';
       Object.assign(c, { espera: '', arq: vid, ext, url: URL.createObjectURL(vid), tam: vid.size }); showNote(''); desenhaBandeja();
       let qs = []; try { qs = await quadrosDoVideo(f, 8); } catch (e) {}
