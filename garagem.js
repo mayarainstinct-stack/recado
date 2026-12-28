@@ -707,7 +707,7 @@ window.abreGaragem = function (m) {
     const portao = elD('div', 'gr-portao'), pl = elD('div', 'gr-portao-placa', 'Garagem'); portao.append(pl, elD('span', 'gr-portao-puxa')); c.append(portao);
     const t0 = Date.now(); let d;
     // "Reduzir movimento" desliga as animações (base.css): sem animationend o portão ficava na frente pra sempre. Nesse caso sai direto; no normal, há um prazo de segurança
-    const semMov = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const semMov = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
     const sobePortao = () => { if (semMov) return portao.remove(); portao.classList.add('gr-sobe'); portao.addEventListener('animationend', () => portao.remove(), { once: true }); setTimeout(() => portao.remove(), 1200); };
     let erroD = null, erroL = null;   // P5-9: a causa de não abrir fica guardada e vira aviso (antes: qualquer falha era "confere a internet", e os lançamentos sumiam calados)
     try { d = JSON.parse(await lerArquivo(arq)); } catch (e) { d = null; erroD = e; }
