@@ -3925,8 +3925,8 @@ function popupDeCima() {   // tira da pilha quem já saiu da tela (fechado por q
   return pilhaPopups[pilhaPopups.length - 1] || null;
 }
 // forma: 'centro' | 'folha' | 'alto'. motivo do aoFechar: 'x' | 'fora' | 'esc' | 'voltar' | 'puxar' | 'codigo'. sujo() verdadeiro = tem texto que se perderia.
-function abrePopup({ titulo, corpo, forma = 'centro', tema = '', cor, x = true, fora = true, sujo = () => false, aoFechar, rotuloX = 'Fechar', foco, xDireto = false, puxar = true } = {}) {   // xDireto: o X descarta na hora (voltar, Esc e puxar continuam protegendo o texto)
-  const ov = elD('div', 'fixa-pop' + (forma === 'centro' ? '' : ' ' + forma) + (tema ? ' ' + tema : '')), card = elD('div', 'pp-card'), antes = document.activeElement, vv = window.visualViewport;
+function abrePopup({ titulo, corpo, forma = 'centro', tema = '', cor, x = true, fora = true, sujo = () => false, aoFechar, rotuloX = 'Fechar', foco, xDireto = false, puxar = true, aviso, teclado = true } = {}) {   // xDireto: o X descarta na hora (voltar, Esc e puxar continuam protegendo o texto); aviso(motivo): o popup dá o próprio recado no lugar do aviso do app; teclado false: não muda de tamanho quando o teclado abre
+  const ov = elD('div', 'fixa-pop' + (forma === 'centro' ? '' : ' ' + forma) + (tema ? ' ' + tema : '')), card = elD('div', 'pp-card'), antes = document.activeElement, vv = teclado ? window.visualViewport : null;
   ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); if (titulo) ov.setAttribute('aria-label', titulo);
   if (cor) card.style.setProperty('--quem', cor);
   let fechado = false, certo = false;
@@ -3940,9 +3940,9 @@ function abrePopup({ titulo, corpo, forma = 'centro', tema = '', cor, x = true, 
   // fechar a pedido dela: com texto, tocar fora não fecha; X, voltar, Esc e puxar pedem o 2º pedido (a regra do X do formulário, M5)
   const pede = motivo => {
     if (fechado) return false;
-    if (sujo() && !certo) {
+    if (sujo() && (!certo || motivo === 'fora')) {   // tocar fora nunca descarta, nem depois de um X, voltar ou Esc já avisado
       certo = x && motivo !== 'fora';
-      showNote(x ? 'O que você escreveu não foi guardado. Toca no X de novo pra descartar.' : 'O que você escreveu não foi guardado.', true); return false;
+      if (aviso) aviso(motivo); else showNote(x ? 'O que você escreveu não foi guardado. Toca no X de novo pra descartar.' : 'O que você escreveu não foi guardado.', true); return false;
     }
     fecha(motivo); return true;
   };
@@ -3952,9 +3952,10 @@ function abrePopup({ titulo, corpo, forma = 'centro', tema = '', cor, x = true, 
   card.append(...[].concat(corpo || []));
   card.addEventListener('input', () => { certo = false; });
   ov.onclick = e => { if (e.target === ov && fora) pede('fora'); };
-  ov.append(card); document.body.append(ov); pilhaPopups.push({ ov, voltar: () => pede('voltar') });
+  ov.append(card); document.body.append(ov); popupDeCima(); pilhaPopups.push({ ov, voltar: () => pede('voltar') });
   document.addEventListener('keydown', esc, true); if (vv) { cabe(); vv.addEventListener('resize', cabe); vv.addEventListener('scroll', cabe); }
-  if (puxar) fechaPuxando(ov, () => { if (!pede('puxar')) { card.classList.remove('puxado'); card.style.transition = card.style.transform = card.style.opacity = ''; } }, () => sujo() ? { scrollTop: 1 } : card, () => card);
+  let rolado = false; card.addEventListener('touchstart', e => { rolado = !!e.target && e.target !== card && e.target.scrollTop > 0; }, { passive: true });   // arrastar dentro de um campo já rolado é rolar o texto, não fechar
+  if (puxar) fechaPuxando(ov, () => { if (!pede('puxar')) { card.classList.remove('puxado'); card.style.transition = card.style.transform = card.style.opacity = ''; } }, () => sujo() || rolado ? { scrollTop: 1 } : card, () => card);
   if (foco) foco.focus();
   return { ov, card, fecha };
 }
@@ -6275,17 +6276,15 @@ function edCampoDia(p, comHora) {
 }
 function apagaNome(t) { t = String(t || '').trim().split('\n')[0]; return t ? 'Apagar ' + (t.length > 26 ? t.slice(0, 25).trim() + '…' : t) : 'Apagar item'; }   // #471: o botão diz o que apaga pelo nome do item
 function edFormulario({ titulo, campos, v = {}, aoSalvar, aoApagar, rodape, apagarForte }) {   // apagarForte: texto do botão vermelho separado no fim (Finanças, Sigma 25/11); sem ele fica o link Apagar
-  const ov = elD('div', 'fixa-pop ed-pop'), card = elD('div', 'pp-card ed-card'), x = elD('button', 'pp-x'), form = elD('form', 'ed-form'), els = {};
-  x.type = 'button'; x.setAttribute('aria-label', 'Fechar'); x.innerHTML = icone('close'); const fecha = () => ov.remove();
+  // v866: abre pelo abrePopup (X, Esc, voltar, puxar pra baixo e a saída animada vêm de lá); o recado de "não guardado" continua dentro do formulário
+  const avisa = motivo => { erro.textContent = motivo === 'fora' ? 'Pra sair sem guardar, toca no X.' : 'O que você escreveu não foi guardado. Toca no X de novo pra descartar.'; erro.hidden = false; erro.scrollIntoView({ block: 'center' }); };
+  const p = abrePopup({ titulo, tema: 'ed-pop', sujo: () => mudou(), aviso: avisa, teclado: false }), ov = p.ov, card = p.card, form = elD('form', 'ed-form'), els = {}, fecha = () => p.fecha();   // fecha() devolve false da 2ª vez em diante
+  card.classList.add('ed-card');
   // M5 (28/12): com algo escrito, o toque fora não fecha (esbarrão ou toque pra baixar o teclado apagava o texto); o X pede o 2º toque pra descartar
-  const marca = e => e.type === 'file' ? ((e.files && e.files.length) || 0) : e.lista ? e.lista().map(f => f && typeof f === 'object' ? f.arq || f.name || 'novo' : f).join('|') : e.value, retrato = () => JSON.stringify(Object.keys(els).map(k => marca(els[k]))); let aberto = null, certo = false;
+  const marca = e => e.type === 'file' ? ((e.files && e.files.length) || 0) : e.lista ? e.lista().map(f => f && typeof f === 'object' ? f.arq || f.name || 'novo' : f).join('|') : e.value, retrato = () => JSON.stringify(Object.keys(els).map(k => marca(els[k]))); let aberto = null;
   const mudou = () => aberto !== null && retrato() !== aberto;
-  x.onclick = () => { if (!mudou() || certo) return fecha(); certo = true; erro.textContent = 'O que você escreveu não foi guardado. Toca no X de novo pra descartar.'; erro.hidden = false; erro.scrollIntoView({ block: 'center' }); };
-  ov.onclick = e => { if (e.target !== ov) return; if (!mudou()) return fecha(); certo = false; erro.textContent = 'Pra sair sem guardar, toca no X.'; erro.hidden = false; erro.scrollIntoView({ block: 'center' }); };
-  form.addEventListener('input', () => { certo = false; });
   { const tl = document.querySelector('#p-corpo .tela'), cor = (tl && getComputedStyle(tl).getPropertyValue('--vs-c').trim()) || getComputedStyle(painel).getPropertyValue('--c').trim(); if (cor) card.style.setProperty('--quem', cor); if (painel.classList.contains('tema-musica')) ov.classList.add('escuro'); else if (painel.classList.contains('tema-claro') || painel.classList.contains('tema-saude') || painel.classList.contains('tema-planos') || document.querySelector('#p-corpo .vs-tela, #p-corpo .gr-saude')) { ov.classList.add('claro'); const f = (tl && getComputedStyle(tl).getPropertyValue('--vs-f').trim()) || (painel.classList.contains('tema-planos') ? '#FBF3E2' : ''); if (f) card.style.setProperty('--fundo-claro', f); } }   // tela filha herda a mãe (Sigma #396): o formulário vem na cor da tela que abriu, e escuro na Música
   { const pj = document.querySelector('#p-corpo .pjm-tela.pjm-painel'); if (pj) { ov.classList.remove('escuro', 'claro'); ov.classList.add('pjm-pop'); ['--pj-f', '--pj-t', '--pj-d', '--pj-sd'].forEach(n => card.style.setProperty(n, pj.style.getPropertyValue(n))); card.style.setProperty('--quem', pj.style.getPropertyValue('--pj-d')); } }   // #457: no E-controle e na S.L. o formulário herda as cores do projeto (destaque já cai pro texto se não contrastar)
-  card.append(x, elD('div', 'pp-perg', titulo));
   const nomesAba = [...new Set(campos.filter(c => c.aba).map(c => c.aba))], secs = {}, lbs = {}, abaBt = {};   // abas no formulário (#468): campo com "aba"; "se" esconde o campo que não vale pro que foi escolhido
   const vaiAba = n => nomesAba.forEach(k => { secs[k].hidden = k !== n; abaBt[k].classList.toggle('on', k === n); abaBt[k].setAttribute('aria-selected', k === n ? 'true' : 'false'); });
   if (nomesAba.length > 1) { const bar = elD('div', 'ed-abas'); bar.setAttribute('role', 'tablist'); nomesAba.forEach(k => { const b = elD('button', 'ed-aba', k); b.type = 'button'; b.setAttribute('role', 'tab'); b.onclick = () => vaiAba(k); abaBt[k] = b; bar.append(b); secs[k] = elD('div', 'ed-sec'); }); form.append(bar, ...nomesAba.map(k => secs[k])); card.classList.add('ed-com-abas'); }
@@ -6335,11 +6334,12 @@ function edFormulario({ titulo, campos, v = {}, aoSalvar, aoApagar, rodape, apag
   const ok = elD('button', 'pp-op rec', 'Guardar'); ok.type = 'submit'; ops.append(ok);
   const nomeApaga = apagarForte || ('Apagar ' + (String(titulo || '').split(' · ')[0].replace(/\s*#\d+.*$/, '').replace(/^(Editar|Novo|Nova)\s*/i, '').replace(/\s+(novo|nova)$/i, '').toLowerCase() || 'item'));   // #471: o botão diz o que apaga (Apagar tarefa, Apagar conta...); sem apagarForte tira o nome do título
   const forte = aoApagar ? (painel.classList.contains('tema-musica') ? '' : nomeApaga) : '';   // #471: Apagar separado e vermelho em todo formulário; a Música tem o dela (Orfeu v608)
-  if (aoApagar && !forte) { const ap = elD('button', 'ed-link', nomeApaga); ap.type = 'button'; ap.onclick = () => { fecha(); aoApagar(); }; ops.append(ap); }
-  if (forte) { const sep = elD('div', 'ed-apagar-forte'), ap = elD('button', 'pp-op', forte); ap.type = 'button'; ap.onclick = () => { fecha(); aoApagar(); }; sep.append(ap); var sepF = sep; }
+  if (aoApagar && !forte) { const ap = elD('button', 'ed-link', nomeApaga); ap.type = 'button'; ap.onclick = () => { if (fecha()) aoApagar(); }; ops.append(ap); }   // toque repetido na saída não apaga 2 vezes
+  if (forte) { const sep = elD('div', 'ed-apagar-forte'), ap = elD('button', 'pp-op', forte); ap.type = 'button'; ap.onclick = () => { if (fecha()) aoApagar(); }; sep.append(ap); var sepF = sep; }
   if (pe) { if (forte) form.append(sepF); pe.append(erro, ops); form.append(pe); card.classList.add('ed-com-pe'); } else { form.append(erro, ops); if (forte) form.append(sepF); }   // sem rodapé fixo o Apagar vem embaixo do Guardar, como na Música
   form.onsubmit = async e => {
-    e.preventDefault(); const out = {}, fotosDepois = [];
+    e.preventDefault(); if (ok.disabled || ov.classList.contains('saindo')) return;   // gravando, ou já fechando: Enter ou toque repetido não grava 2 vezes nem grava o que foi descartado
+    const out = {}, fotosDepois = [];
     for (const c of campos) { if (!lbs[c.nome] || lbs[c.nome].hidden || !c.precisa || String(els[c.nome].value).trim()) continue; marcaErro(c); erro.textContent = 'Falta preencher ' + edRotulo(c) + '.'; erro.hidden = false; return; }
     for (const c of campos) { if (!els[c.nome]) continue; if (c.tipo === 'chips' || c.tipo === 'audios') { out[c.nome] = els[c.nome].lista(); continue; } if (c.tipo === 'fotos') { fotosDepois.push(c); continue; } if (c.tipo === 'foto') { const f = els[c.nome].files && els[c.nome].files[0]; if (!f && c.obrigatorio && !els[c.nome].dataset.atual) { erro.textContent = 'Falta escolher a foto.'; erro.hidden = false; return; } out[c.nome] = els[c.nome].dataset.atual || ''; if (f) { try { ok.disabled = true; ok.textContent = 'Subindo a foto…'; out[c.nome] = await edSobeFoto(f); } catch (er) { ok.disabled = false; ok.textContent = 'Guardar'; erro.textContent = msgCatch('foto do formulário', er, 'subir a foto') + ' O que você digitou continua aqui.'; erro.hidden = false; return; } } continue; } let val = els[c.nome].value.trim(); if (c.tipo === 'numero' || c.tipo === 'valor') { const n = edNumero(val); if (n !== '' && isNaN(n) && !(lbs[c.nome] && lbs[c.nome].hidden) && val !== String(v[c.nome] != null ? edNumTxt(v[c.nome]) : '').trim()) { marcaErro(c); erro.textContent = c.erro || ('Confere o campo ' + edRotulo(c) + (c.tipo === 'valor' ? ': só o número, por exemplo 349,90.' : ': só o número.')); erro.hidden = false; return; } val = n === '' ? '' : (isNaN(n) ? val : n); } if (c.obrigatorio && val === '') { erro.textContent = 'Falta preencher: ' + edRotulo(c); erro.hidden = false; return; } out[c.nome] = val; }
     for (const c of campos) if (c.valida && out[c.nome] && !VALIDA[c.valida](String(out[c.nome]).trim())) { marcaErro(c); erro.textContent = c.erro || ('Confere o campo ' + edRotulo(c) + '.'); erro.hidden = false; return; }   // campo com valida (data DD/MM/AAAA de verdade, número); "padrao" é o valor inicial, nunca regra (Sigma #151 rodada 2)
@@ -6349,7 +6349,7 @@ function edFormulario({ titulo, campos, v = {}, aoSalvar, aoApagar, rodape, apag
     catch (er) { ok.disabled = false; ok.textContent = 'Guardar'; erro.textContent = er && er.avisa ? er.avisa : msgErro(er || {}, 'guardar'); erro.hidden = false; return; }   // v811: falha de gravação fica no formulário, com o motivo (sem internet, chave vencida...), e os dados digitados não se perdem
     fecha();
   };
-  card.append(form); ov.append(card); document.body.append(ov); aberto = retrato();   // M5: como o formulário abriu (depois de preencher os campos)
+  card.append(form); aberto = retrato();   // M5: como o formulário abriu (depois de preencher os campos)
   if (pe) pe.style.background = 'linear-gradient(180deg, transparent, ' + getComputedStyle(card).backgroundColor + ' 22px)';   // o rodapé some por cima dos campos com a cor do próprio cartão
 }
 const edMini = (ic, rot, fn) => { const b = elD('button', 'ed-mini'); b.type = 'button'; b.innerHTML = icone(ic); b.setAttribute('aria-label', rot); b.onclick = e => { e.stopPropagation(); fn(); }; return b; };
