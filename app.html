@@ -253,7 +253,11 @@ function linkar(el, txt, dentro) {
   }
   if (i < txt.length) el.append(txt.slice(i));
 }
-function showNote(t, err) { note.textContent = t; note.className = 'note' + (err ? ' err' : ''); note.hidden = !t; noteCopia(t, err); }
+function showNote(t, err) { note.textContent = t; note.className = 'note' + (err ? ' err' : ''); note.hidden = !t; note.em = Date.now(); noteCopia(t, err); }
+// F15 B1: quem busca sozinho (lista, conversa) só apaga o aviso que ele mesmo pôs; aviso alheio fica 30 s e sai na busca seguinte
+const avisoBusca = {};
+function avisaBusca(de, t) { avisoBusca[de] = t; showNote(t, true); }
+function limpaNote(de) { if (!note.hidden && (note.textContent === avisoBusca[de] || !(Date.now() - note.em < 30000))) showNote(''); }
 // A2 (28/12): o #note mora na conversa; com o Menu (#painel) ou outra tela por cima ele fica escondido atrás. Aí vai uma cópia que dá para ver:
 // só o Menu por cima = faixa logo abaixo do título da tela (empurra o conteúdo, não cobre nada); outra camada por cima (formulário, foto, Reels) = faixa fixa embaixo,
 // ou em cima se embaixo ela ficaria sobre um botão. A cópia é aria-hidden: quem fala pro leitor de tela continua sendo só o #note (role=alert). Toque na cópia fecha.
@@ -2292,11 +2296,11 @@ async function carregar() {
     const f = await gh('GET').finally(() => syncEl.classList.remove('on'));
     if (FILE !== arq || gen !== leituraGen) return f;   // trocou de conversa, ou saiu antes de um PUT nosso (traria a caixa sem a mensagem)
     // mesmo sha da última leitura já aplicada na tela: nada mudou, pula decode + parse + comparação (o 304 só poupa a rede, o corpo vem igual)
-    if (!forcar && f.sha && shaLido === arq + '|' + f.sha) { ultimaLeituraOk = Date.now(); marcaCaixaFresca(arq); showNote(''); return f; }
+    if (!forcar && f.sha && shaLido === arq + '|' + f.sha) { ultimaLeituraOk = Date.now(); marcaCaixaFresca(arq); limpaNote('caixa'); return f; }
     let md = ''; try { md = b64decode(f.content); } catch (e2) {}
     const grande = f.encoding === 'none' || (!f.content && f.size > 1000000);   // acima de 1 MB a API devolve o conteúdo vazio
     const avisoGrande = 'Esta conversa passou de 1 MB e o GitHub não entrega o texto dela ao app. Nada foi apagado; as mensagens antigas precisam ser arquivadas.';
-    if (!md && lastItems.length) { try { registraErro('ler a caixa', 'leitura vazia de ' + arq + ' (a tela tinha ' + lastItems.length + ' itens; sha ' + (f.sha || '?') + '): mantida a lista guardada', f.status); } catch (e3) {} if (+store.get('caixa-hora-' + arq)) pintaSelo(document.getElementById('selo-geral'), +store.get('caixa-hora-' + arq)); if (grande) showNote(avisoGrande, true); return f; }   // v832: leitura vazia de arquivo que tinha conteudo nao apaga a lista nem marca dado fresco
+    if (!md && lastItems.length) { try { registraErro('ler a caixa', 'leitura vazia de ' + arq + ' (a tela tinha ' + lastItems.length + ' itens; sha ' + (f.sha || '?') + '): mantida a lista guardada', f.status); } catch (e3) {} if (+store.get('caixa-hora-' + arq)) pintaSelo(document.getElementById('selo-geral'), +store.get('caixa-hora-' + arq)); if (grande) avisaBusca('caixa', avisoGrande); return f; }   // v832: leitura vazia de arquivo que tinha conteudo nao apaga a lista nem marca dado fresco
     if (gravado && gravado.arq === arq && Date.now() < gravado.ate && md && !jaGravado(md, gravado.linhas)) return f;   // API ainda com a versão de antes do PUT
     if (md) ultimaLeitura = { arq, f };
     if (md && arq === GERAL.arq) respostasGeral(md);   // online dos robôs pela última resposta na Geral (May 27/11)
@@ -2304,13 +2308,13 @@ async function carregar() {
     // _raw cobre nome, carimbo, foto, áudio, citação e opções da linha; _linha = posição (Excluir); day = dia herdado/virada
     const same = items.length === lastItems.length && items.every((it, i) => { const o = lastItems[i]; return it._raw === o._raw && it._linha === o._linha && it.text === o.text && it.day === o.day && it.lida === o.lida && it.transcricao === o.transcricao; });
     ultimaLeituraOk = Date.now(); marcaCaixaFresca(arq);
-    if (!forcar && tocando()) { showNote(''); return f; }   // áudio tocando: redesenhar recriava o <audio> e cortava; ao pausar ele busca de novo
+    if (!forcar && tocando()) { limpaNote('caixa'); return f; }   // áudio tocando: redesenhar recriava o <audio> e cortava; ao pausar ele busca de novo
     if (!same || forcar) { forcar = false; if (items.length < shown) shown = items.length; lastItems = items; render(items); if (md) store.set('caixa-' + arq, md); if (!same) ultimaMudanca = Date.now(); }   // guarda a cópia no aparelho
     shaLido = md ? arq + '|' + f.sha : null;   // só depois de aplicar: com áudio tocando (return acima) a próxima leitura ainda redesenha
-    if (grande) { registraErro('ler a caixa', 'conversa grande demais: ' + arq + ' com ' + f.size + ' B veio sem conteúdo'); showNote(avisoGrande, true); } else showNote('');
+    if (grande) { registraErro('ler a caixa', 'conversa grande demais: ' + arq + ' com ' + f.size + ' B veio sem conteúdo'); avisaBusca('caixa', avisoGrande); } else limpaNote('caixa');
     return f;
   }
-  catch (e) { if (FILE === arq) { showNote(msgErro(e, 'ler a caixa'), true); if (lastItems.length) pintaSelo(document.getElementById('selo-geral'), +store.get('caixa-hora-' + arq) || 1); } throw e; }   // v823: a conversa na tela é a cópia guardada: diz de que hora
+  catch (e) { if (FILE === arq) { avisaBusca('caixa', msgErro(e, 'ler a caixa')); if (lastItems.length) pintaSelo(document.getElementById('selo-geral'), +store.get('caixa-hora-' + arq) || 1); } throw e; }   // v823: a conversa na tela é a cópia guardada: diz de que hora
 }
 function marcaCaixaFresca(arq) { store.set('caixa-hora-' + arq, String(Date.now())); pintaSelo(document.getElementById('selo-geral'), 0); }
 
@@ -3886,10 +3890,10 @@ async function listar(estrito) {
     conversas = [...conversas.filter(c => c.arq === GERAL.arq), ...outras];
     ultimaLista = ultimaLeituraOk = Date.now();
     checaStatus();
-    if (falhou && (!FILE || largo())) showNote(msgErro(falhou, 'atualizar todas as conversas'), true); else showNote('');
+    if (falhou && (!FILE || largo())) avisaBusca('lista', msgErro(falhou, 'atualizar todas as conversas')); else limpaNote('lista');
     if (!FILE || largo()) desenhaLista();
   } catch (e) {
-    if (!FILE) showNote(msgErro(e, 'ler as conversas'), true);
+    if (!FILE) avisaBusca('lista', msgErro(e, 'ler as conversas'));
     if (estrito || e.status === 401) throw e;
   } finally { syncEl.classList.remove('on'); }
 }
