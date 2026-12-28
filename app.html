@@ -6628,6 +6628,7 @@ function edCampoDia(p, comHora) {
 function apagaNome(t) { t = String(t || '').trim().split('\n')[0]; return t ? 'Apagar ' + (t.length > 26 ? t.slice(0, 25).trim() + '…' : t) : 'Apagar item'; }   // #471: o botão diz o que apaga pelo nome do item
 function edFormulario({ titulo, campos, v = {}, aoSalvar, aoApagar, rodape, apagarForte }) {   // apagarForte: texto do botão vermelho separado no fim (Finanças, Sigma 25/11); sem ele fica o link Apagar
   // v866: abre pelo abrePopup (X, Esc, voltar, puxar pra baixo e a saída animada vêm de lá); o recado de "não guardado" continua dentro do formulário
+  const ED_SOLTA_MS = 15000, ED_ESPERA = 'A internet está lenta, mas continuo guardando. Pode fechar: se não der, eu aviso e o que você escreveu volta.';
   let p, ov, card, aberta = false, pendente = false, solto = false, apagou = false, contou = false;   // gravando há mais de ED_SOLTA_MS = solto: dá pra fechar (Guardar continua travado) e, se falhar, o formulário volta preenchido
   const esperando = () => { erro.textContent = ED_ESPERA; erro.style.color = 'var(--fg)'; erro.hidden = false; erro.scrollIntoView({ block: 'center' }); };
   const limpa = () => Object.values(els).forEach(e => { if (e && e.previa) URL.revokeObjectURL(e.previa); });
@@ -6706,7 +6707,7 @@ function edFormulario({ titulo, campos, v = {}, aoSalvar, aoApagar, rodape, apag
     for (const c of campos) { if (!lbs[c.nome] || lbs[c.nome].hidden || !c.precisa || String(els[c.nome].value).trim()) continue; marcaErro(c); erro.textContent = 'Falta preencher ' + edRotulo(c) + '.'; erro.hidden = false; return; }
     for (const c of campos) { if (!els[c.nome]) continue; if (c.tipo === 'chips' || c.tipo === 'audios') { out[c.nome] = els[c.nome].lista(); continue; } if (c.tipo === 'fotos') { fotosDepois.push(c); continue; } if (c.tipo === 'foto') { const f = els[c.nome].files && els[c.nome].files[0]; if (!f && c.obrigatorio && !els[c.nome].dataset.atual) { erro.textContent = 'Falta escolher a foto.'; erro.hidden = false; return; } out[c.nome] = els[c.nome].dataset.atual || ''; if (f) umaFoto.push([c.nome, f]); continue; } let val = els[c.nome].value.trim(); if (c.tipo === 'numero' || c.tipo === 'valor') { const n = edNumero(val); if (n !== '' && isNaN(n) && !(lbs[c.nome] && lbs[c.nome].hidden) && val !== String(v[c.nome] != null ? edNumTxt(v[c.nome]) : '').trim()) { marcaErro(c); erro.textContent = c.erro || ('Confere o campo ' + edRotulo(c) + (c.tipo === 'valor' ? ': só o número, por exemplo 349,90.' : ': só o número.')); erro.hidden = false; return; } val = n === '' ? '' : (isNaN(n) ? val : n); } if (c.obrigatorio && val === '') { marcaErro(c); erro.textContent = 'Falta preencher: ' + edRotulo(c); erro.hidden = false; return; } out[c.nome] = val; }
     for (const c of campos) if (c.valida && out[c.nome] && !VALIDA[c.valida](String(out[c.nome]).trim())) { marcaErro(c); erro.textContent = c.erro || ('Confere o campo ' + edRotulo(c) + '.'); erro.hidden = false; return; }   // campo com valida (data DD/MM/AAAA de verdade, número); "padrao" é o valor inicial, nunca regra (Sigma #151 rodada 2)
-    pendente = true; const relogio = setTimeout(() => { solto = true; contou = true; gravandoN++; esperando(); }, ED_SOLTA_MS);   // gravandoN: a atualização automática não recarrega por cima do que ainda pode voltar
+    pendente = true; const relogio = setTimeout(() => { if (!pendente) return; solto = true; contou = true; gravandoN++; esperando(); }, ED_SOLTA_MS);   // gravandoN: a atualização automática não recarrega por cima do que ainda pode voltar
     const acabou = () => { clearTimeout(relogio); pendente = false; solto = false; erro.style.color = ''; }, devolveConta = () => { if (contou) { contou = false; gravandoN--; } };
     const falhou = txt => {
       acabou(); ok.disabled = false; ok.textContent = 'Guardar'; erro.textContent = txt; erro.hidden = false;
@@ -6727,7 +6728,6 @@ function edFormulario({ titulo, campos, v = {}, aoSalvar, aoApagar, rodape, apag
   card.append(form); aberto = retrato();   // M5: como o formulário abriu (depois de preencher os campos)
   if (pe) pe.style.background = 'linear-gradient(180deg, transparent, ' + getComputedStyle(card).backgroundColor + ' 22px)';   // o rodapé some por cima dos campos com a cor do próprio cartão
 }
-const ED_SOLTA_MS = 15000, ED_ESPERA = 'A internet está lenta, mas continuo guardando. Pode fechar: se não der, eu aviso e o que você escreveu volta.';
 function quandoLivre(fn) {   // reabrir o que falhou depois de fechado sem atropelar: espera sair o popup que estiver aberto e ela largar o campo em que escreve
   const a = document.activeElement;
   if (camadaDeCima() || (a && /TEXTAREA|INPUT/.test(a.tagName))) setTimeout(() => quandoLivre(fn), 500); else fn();
@@ -6944,6 +6944,7 @@ function abreMusica(m) {
     const confirmaApagar = (nome, fn) => abreConfirma({ titulo: 'Apagar ' + nome + '?', nota: 'Some da tela e fica guardado; dá pra desfazer logo depois.', sim: 'Apagar', aoSim: fn });   // excluir pede confirmação ANTES (texto da May, item 13)
     const PRATICOU = [['musica', 'Música'], ['exercicio', 'Exercício'], ['tecnica', 'Técnica'], ['improviso', 'Improviso']], COMO = [['ruim', 'Ruim'], ['ok', 'Ok'], ['boa', 'Boa'], ['otima', 'Ótima']];
     const formPratica = (x, inst, equip, dur, aoGuardar) => {   // fase 3a: as 5 perguntas do fim da sessão (instrumento, o que praticou, quanto durou, como foi, obs); dur vem do cronômetro
+      const ED_SOLTA_MS = 15000, ED_ESPERA = 'A internet está lenta, mas continuo guardando. Pode fechar: se não der, eu aviso e o que você escreveu volta.';
       let p, salvando = false, solto = false, aberta = false;
       let qual = x ? x.instrumento : (store.get('mus-pr-inst') || (inst[0] || {}).id), usei = new Set(x ? x.usei || [] : JSON.parse(store.get('mus-pr-usei') || '[]'));
       let pr = new Set(x ? x.praticou || [] : []), como = x ? x.como || '' : '';
@@ -6957,7 +6958,7 @@ function abreMusica(m) {
       const ok = elD('button', 'pp-op rec', 'Guardar'); ok.type = 'button';
       ok.onclick = async () => { if (!qual) return; const v = { instrumento: qual, usei: [...usei], nota: ta.value.trim(), quando: q.value.trim() || edAgora(), praticou: [...pr], praticou_txt: pt.value.trim(), como, dur_min: parseInt(du.value, 10) > 0 ? parseInt(du.value, 10) : 0 }, vaz = Object.keys(v).filter(k => ['praticou', 'praticou_txt', 'como', 'dur_min'].includes(k) && (Array.isArray(v[k]) ? !v[k].length : !v[k])); vaz.forEach(k => delete v[k]); try { store.set('mus-pr-inst', qual); store.set('mus-pr-usei', JSON.stringify(v.usei)); } catch (e) {}
         const travados = [ok, ...p.card.querySelectorAll('.pp-x'), ...bts.querySelectorAll('button')]; salvando = true; travados.forEach(b => { b.disabled = true; }); aviso.textContent = 'Guardando…'; aviso.hidden = false;   // M2 v866: o formulário só fecha depois de gravar
-        const relogio = setTimeout(() => { solto = true; gravandoN++; p.card.querySelectorAll('.pp-x').forEach(b => { b.disabled = false; }); aviso.textContent = ED_ESPERA; }, ED_SOLTA_MS);   // rede lenta: dá pra sair; Guardar e Apagar continuam travados
+        const relogio = setTimeout(() => { if (!salvando) return; solto = true; gravandoN++; p.card.querySelectorAll('.pp-x').forEach(b => { b.disabled = false; }); aviso.textContent = ED_ESPERA; }, ED_SOLTA_MS);   // rede lenta: dá pra sair; Guardar e Apagar continuam travados
         if (aoGuardar) aoGuardar(true); let foi = false; try { foi = await grava(l => { const r = l.find(y => y.id === (x ? x.id : idNova)); if (r) { vaz.forEach(k => delete r[k]); Object.assign(r, v, { atualizado: edAgora() }); } else if (!x) l.push(Object.assign({ id: idNova, secao: 'pratica', criado: edAgora() }, v)); }, x ? 'Música: prática editada pelo app' : dur != null ? 'Música: sessão do cronômetro (pelo app)' : 'Música: toquei hoje (pelo app)'); } catch (e) { registraErro('música: guardar a prática', e); }
         clearTimeout(relogio); const contou = solto, devolveConta = () => { if (contou) gravandoN--; }; salvando = solto = false; if (foi) { devolveConta(); p.fecha(); return; }
         if (aoGuardar) { aoGuardar(false); pinta(); } travados.forEach(b => { b.disabled = false; }); aviso.textContent = msgGrava('guardar') + ' O que você escreveu continua aqui: toca em Guardar de novo.';
