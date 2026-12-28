@@ -12299,16 +12299,16 @@ novaBtn.onclick = () => {
     pop.querySelector('#np-ok').disabled = true;
     overlay.classList.remove('ok'); overlayTxt.textContent = 'Criando conversa…'; overlay.hidden = false;
     try {
-      let fotoLinha = '';
+      let fotoLinha = '', fotoErro = null;   // P5-16: a foto que não subiu (fora o 422) é avisada depois de abrir a conversa
       if (fotoB64) {
         const caminho = 'recados-fotos/grupo-' + slug + '.' + fotoExt;
-        try { await criaArquivo(apiDe(caminho), { message: 'foto da conversa ' + nome, content: fotoB64 }, 'nova conversa: foto'); fotoLinha = '<!-- foto: ' + caminho + ' -->\n'; } catch (e) { if (e.status === 422) fotoLinha = '<!-- foto: ' + caminho + ' -->\n'; }   // v833: pela escada; 422 = já existe vale como feito
+        try { await criaArquivo(apiDe(caminho), { message: 'foto da conversa ' + nome, content: fotoB64 }, 'nova conversa: foto'); fotoLinha = '<!-- foto: ' + caminho + ' -->\n'; } catch (e) { if (e.status === 422) fotoLinha = '<!-- foto: ' + caminho + ' -->\n'; else fotoErro = e || {}; }   // v833: pela escada; 422 = já existe vale como feito
       }
       const corpoConv = { message: 'nova conversa: ' + nome, content: b64encode('# ' + nome.replace(/[\r\n]+/g, ' ') + '\n' + fotoLinha + '\n## Recados\n') };
       try { await criaArquivo(apiDe(arq), corpoConv, 'nova conversa'); } catch (e) { if (e.status !== 422) throw e; }   // v833: pela escada, sem duplicar; 422 = já existe: só abre
       pop.remove(); overlay.hidden = true;
       await carregaLista().catch(() => {});
-      abrir({ arq, nome }).catch(() => {});
+      abrir({ arq, nome }).then(() => { if (fotoErro && FILE === arq) showNote('A conversa foi criada, mas sem a foto. ' + msgErro(fotoErro, 'subir a foto'), true); }, () => {});
     } catch (err) { overlay.hidden = true; pop.querySelector('#np-ok').disabled = false; showNote(msgErro(err, 'criar a conversa'), true); }
   };
 };
