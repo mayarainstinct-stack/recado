@@ -8339,15 +8339,16 @@ function trLancaSerie(l, nome, serDia, completo) {
   trFila = trFila.then(() => gravaJson('menu/treino.json', d => { d.historico = d.historico || []; aplica(d.historico); }, 'Série lançada pelo app: ' + nome, null)).then(ok => { if (!ok) showNote('Esta série não foi guardada. ' + msgGrava('guardar a série') + ' A próxima série grava junto.', true); }, () => {});
 }
 // valor que já vem preenchido: a série anterior de hoje; senão a mesma série da última vez (ou a última); senão a repetição da ficha
-function trSugere(hist, ch, hojeSer, cur, serieTxt) {
+function trSugere(hist, ch, hojeSer, cur, serieTxt, det) {
   if (cur > 0 && hojeSer[cur - 1]) { const a = hojeSer[cur - 1]; return { kg: a[0], reps: a[1], de: 'a série anterior' }; }
   const ant = trSeries((hist || []).filter(h => h.dia !== diaLocal()), ch);
-  if (ant.length) {
+  const fk = trKg((/(\d+(?:[.,]\d+)?)\s?kg/i.exec(det || '') || [])[1]);   // carga escrita na ficha
+  if (ant.length && !(fk != null && ant[ant.length - 1].velho)) {   // registro antigo (só carga, sem séries) não passa por cima da carga que a ficha manda hoje
     const ult = ant[ant.length - 1].dia, dd = ant.filter(s => s.dia === ult), s = dd[Math.min(cur, dd.length - 1)];
     const rp = s.reps != null ? s.reps : (/x\s?(\d+)/i.exec(serieTxt || '') || [])[1];
     return { kg: s.kg, reps: rp != null ? +rp : null, de: 'a última vez (' + trDm(ult) + ')' };
   }
-  const m = /x\s?(\d+)/i.exec(serieTxt || ''); return { kg: null, reps: m ? +m[1] : null, de: '' };
+  const m = /x\s?(\d+)/i.exec(serieTxt || ''); return { kg: fk, reps: m ? +m[1] : null, de: fk != null ? 'a carga da ficha' : '' };   // sem histórico: a carga que já está escrita na ficha (nada inventado)
 }
 // campo com − e + (toque grande); texto livre também vale
 function trCampo(rot, ini, passo, min, unidade) {
@@ -8361,9 +8362,9 @@ function trCampo(rot, ini, passo, min, unidade) {
 // Aba Evolução: gráfico por exercício (carga máxima e volume por dia), recordes e conquistas, tudo calculado de d.historico
 const SVGNS = 'http://www.w3.org/2000/svg';
 function trSvg(tag, at, txt) { const e = document.createElementNS(SVGNS, tag); Object.keys(at || {}).forEach(k => e.setAttribute(k, at[k])); if (txt != null) e.textContent = txt; return e; }
-function trGrafico(pts, tipo, un) {   // pts: [{ dia, v }] (os 10 últimos); linha com pontos (carga) ou barras (volume), valor escrito em cada ponto
+function trGrafico(pts, tipo, un, rot) {   // pts: [{ dia, v }] (os 10 últimos); linha com pontos (carga) ou barras (volume), valor escrito em cada ponto
   const W = 340, H = 160, ml = 14, mr = 14, mt = 24, mb = 26, n = pts.length, max = Math.max(...pts.map(p => p.v)) || 1, min = tipo === 'linha' ? Math.min(...pts.map(p => p.v)) : 0, fx = i => n === 1 ? W / 2 : ml + i * (W - ml - mr) / (n - 1);
-  const s = trSvg('svg', { viewBox: '0 0 ' + W + ' ' + H, class: 'tr-gr', role: 'img', 'aria-label': (tipo === 'linha' ? 'Carga máxima por dia' : 'Volume por dia') + ': ' + pts.map(p => trDm(p.dia) + ' ' + trFmt(p.v) + ' ' + un).join(', ') });
+  const s = trSvg('svg', { viewBox: '0 0 ' + W + ' ' + H, class: 'tr-gr', role: 'img', 'aria-label': (rot || (tipo === 'linha' ? 'Carga máxima por dia' : 'Volume por dia')) + ': ' + pts.map(p => trDm(p.dia) + ' ' + trFmt(p.v) + ' ' + un).join(', ') });
   s.append(trSvg('line', { x1: 6, x2: W - 6, y1: H - mb, y2: H - mb, class: 'tr-gr-eixo' }));
   if (tipo === 'barra') {
     const bw = Math.min(34, (W - ml - mr) / n * .62);
@@ -8383,13 +8384,14 @@ function trConquistas(hist) {
   let melhorSeq = 0; [...sem].sort().forEach(w => { let n = 1, c = w; const ant = s => { const [a, m, d] = s.split('-').map(Number), x = new Date(a, m - 1, d); x.setDate(x.getDate() - 7); return x.toLocaleDateString('sv'); }; if (sem.has(ant(w))) return; while (sem.has(c = prox(c))) n++; melhorSeq = Math.max(melhorSeq, n); });
   let seqAtual = 0; { let w = trSegunda(diaLocal()); const ant = s => { const [a, m, d] = s.split('-').map(Number), x = new Date(a, m - 1, d); x.setDate(x.getDate() - 7); return x.toLocaleDateString('sv'); }; if (!sem.has(w)) w = ant(w); while (sem.has(w)) { seqAtual++; w = ant(w); } }
   const porMes = {}; dias.forEach(d => { const k = d.slice(0, 7); porMes[k] = (porMes[k] || 0) + 1; }); const melhorMes = Math.max(0, ...Object.values(porMes)), mesAtual = porMes[diaLocal().slice(0, 7)] || 0;
+  let voltou = false; for (let i = 1; i < dias.length && !voltou; i++) { const p = s => { const [a, m, d] = s.split('-').map(Number); return new Date(a, m - 1, d); }; voltou = Math.round((p(dias[i]) - p(dias[i - 1])) / 864e5) >= 14; }   // voltar depois de 2 semanas ou mais sem treino registrado
   let nSeries = 0, recordes = 0; const nomes = {};
   hist.forEach(h => (h.ex || []).forEach(e => { const k = trNorm(e.n); if (k) nomes[k] = 1; if (Array.isArray(e.series)) nSeries += e.series.filter(s => trKg(s && s[0]) != null || trRp(s && s[1]) != null).length; }));
   Object.keys(nomes).forEach(k => { const ss = trSeries(hist, k); let mx = null; ss.forEach(s => { if (s.kg == null) return; if (mx != null && s.kg > mx) recordes++; if (mx == null || s.kg > mx) mx = s.kg; }); });
   const C = (id, nome, ok, falta) => ({ id, nome, ok, falta });
   const L = [
     C('t1', 'Primeiro treino', dias.length >= 1, 'faz o primeiro treino'), C('s1', 'Primeira série registrada', nSeries >= 1, 'registra carga e repetições no modo treino'),
-    C('r1', 'Primeiro recorde', recordes >= 1, 'passa de uma carga anterior'),
+    C('r1', 'Primeiro recorde', recordes >= 1, 'passa de uma carga anterior'), C('v1', 'Voltou depois de uma pausa', voltou, 'parou 2 semanas ou mais? Voltar já é conquista'),
     C('w2', '2 semanas seguidas', melhorSeq >= 2, 'treina em 2 semanas seguidas (melhor: ' + melhorSeq + ')'), C('w4', '4 semanas seguidas', melhorSeq >= 4, 'treina em 4 semanas seguidas (melhor: ' + melhorSeq + ')'), C('w8', '8 semanas seguidas', melhorSeq >= 8, 'treina em 8 semanas seguidas (melhor: ' + melhorSeq + ')'),
     C('m4', '4 treinos no mês', melhorMes >= 4, (4 - melhorMes === 1 ? 'falta 1 treino' : 'faltam ' + (4 - melhorMes) + ' treinos') + ' num mesmo mês'), C('m8', '8 treinos no mês', melhorMes >= 8, (8 - melhorMes === 1 ? 'falta 1 treino' : 'faltam ' + (8 - melhorMes) + ' treinos') + ' num mesmo mês'), C('m12', '12 treinos no mês', melhorMes >= 12, (12 - melhorMes === 1 ? 'falta 1 treino' : 'faltam ' + (12 - melhorMes) + ' treinos') + ' num mesmo mês'),
     C('n50', '50 séries registradas', nSeries >= 50, (50 - nSeries === 1 ? 'falta 1 série' : 'faltam ' + (50 - nSeries) + ' séries')), C('n200', '200 séries registradas', nSeries >= 200, (200 - nSeries === 1 ? 'falta 1 série' : 'faltam ' + (200 - nSeries) + ' séries'))
@@ -8403,6 +8405,10 @@ function montaEvolucaoTreino(w, d) {
   const lista = Object.values(ex).sort((a, b) => a.dia < b.dia ? 1 : a.dia > b.dia ? -1 : a.nome.localeCompare(b.nome));
   const cq = trConquistas(H);
   const tl = elD('div', 'tr-tiles'); [[String(cq.mesAtual), cq.mesAtual === 1 ? 'treino neste mês' : 'treinos neste mês'], [String(cq.seqAtual), cq.seqAtual === 1 ? 'semana seguida' : 'semanas seguidas'], [String(cq.recordes), cq.recordes === 1 ? 'recorde de carga' : 'recordes de carga']].forEach(([n, r]) => { const t1 = elD('div', 'tr-tile'); t1.append(elD('b', '', n), elD('span', '', r)); tl.append(t1); }); raiz.append(tl);
+  { const dd = [...new Set(H.filter(h => h.parcial !== true && h.dia <= diaLocal()).map(h => h.dia))], ps = {}, pm = {}; dd.forEach(s => { ps[trSegunda(s)] = (ps[trSegunda(s)] || 0) + 1; pm[s.slice(0, 7)] = (pm[s.slice(0, 7)] || 0) + 1; });   // constância (#455 seção 6): treinos por semana nas últimas 8 e este mês contra o passado, só do histórico
+    if (dd.length) { const pts = [], x = new Date(trSegunda(diaLocal()) + 'T12:00:00'); x.setDate(x.getDate() - 49); for (let i = 0; i < 8; i++) { const k = x.toLocaleDateString('sv'); pts.push({ dia: k, v: ps[k] || 0 }); x.setDate(x.getDate() + 7); }
+      const hj = new Date(), mA = diaLocal().slice(0, 7), mP = new Date(hj.getFullYear(), hj.getMonth() - 1, 1).toLocaleDateString('sv').slice(0, 7), nA = pm[mA] || 0, nP = pm[mP] || 0, tx = n => n + (n === 1 ? ' treino' : ' treinos');
+      const gb = elD('div', 'tr-gr-box'); gb.append(elD('h3', 'p-sec', 'Treinos por semana'), trGrafico(pts, 'barra', '', 'Treinos por semana, cada barra é a semana que começa na segunda'), elD('p', 'tr-ev-nota', 'Este mês: ' + tx(nA) + ' · mês passado: ' + tx(nP) + '.')); raiz.append(gb); } }
   if (!lista.length) { raiz.append(elD('p', 'tr-ev-vazio', 'Registre carga e repetições no modo treino para ver a evolução.')); }
   else {
     if (!ex[trEvEx]) trEvEx = lista[0].k;
@@ -8473,7 +8479,7 @@ function abreModoTreino(v, l) {
       if (vez.p.serie) cd.append(elD('i', 'tr-ex-serie', vez.p.serie)); if (vez.p.det) cd.append(elD('small', 'tr-ex-det', vez.p.det));
       if (nSer > 1) { const dots = elD('div', 'tr-dots'); for (let i = 0; i < nSer; i++) dots.append(elD('span', i < cur ? 'on' : '')); cd.append(elD('small', 'tr-mod-s', 'Série ' + Math.min(cur + 1, nSer) + ' de ' + nSer), dots); }
       const temReg = !!vez.p.serie;   // v794: carga e repetições só nos exercícios com série (ex.: 4x10); água, caminhada e alongamento não pedem nada
-      const sug = temReg ? trSugere(histT(), chEx, hojeSer[vez.id] || [], cur, vez.p.serie) : {}, cKg = temReg && trCampo('Carga', sug.kg, 2.5, 0, 'kg'), cRp = temReg && trCampo('Repetições', sug.reps, 1, 1, '');   // já vêm preenchidos; ela só ajusta
+      const sug = temReg ? trSugere(histT(), chEx, hojeSer[vez.id] || [], cur, vez.p.serie, vez.p.det) : {}, cKg = temReg && trCampo('Carga', sug.kg, 2.5, 0, 'kg'), cRp = temReg && trCampo('Repetições', sug.reps, 1, 1, '');   // já vêm preenchidos; ela só ajusta
       if (temReg) { const reg = elD('div', 'tr-reg'); reg.append(cKg, cRp); cd.append(reg); if (sug.de && (sug.kg != null || sug.reps != null)) cd.append(elD('small', 'tr-reg-de', 'Preenchido com ' + sug.de + '. Ajuste só se mudou.')); else if (sug.kg == null) cd.append(elD('small', 'tr-reg-de', 'Primeira vez neste exercício: coloque a carga que usou.')); }
       let obsEl = null;   // a observação fica embaixo do botão Concluir, pra ele ficar à vista
       { const ob = elD('textarea', 'tr-obs'); ob.rows = 2; ob.placeholder = 'Observação deste exercício (fica neste aparelho)'; ob.setAttribute('aria-label', 'Observação'); ob.value = obsM[l.id + ':' + vez.id] || ''; ob.oninput = () => { if (ob.value) obsM[l.id + ':' + vez.id] = ob.value; else delete obsM[l.id + ':' + vez.id]; trGrava('treino-obs', obsM); }; obsEl = ob; }
