@@ -10811,6 +10811,19 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
     rlAbas();
   });
 }
+// #461: a foto do cartão vem com moldura e sombra cinza lisa nas bordas (a de baixo vira a faixa da esquerda com o cartão deitado). Linha de borda lisa e cinza não tem informação: o visor corta essas linhas na hora de mostrar, sem trocar a foto guardada. d = RGBA da foto; devolve quantas linhas sair de cada lado (0 se a faixa passar de 8%: aí é o fundo da foto, não moldura).
+function cartBordas(d, W, H) {
+  const lisa = (fixo, vert) => { const n = vert ? H : W; let s = 0, s2 = 0, sat = 0; for (let k = 0; k < n; k++) { const p = 4 * (vert ? k * W + fixo : fixo * W + k), r = d[p], g = d[p + 1], b = d[p + 2], l = (r + g + b) / 3; s += l; s2 += l * l; sat += Math.max(r, g, b) - Math.min(r, g, b); } const m = s / n; return m >= 200 && m <= 240 && sat / n <= 6 && Math.sqrt(Math.max(0, s2 / n - m * m)) <= 8; };
+  const conta = (vert, doFim) => { const tam = vert ? W : H, max = Math.floor(tam * .08); let n = 0; while (n < max && lisa(doFim ? tam - 1 - n : n, vert)) n++; return n >= max ? 0 : n >= 3 ? n + 1 : n; };   // faixa de 3 ou mais leva junto a linha de transição
+  return { t: conta(false, false), b: conta(false, true), l: conta(true, false), r: conta(true, true) };
+}
+const CART_SEM_BORDA = {};
+function cartSemBorda(url) {   // devolve a foto sem a moldura cinza; se o corte falhar mostra a foto como veio e registra o motivo
+  return CART_SEM_BORDA[url] || (CART_SEM_BORDA[url] = new Promise(res => { const im = new Image(); im.onerror = () => { registraErro('carteirinha: borda', new Error('a foto não abriu pra medir a borda')); res(url); };
+    im.onload = () => { try { const W = im.naturalWidth, H = im.naturalHeight, cv = document.createElement('canvas'); cv.width = W; cv.height = H; const cx = cv.getContext('2d'); cx.drawImage(im, 0, 0); const c = cartBordas(cx.getImageData(0, 0, W, H).data, W, H); if (!(c.t + c.b + c.l + c.r)) return res(url);
+        const o = document.createElement('canvas'); o.width = W - c.l - c.r; o.height = H - c.t - c.b; o.getContext('2d').drawImage(im, c.l, c.t, o.width, o.height, 0, 0, o.width, o.height); o.toBlob(b => res(b ? URL.createObjectURL(b) : url), 'image/png'); } catch (e) { registraErro('carteirinha: borda', e); res(url); } };
+    im.src = url; }));
+}
 async function abreCarteirinha(arq) {   // May 11/11: abre direto o CARTÃO DA FRENTE, tela cheia, sem mais nenhum dado; ela vira o celular e entrega. #437 (May 24/11 11:16): o mesmo visor é o atalho da tela inicial e da Saúde
   const ov = document.createElement('div'); ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-label', 'Carteirinha Unimed');
   ov.style.cssText = 'position:fixed;inset:0;z-index:9999;background:#fff;display:grid;place-items:center;overflow:hidden;touch-action:none';
@@ -10831,8 +10844,8 @@ async function abreCarteirinha(arq) {   // May 11/11: abre direto o CARTÃO DA F
   ov.vira = vira;
   let c; try { c = await carregaCarteirinha(arq); } catch (e) { return aviso(msgCatch('carteirinha: abrir', e, 'abrir a carteirinha')); }
   const frente = c.frente || c.imagem; if (!frente) return aviso('Sem foto da carteirinha.');
-  try { lados = [await fotoUrl(frente, true)]; im.src = lados[0]; } catch (e) { return aviso('Sem foto da carteirinha.'); }
-  if (c.verso) { pontos.hidden = false; fotoUrl(c.verso, true).then(u => lados.push(u)).catch(() => { pontos.hidden = true; }); }
+  try { lados = [await cartSemBorda(await fotoUrl(frente, true))]; im.src = lados[0]; } catch (e) { return aviso('Sem foto da carteirinha.'); }
+  if (c.verso) { pontos.hidden = false; fotoUrl(c.verso, true).then(cartSemBorda).then(u => lados.push(u)).catch(() => { pontos.hidden = true; }); }
 }
 function blocoCarteirinha(b, tit, tx) {
   const w = elD('section', 'vs-bloco'); tit(b, w); const g = elD('div', 'vs-pass'), k = elD('button', 'vs-pass-btn'); k.type = 'button';
