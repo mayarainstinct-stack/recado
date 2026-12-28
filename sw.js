@@ -1,4 +1,4 @@
-// v861 Salvar do vídeo não morre se o iPhone não responder; teto de memória nos vídeos em HD; sem rolagem de lado; avisos do Compartilhar; app 2026-12-24.861, 24/12/2026.
+// v861 Salvar do vídeo não morre se o iPhone não responder; teto de memória nos vídeos em HD; avisos do Compartilhar; app 2026-12-24.861, 24/12/2026.
 // v860 Compartilhar de áudio e arquivo manda um arquivo só (sem título junto; toque duplo não baixa cópia), May; app 2026-12-24.860, 24/12/2026.
 // v859 Baixar em HD: um por vez com fila (Na fila, Cancelar); fechar o Compartilhar não segura mais a atualização; troféu 'Até Postar' (Lyra, robô da semana 18-24/12); app 2026-12-24.859, 24/12/2026.
 // v858 Vídeo: visualiza na versão leve e baixa em HD com barra, % e MB (Geral e Estúdio); app 2026-12-23.858, 23/12/2026.

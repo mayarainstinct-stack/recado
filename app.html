@@ -1035,7 +1035,7 @@ const vigiaCompart = 'IntersectionObserver' in window ? new IntersectionObserver
 // A trava solta quando a promessa termina, quando a página volta a ter foco ou ficar visível, ou em 10 s: o iOS às vezes nunca responde. Soltar cedo não duplica nada.
 // Sem async: o navigator.share sai na hora do toque (exigência do iPhone). semBaixar: quem só baixa quando não há suporte.
 let soltaFolha = null;
-const FOLHA_ABERTA = 'O Compartilhar já está aberto.';
+const FOLHA_ABERTA = 'O Compartilhar já está aberto. Fecha ele ou espera uns segundos e toca de novo.';
 let semShare = { id: '', quando: 0 };
 const FOLHA_PRESA = 'O Compartilhar anterior ainda está aberto no iPhone. Se ele não aparece, fecha o app e abre de novo.';
 // Aviso do Compartilhar: a faixa de sempre; com outra tela por cima (Reels, Estúdio), uma cópia flutuante que dá para ver.
@@ -2214,7 +2214,7 @@ const hdPinta = j => j.telas.forEach(t => t.pinta());
 const HD_FILA = [];   // v859: um download por vez; o resto espera aqui, na ordem dos toques
 // v861: teto de memória para vídeo baixado e ainda não salvo. Passou, o próximo ESPERA na fila (nada é jogado fora). O 1º sempre baixa.
 const HD_TETO = 250e6;
-const hdCheio = j => { const g = Object.values(HD).reduce((s, o) => s + (o !== j && o.estado === 'pronto' && !o.salvo && o.file ? o.file.size : 0), 0); return g > 0 && g + (j.tam || 0) > HD_TETO; };
+const hdCheio = j => { const g = Object.values(HD).reduce((s, o) => s + (o !== j && o.estado === 'pronto' && !o.salvo && o.file ? o.file.size : 0), 0); return g > 0 && g + (j.tam || 100e6) > HD_TETO; };   // sem tamanho na ficha conta o maior que o GitHub entrega (100 MB), senão passava pelo teto
 const hdBaixando = () => Object.values(HD).some(o => o.estado === 'baixando');
 function hdProximo() {
   if (hdBaixando()) return;
@@ -2222,6 +2222,11 @@ function hdProximo() {
   if (p && !cheio) HD_FILA.shift();
   HD_FILA.forEach(o => { o.cheio = cheio; hdPinta(o); });
   if (p && !cheio) { p.estado = 'parado'; hdBaixa(p, true); }
+}
+function hdFura(j) {   // v862: ela manda baixar apesar do teto; nada é descartado, só este sai da espera
+  if (hdBaixando() || !HD_FILA.includes(j)) return;
+  HD_FILA.splice(HD_FILA.indexOf(j), 1); HD_FILA.forEach(o => { o.cheio = false; hdPinta(o); });
+  j.estado = 'parado'; hdBaixa(j, true);
 }
 async function hdBaixa(j, daFila) {
   if (j.estado === 'baixando' || j.estado === 'fila') return;   // 'feito' (computador) pode baixar de novo
@@ -2314,6 +2319,7 @@ function hdBotao(cheio, op = {}) {
           const lin = elD('div', 'hd-linha'); lin.append(elD('b', '', 'Na fila'), cancelar());
           if (j.cheio) cx.append(elD('p', 'hd-msg', 'Muito vídeo esperando para salvar. Toca em Salvar nos que já baixaram: este começa sozinho.'));
           cx.append(lin);
+          if (j.cheio) cx.append(botao('Baixar assim mesmo', () => hdFura(j), 'download'));   // v862: o iPhone pode salvar e não avisar; sem isto pedia um 2º Salvar (2ª cópia)
         } else if (j.estado === 'pronto') {
           const bt = ehIOS() ? botao('Salvar', () => hdSalva(j), 'download') : botao('Baixar de novo', () => baixaArquivo(j.file, j.file.name), 'download');
           cx.append(elD('p', 'hd-msg', 'Vídeo baixado, ' + mbTx(j.file.size) + ' MB'), bt);
