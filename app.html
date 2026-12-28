@@ -4669,7 +4669,7 @@ const dpCopiaGuardar = c => { try { store.set(DP_COPIA, JSON.stringify(c)); } ca
 async function dpBusca(copia) {   // lê o que existe: 2 arquivos de cadastro e 3 listagens de pasta primeiro, depois só os arquivos que a listagem mostrou
   const a = {}, ruim = {}, lista = {}, falhas = [], velhos = [], falhaArq = {}, cadFalta = [];
   const le = async (arq, cad) => {
-    try { const t = await (await apiOk(apiDe(arq), RAW)).text(); try { a[arq] = JSON.parse(t); } catch (e) { ruim[arq] = true; } }
+    try { const t = await (await apiOk(apiDe(arq), RAW)).text(); try { a[arq] = JSON.parse(t); } catch (e) { ruim[arq] = true; registraErro('diagnóstico: arquivo com defeito', new Error('JSON inválido em ' + arq)); } }
     catch (e) {
       if (e.status === 404) { if (cad === 'cfg') return; if (cad) { cadFalta.push(arq); if (copia && copia.a[arq] !== undefined) { a[arq] = copia.a[arq]; velhos.push(arq); } } return; }   // 404 = o arquivo não existe; no cadastro, usa a cópia guardada
       const c = dpCausa(e); falhas.push(c); if (copia && copia.a[arq] !== undefined) { a[arq] = copia.a[arq]; velhos.push(arq); } else falhaArq[arq] = c;
@@ -4712,7 +4712,7 @@ function dpMonta(raw) {
   const todos = todosIds.map(id => { const rg = dia && (dia.pcs || []).find(x => x.pc === id); return { id, apel: apel[id] || (rg && rg.papel) || '', cor: DP_COR[id] || DP_NEUTRA }; });
   let aviso = raw.causa ? dpFrase(raw.causa, raw.temCopia ? raw.quando : 0) : raw.usouCopiaCad ? 'O cadastro dos computadores não foi encontrado: mostrando a cópia de ' + dpDataHora(raw.quando) + '.' : '';
   if (!ids.length) return { vazio: true, pcs: [], dia, lido: Date.now(), aviso, causa: raw.causa, cadastrados: 0, cfg, todos };
-  const pcs = ids.map(id => {
+  const pcs = ids.map(id => { try {
     const cam = { med: DP_BASE + 'medido/' + id + '.json', uso: DP_BASE + 'coleta/' + id + '/uso.json', his: DP_BASE + 'historico/' + id + '.json' };
     const reg = dia && (dia.pcs || []).find(x => x.pc === id), cp = cfg.pcs[id] || {}, p = { id, rot: cp.nome || id, cor: cp.cor || DP_COR[id] || DP_NEUTRA, reg, nome: cp.apelido || apel[id] || (reg && reg.papel) || '', inv: {}, med: null, uso: null, hist: null };
     p.med = a[cam.med] ? dpLimpa(a[cam.med], p.inv) : null; p.uso = a[cam.uso] ? dpLimpa(a[cam.uso], p.inv) : null; p.hist = a[cam.his] ? dpLimpa(a[cam.his], p.inv) : null;
@@ -4730,7 +4730,7 @@ function dpMonta(raw) {
     p.tsr = p.med ? mm : p.ts;   // hora de referência do selo e da saúde: a da medição quando há medição; só sem medição vale a da coleta (e aí o selo diz Coleta)
     p.selo = p.corrompido ? 'falha' : p.semLeitura ? 'leitura' : !p.ts ? 'sem' : dpH(p.tsr) <= DP_HORAS_EM_DIA ? 'dia' : 'velha';
     p.saude = dpSaude(p); return p;
-  });
+  } catch (e) { e.message = 'computador ' + id + ': ' + e.message; throw e; } });
   if (raw.causa && !raw.temCopia && pcs.some(p => p.med || p.uso)) aviso = dpFrase(raw.causa, 0, true);   // leu uma parte: não diz que nada foi guardado
   const res = { pcs, dia, lido: raw.emCopia ? 0 : Date.now(), aviso, causa: raw.causa, causaTxt: raw.causa ? (DP_CAUSA_TXT[raw.causa] || DP_CAUSA_TXT.rede)[0] : '', copiaEm: raw.quando, cadastrados: ids.length, cfg, todos };
   res.al = dpGeraAlertas(pcs, cfg, res); return res;
@@ -5829,7 +5829,7 @@ async function dpCfgSalvar(r, dados) {   // lê o arquivo atual (sha), recusa se
   } catch (e) { return { ok: false, t: dpCfgTxtGrava(e) }; }
   const raw = dpRawUlt || { quando: Date.now(), a: {}, ruim: {}, lista: {}, causa: null, velhos: [], temCopia: false, falhaArq: {} };
   dpCfgGravada = novo; dpCfgAplica(raw, novo);
-  dpRawUlt = raw; dpDados = Object.assign(dpMonta(raw), { lido: Date.now() }); dpCarrega().catch(() => {});   // vale já neste aparelho; a leitura de fundo confirma
+  dpRawUlt = raw; dpDados = Object.assign(dpMonta(raw), { lido: Date.now() }); dpCarrega().catch(e => registraErro('diagnóstico: conferir as configurações salvas', e, e && e.status));   // vale já neste aparelho; a leitura de fundo confirma
   return { ok: true, t: 'Configurações salvas às ' + dpDataHora(Date.now()).slice(11) + ' em casa/diagnostico/config.json. Já valem em todas as áreas deste aparelho e nos outros que abrirem o diagnóstico.' };
 }
 function dpAreaConf(pcs, dados) {
@@ -6085,11 +6085,11 @@ function dpDesenha(fundo) {   // fundo: ninguém tocou em nada (chegou leitura):
 }
 async function dpAtualiza() {
   const r = dpRaiz; if (!r) return; r.msg = ''; r.relMsg = '';
-  if (dpDados && !dpDados.causa && Date.now() - dpToqueAt < 6000) { dpToqueAt = Date.now(); r.msg = 'Já está atualizado: a leitura de ' + dpDataHora(dpDados.lido) + ' é de agora há pouco.'; dpDesenha(); return; }   // toques repetidos seguidos não releem tudo
+  if (dpDados && dpDados.lido && !dpDados.causa && Date.now() - dpToqueAt < 6000) { dpToqueAt = Date.now(); r.msg = 'Já está atualizado: a leitura de ' + dpDataHora(dpDados.lido) + ' é de agora há pouco.'; dpDesenha(); return; }   // toques repetidos seguidos não releem tudo
   dpToqueAt = Date.now(); dpCsv = null;
   r.btn.disabled = true; r.btn.textContent = 'Atualizando…';
   const antes = dpDados && dpDados.pcs ? Math.max(0, ...dpDados.pcs.map(p => p.ts)) : 0;
-  try { await dpCarrega(); } catch (e) { dpDados = dpDados || null; r.msg = DP_MSG_DADO; }
+  try { await dpCarrega(); } catch (e) { registraErro('diagnóstico: montar a tela ao atualizar', e, e && e.status); dpToqueAt = 0; r.msg = DP_MSG_DADO; }
   if (!r.btn.isConnected) return; r.btn.disabled = false; r.btn.textContent = 'Atualizar';
   const d = dpDados, depois = d && d.pcs ? Math.max(0, ...d.pcs.map(p => p.ts)) : 0;
   if (d && !d.aviso && !r.msg) r.msg = depois > antes ? 'Atualizado: chegou medição nova.' : 'Leitura refeita às ' + dpDataHora(Date.now()).slice(11) + '. Nenhuma medição nova chegou. Para pedir uma medição ao computador, use a área Ferramentas (Diagnóstico completo).';
@@ -6108,7 +6108,7 @@ function abreDiagnostico(m) {
     dpRaiz = { nav: lado, cont, main, sub, btn, aviso, msg: '' };
     if (!dpDados) { const cp = dpCopiaLer(); if (cp) { dpDados = dpMonta({ quando: cp.quando, a: cp.a, ruim: {}, lista: cp.lista, causa: null, velhos: [], temCopia: true, emCopia: true, falhaArq: {} }); dpRaiz.msg = 'Atualizando... mostrando a cópia guardada de ' + dpDataHora(cp.quando) + '.'; } }   // abre na hora com a última cópia e atualiza quando a rede responder
     if (dpDados) dpDesenha(); else { main.append(skCarga(5)); lado.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.area === dpArea)); }
-    if (!dpDados || Date.now() - dpDados.lido > 6e4) dpCarrega().then(() => { dpRaiz.msg = ''; dpDesenha(true); }).catch(() => { dpRaiz.msg = DP_MSG_DADO; if (dpDados) dpDesenha(true); else main.replaceChildren(elD('p', 'dp-vazio', dpRaiz.msg)); });
+    if (!dpDados || Date.now() - dpDados.lido > 6e4) dpCarrega().then(() => { dpRaiz.msg = ''; dpDesenha(true); }).catch(e => { registraErro('diagnóstico: montar a tela ao abrir', e, e && e.status); dpRaiz.msg = DP_MSG_DADO; if (dpDados) dpDesenha(true); else main.replaceChildren(elD('p', 'dp-vazio', dpRaiz.msg)); });
     clearInterval(dpRelogio); dpRelogio = setInterval(dpRelogioTique, 6e4);
   });
 }
@@ -6203,7 +6203,11 @@ const NOME_MARCA = { ps: 'PlayStation', nin: 'Nintendo', xbox: 'XBOX' }, SEM_FOT
 const GERACAO = { snes: '4ª geração', ps1: '5ª geração', ps2: '6ª geração', x360: '7ª geração', ps4: '8ª geração', switch: '8ª geração', '3ds': '8ª geração' }, SELO = { '3ds': 'portátil', switch: 'híbrido' };
 const corMaq = x => { const g = x.robo && GRUPO[x.robo]; return [x.cor || (g && g.cor) || '#64748B', x.cor2 || x.cor || (g && g.cor) || '#334155']; };
 const marcaMaq = x => x.robo ? 'pc' : MARCA_CONS[x.console] || 'nin';
-function fundoFoto(el, path) { if (path) fotoUrl(path).then(u => { el.style.backgroundImage = 'url(' + u + ')'; const s0 = el.querySelector('.sem'); if (s0) s0.remove(); }).catch(() => {}); }
+function fundoFoto(el, path) {
+  if (!path) return;
+  fotoUrl(path).then(u => { el.style.backgroundImage = 'url(' + u + ')'; ['.sem', '.mq-falhou'].forEach(s => { const x = el.querySelector(s); if (x) x.remove(); }); })
+    .catch(e => { registraErro('máquinas: carregar a foto ' + path, e, e && e.status); if (!el.querySelector('.mq-falhou')) { const t = elD('small', 'mq-falhou', 'Foto não carregou'); t.style.cssText = 'position:relative;z-index:1;font-weight:800'; el.append(t); } });
+}
 function rotuloMarca(x, mk) { const g = x.robo && GRUPO[x.robo]; return mk === 'pc' ? (g ? g.nome.replace(/\s*\(.*\)/, '') + ' mora aqui' : 'PC') : NOME_MARCA[mk]; }
 function abreMaquinas(m) {
   tela(m.nome, async c => {
@@ -6223,7 +6227,7 @@ function abreMaquinas(m) {
       b.append(ft, tx, elD('span', 'marca', rotuloMarca(x, mk)));
       if (SELO[x.console]) b.append(elD('span', 'selo', SELO[x.console]));
       if (x.console === 'snes') { const bt = elD('span', 'botoes'); for (let i = 0; i < 4; i++) bt.append(elD('i')); b.append(bt); }
-      if (mk === 'pc' && GRUPO[x.robo]) { const rb = elD('span', 'robo'); fotoUrl(GRUPO[x.robo].foto).then(u => { rb.style.backgroundImage = 'url(' + u + ')'; }).catch(() => {}); b.append(rb); }
+      if (mk === 'pc' && GRUPO[x.robo]) { const rb = elD('span', 'robo'); fotoUrl(GRUPO[x.robo].foto).then(u => { rb.style.backgroundImage = 'url(' + u + ')'; }).catch(e => registraErro('máquinas: foto do robô de ' + x.nome, e, e && e.status)); b.append(rb); }
       b.onclick = () => abreMaquina(x); g.append(b);
     });
   });
@@ -6246,7 +6250,7 @@ function abreMaquina(x) {
     if (f.childElementCount) d.append(f);
     if ((x.conquistas || []).length) { d.append(elD('div', 'p-sec', 'Insígnias')); const i = elD('div', 'mq-ins'); x.conquistas.forEach(t => i.append(elD('span', '', t))); d.append(i); }
     if ((x.acessorios || []).length) { d.append(elD('div', 'p-sec', 'Acessórios')); const a = elD('div', 'mq-chips'); x.acessorios.forEach(t => a.append(elD('span', '', t))); d.append(a); }
-    if ((x.fotos || []).length) { d.append(elD('div', 'p-sec', 'Fotos')); const fs = elD('div', 'mq-fotos'); x.fotos.forEach(pth => { const b = elD('button'); b.type = 'button'; b.setAttribute('aria-label', 'Abrir foto'); fundoFoto(b, pth); b.onclick = () => fotoUrl(pth, true).then(u => abreZoom(u, pth, x.fotos)).catch(() => {}); fs.append(b); }); d.append(fs); }
+    if ((x.fotos || []).length) { d.append(elD('div', 'p-sec', 'Fotos')); const fs = elD('div', 'mq-fotos'); x.fotos.forEach(pth => { const b = elD('button'); b.type = 'button'; b.setAttribute('aria-label', 'Abrir foto'); fundoFoto(b, pth); b.onclick = () => fotoUrl(pth, true).then(u => { fundoFoto(b, pth); abreZoom(u, pth, x.fotos); }).catch(e => { registraErro('máquinas: abrir a foto ' + pth, e, e && e.status); showNote(msgErro(e, 'abrir a foto'), true); }); fs.append(b); }); d.append(fs); }
     if ((x.falta || []).length) { d.append(elD('div', 'p-sec', 'A descobrir')); const ul = elD('ul', 'mq-falta'); x.falta.forEach(t => ul.append(elD('li', '', t))); d.append(ul); }
   });
 }
