@@ -2738,9 +2738,9 @@ async function comecaGravar() {
     const stream = await pegaMic();
     const tipo = tipoAudio();
     gravador = new MediaRecorder(stream, tipo ? { mimeType: tipo } : undefined);
-    pedacos = []; cancelado = false;
+    pedacos = []; cancelado = false; const arqGrav = FILE;   // revisão 28/12 C8: o áudio é da conversa onde a gravação começou
     gravador.ondataavailable = e => { if (e.data.size) pedacos.push(e.data); };
-    gravador.onstop = () => { soltaMicStream(); const g = gravador; gravador = null; mostraGravando(false); if (!cancelado) enviaAudio(new Blob(pedacos, { type: g.mimeType || tipo || 'audio/mp4' })); };
+    gravador.onstop = () => { soltaMicStream(); const g = gravador; gravador = null; mostraGravando(false); if (!cancelado) enviaAudio(new Blob(pedacos, { type: g.mimeType || tipo || 'audio/mp4' }), arqGrav); };
     gravador.start(); mostraGravando(true);
     if (CFG.vibracao !== false && navigator.vibrate) navigator.vibrate(20);
     if (pararAoIniciar) { cancelado = true; gravador.stop(); showNote('Segura o microfone enquanto fala'); }
@@ -2749,18 +2749,25 @@ async function comecaGravar() {
 recX.onclick = () => { if (gravador) { cancelado = true; gravador.stop(); } };
 // O áudio vai no pendente (nome fixo + gravação na memória e no IndexedDB): falhou o upload = "não foi" com reenvio, até depois
 // de recarregar (antes a gravação ia pro lixo). Arquivo e linha sobem pelo mesmo enviar(), sem passar pela caixa de texto.
-async function enviaAudio(blob) {
+async function enviaAudio(blob, arqGrav) {
   if (blob.size < 1500) { showNote('Áudio curto demais.', true); return; }
-  if (ocupado || !FILE) return;
+  // revisão 28/12 C8: áudio gravado não é mais descartado calado. Saiu da conversa = vai para a conversa onde foi gravado; app guardando foto/vídeo = espera liberar
+  const arqAudio = arqGrav || FILE;
+  if (!arqAudio) { registraErro('áudio da conversa: sem conversa de destino', tamanhoLegivel(blob.size) + ' · ' + (blob.type || 'sem tipo')); showNote('O áudio foi gravado, mas nenhuma conversa estava aberta para receber. Abre a conversa e grava de novo.', true); return; }
+  for (let t = 0; ocupado && t < 200; t++) await new Promise(r => setTimeout(r, 100));
+  if (ocupado) registraErro('áudio da conversa: esperou 20 s o app terminar de guardar outro arquivo', 'seguiu mesmo assim · ' + tamanhoLegivel(blob.size));
   ocupado = true; syncBtn();   // segura outro envio só enquanto grava no IndexedDB
   let x = null;
   try {   // revisão 28/12 C7: aconteça o que acontecer aqui, "ocupado" é solto no finally (antes, IndexedDB mudo = app sem enviar mais nada)
-    const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6), arq = FILE;
+    const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6), arq = arqAudio;
     let prazo; const guardou = await Promise.race([guardaAudio(id, blob), new Promise(r => { prazo = setTimeout(() => { erroGuardaAudio = new Error('o aparelho não respondeu em 4 s'); registraErro('guardar áudio no aparelho', 'sem resposta em 4 s · ' + tamanhoLegivel(blob.size) + ' · ' + (blob.type || 'sem tipo') + ': o balão nasce só com o áudio na memória'); r(false); }, 4000); })]);   // antes do balão: o pendente nasce com o arquivo já no aparelho; não respondeu em 4 s = segue sem guardar, com o aviso
     clearTimeout(prazo);
     const nome = nomeArq('recados-audios', new Date(), 0, /webm/.test(blob.type) ? 'webm' : 'm4a');
-    x = novoPendente('🎤 ' + nome, [], arq, { id, audio: { nome, blob, guardou } }); responder(null);
+    const aqui = FILE === arq, r0 = respondendo; if (!aqui) respondendo = null;   // áudio de outra conversa não leva nem apaga a citação da conversa aberta
+    try { x = novoPendente('🎤 ' + nome, [], arq, { id, audio: { nome, blob, guardou } }); } finally { if (!aqui) respondendo = r0; }
+    if (aqui) responder(null);
     if (!guardou) { const av = avisoGuardaAudio(); x.p.avisoGuarda = av; if (x.el) poeAvisoGuarda(x.el, av); showNote(av, true); }
+    else if (FILE !== arq) showNote('O áudio foi para a conversa onde você gravou.');
   } catch (e) {
     registraErro('áudio da conversa: ' + (x ? 'avisar que não ficou guardado' : 'criar o balão'), ((e && (e.message || e.name)) || e) + ' · ' + tamanhoLegivel(blob.size) + ' · ' + (blob.type || 'sem tipo'));
     if (!x) showNote('O áudio foi gravado, mas o app não conseguiu pôr ele na conversa. Grava de novo; o erro já ficou registrado.', true);
