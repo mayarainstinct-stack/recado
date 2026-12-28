@@ -518,10 +518,11 @@ function poeItem(arr, lista, obj) {   // lançar: manutenção com o mesmo nome 
   if (lista === 'manutencao') { const k = chaveItem(obj.item), i = arr.findIndex(x => !x.apagado && chaveItem(x.item) === k); if (i >= 0) { arr[i] = Object.assign({}, arr[i], obj, { id: idLista(lista, arr[i]), desde: arr[i].desde || obj.desde }); return; } }
   if (!arr.some(y => y.id === obj.id)) arr.push(obj);
 }
-async function gravaGar(v, lista, fn, msg) {   // mesma mudança na cópia da tela e no arquivo (relido na hora)
+async function gravaGar(v, lista, fn, msg, quieto) {   // mesma mudança na cópia da tela e no arquivo (relido na hora). P5-7: não gravou = a cópia da tela volta ao que era (no lugar) e o aviso diz a causa real; quieto = quem chama avisa no formulário
+  const antes = JSON.stringify(v[lista] || []);
   fn(v[lista] = v[lista] || []);
   const ok = await gravaJson(ARQ_GAR, d => { const vv = (d.veiculos || []).find(x => x.id === v.id); if (!vv) return; fn(vv[lista] = vv[lista] || []); }, msg, null);
-  if (!ok) showNote('Não guardou: confere a internet e tenta de novo.', true);
+  if (!ok) { v[lista].splice(0, v[lista].length, ...JSON.parse(antes)); if (!quieto) showNote(msgGrava('guardar') + ' Voltou como estava.', true); }
   return !!ok;
 }
 const CAMPOS_G = {
@@ -534,24 +535,24 @@ const CAMPOS_G = {
 function editaGar(v, lista, x, depois) {
   const id = idLista(lista, x);
   edFormulario({ titulo: 'Editar', campos: CAMPOS_G[lista], v: x,
-    aoSalvar: async f => { if (f.valor === '') delete f.valor; await gravaGar(v, lista, arr => { const t = achaG(arr, lista, id); if (t) { Object.assign(t, f, { id, atualizado: stamp(new Date()) }); if (f.valor === undefined) delete t.valor; } }, 'Garagem editada pelo app'); depois(); },
+    aoSalvar: async f => { if (f.valor === '') delete f.valor; const ok = await gravaGar(v, lista, arr => { const t = achaG(arr, lista, id); if (t) { Object.assign(t, f, { id, atualizado: stamp(new Date()) }); if (f.valor === undefined) delete t.valor; } }, 'Garagem editada pelo app', true); depois(); if (!ok) throw { avisa: msgGrava('guardar') + ' O que você escreveu continua aqui.' }; },
     aoApagar: async () => {
-      await gravaGar(v, lista, arr => { const t = achaG(arr, lista, id); if (t) { t.id = id; t.apagado = stamp(new Date()); } }, 'Garagem: item apagado pelo app (fica guardado)'); depois();
-      edFaixaDesfazer('Item apagado', async () => { await gravaGar(v, lista, arr => { const t = achaG(arr, lista, id); if (t) delete t.apagado; }, 'Apagado desfeito pelo app'); depois(); });
+      const ok = await gravaGar(v, lista, arr => { const t = achaG(arr, lista, id); if (t) { t.id = id; t.apagado = stamp(new Date()); } }, 'Garagem: item apagado pelo app (fica guardado)'); depois();
+      if (ok) edFaixaDesfazer('Item apagado', async () => { await gravaGar(v, lista, arr => { const t = achaG(arr, lista, id); if (t) delete t.apagado; }, 'Apagado desfeito pelo app'); depois(); });
     } });
 }
 function botaoMais(rot, fn) { const b = elD('button', 'gr-mais', '+'); b.type = 'button'; b.setAttribute('aria-label', rot); b.onclick = fn; return b; }
 function observacoes(v, depois) {   // #248 (May 13/11 22:37): observação solta do carro, em texto livre; "Vira item" transforma em manutenção a fazer (pelo app, sem depender de robô)
   const l = vivos(v.observacoes).filter(x => !x.virou), k = cartao('Observações', l.length ? String(l.length) : ''), hoje = () => new Date().toLocaleDateString('pt-BR');
   k.firstChild.append(botaoMais('Anotar observação do carro', () => edFormulario({ titulo: 'Observação do carro', campos: CAMPOS_G.observacoes, v: {},
-    aoSalvar: async f => { await gravaGar(v, 'observacoes', arr => arr.push({ id: 'obs-' + Date.now().toString(36), texto: f.texto, data: hoje() }), 'Garagem: observação anotada pelo app'); depois(); } })));
+    aoSalvar: async f => { const id = 'obs-' + cidNovo(), ok = await gravaGar(v, 'observacoes', arr => { if (!arr.some(y => y.id === id)) arr.push({ id, texto: f.texto, data: hoje() }); }, 'Garagem: observação anotada pelo app', true); depois(); if (!ok) throw { avisa: msgGrava('guardar') + ' O que você escreveu continua aqui.' }; } })));   // P5-8: o id nasce UMA vez (o mesmo na tela e no arquivo) e a repetição da escada não soma outra
   if (!l.length) k.append(elD('p', 'gr-vazio', 'Anota aqui o que notar no carro; um toque vira item de manutenção.'));
   const ul = elD('ul', 'gr-lista');
   l.forEach(x => {
     const li = elD('li', 'gr-item gr-obs'), bt = elD('button', 'gr-feito-bt', 'Vira item'); bt.type = 'button';
     bt.onclick = async () => { const id = idLista('observacoes', x), q = hoje(), item = { id: 'man-' + Date.now().toString(36), item: x.texto, estado: 'a fazer', desde: q };
       const ok = await gravaJson(ARQ_GAR, d => { const vv = (d.veiculos || []).find(y => y.id === v.id); if (!vv) return; poeItem(vv.manutencao = vv.manutencao || [], 'manutencao', Object.assign({}, item)); const o = achaG(vv.observacoes || [], 'observacoes', id); if (o) { o.id = id; o.virou = q; } }, 'Garagem: observação virou item de manutenção pelo app', null);
-      if (!ok) { showNote('Não guardou: confere a internet e tenta de novo.', true); return; }
+      if (!ok) { showNote(msgGrava('guardar'), true); return; }
       poeItem(v.manutencao = v.manutencao || [], 'manutencao', item); const o = achaG(v.observacoes || [], 'observacoes', id); if (o) { o.id = id; o.virou = q; } showNote('Virou item de manutenção.'); depois(); };
     li.append(elD('span', 'gr-peca', x.texto), elD('span', 'gr-man-dt', 'anotado em ' + dataBr(x.data || '')), bt, edMini('note', 'Editar', () => editaGar(v, 'observacoes', x, depois))); ul.append(li);
   });
@@ -637,6 +638,7 @@ function folhaLancar(raiz, v, tipo0, item0, grava, depois) {   // o formulário 
   [['manutencao', 'Manutenção'], ['abastecimento', 'Abastecimento'], ['uso', 'Uso'], ['oleo', 'Troca de óleo']].forEach(([q, n]) => { const b = elD('button', 'gr-chip', n); b.type = 'button'; b.onclick = () => { t = q; item0 = null; monta(); }; tipos.append(b); });
   monta();
   const lim = s => String(s || '').trim().replace(/\s*·\s*/g, ' - ');
+  let ult = null;   // P5-7: o mesmo conteúdo lançado de novo (depois de uma falha) leva o MESMO id: se a 1ª tentativa chegou no arquivo, a 2ª não soma outro
   ok.onclick = async () => {
     const dt = (F.data.value || '').trim();
     if (dt && !/^\d{2}\/\d{2}\/\d{4}$/.test(dt)) { erro.textContent = 'Data no formato DD/MM/AAAA.'; return; }
@@ -645,15 +647,16 @@ function folhaLancar(raiz, v, tipo0, item0, grava, depois) {   // o formulário 
     else if (t === 'abastecimento') { const n = numBr(F.valor.value); if (!(n > 0)) { erro.textContent = 'Põe o valor em R$.'; return; } c2 = [dt || hojeBr(), n.toFixed(2).replace('.', ','), lim(F.nota.value)]; if (!c2[2]) c2.pop(); }
     else if (t === 'uso') { c2 = [dt || hojeBr(), lim(F.nota.value)]; if (!c2[1]) c2.pop(); }
     else { c2 = [dt || hojeBr(), lim(F.km.value), lim(F.nota.value)]; while (c2.length > 1 && !c2[c2.length - 1]) c2.pop(); }
-    const agora = new Date(), quando = stamp(agora).slice(0, 10), nid = Date.now().toString(36), carimbo = stamp(agora);
+    const agora = new Date(), quando = stamp(agora).slice(0, 10), chave = JSON.stringify([t, c2, F.valor ? F.valor.value : '']), carimbo = stamp(agora);
+    if (!ult || ult.chave !== chave) ult = { chave, nid: Date.now().toString(36) }; const nid = ult.nid;
     ok.disabled = true; ok.textContent = 'Lançando…';
     let lista, obj;
     if (t === 'abastecimento') { lista = 'abastecimentos'; obj = { id: v.id + '-abast-' + nid, data: c2[0], valor: numBr(c2[1]), nota: c2[2] || '', criado: carimbo }; }
     else if (t === 'oleo') { lista = 'trocas_oleo'; obj = { id: v.id + '-oleo-' + nid, data: c2[0], km: c2[1] || '', nota: c2[2] || '', criado: carimbo }; }
     else if (t === 'uso') { lista = 'usos'; obj = { id: v.id + '-uso-' + nid, data: c2[0], nota: c2[1] || '', criado: carimbo }; }
     else { lista = 'manutencao'; obj = { id: v.id + '-man-' + nid, item: c2[0], estado: c2[1], desde: quando, data: c2[2] || '', criado: carimbo }; const vl = numBr(F.valor.value); if (vl > 0) obj.valor = vl; if (c2[1] === 'feito') obj.feito = carimbo; }
-    if (await gravaGar(v, lista, arr => poeItem(arr, lista, obj), 'Garagem: lançado pelo app')) { fecha(); depois(t); }
-    else { ok.disabled = false; ok.textContent = 'Lançar'; erro.textContent = 'Não lançou: confere a internet.'; }
+    if (await gravaGar(v, lista, arr => poeItem(arr, lista, obj), 'Garagem: lançado pelo app', true)) { fecha(); depois(t); }
+    else { ok.disabled = false; ok.textContent = 'Lançar'; erro.textContent = msgGrava('lançar') + ' O que você escreveu continua aqui.'; }
   };
   f.append(h, tipos, campos, erro, ok); fo.append(f); raiz.append(fo);
 }
@@ -690,12 +693,14 @@ window.abreGaragem = function (m) {
     cabecalho({ icone: 'car', sub: 'Oficina da May' });
     const portao = elD('div', 'gr-portao'), pl = elD('div', 'gr-portao-placa', 'Garagem'); portao.append(pl, elD('span', 'gr-portao-puxa')); c.append(portao);
     const t0 = Date.now(); let d;
-    try { d = JSON.parse(await lerArquivo(arq)); } catch (e) { d = null; }
-    let lanc = ''; try { lanc = await lerArquivo(ARQ_LANC); } catch (e) { lanc = ''; }
+    let erroD = null, erroL = null;   // P5-9: a causa de não abrir fica guardada e vira aviso (antes: qualquer falha era "confere a internet", e os lançamentos sumiam calados)
+    try { d = JSON.parse(await lerArquivo(arq)); } catch (e) { d = null; erroD = e; }
+    let lanc = ''; try { lanc = await lerArquivo(ARQ_LANC); } catch (e) { lanc = ''; if (!(e && e.status === 404)) erroL = e || {}; }   // 404 = ainda não existe lançamento: sem aviso
     if (!c.isConnected) return;
     const vs = d && Array.isArray(d.veiculos) ? d.veiculos : [];
     if (vs.length) somaLancamentos(vs, lanc);
-    if (!vs.length) { c.prepend(elD('p', 'gr-msg', d ? 'A garagem tá vazia.' : 'Não foi possível abrir a garagem. Confere a internet.')); }
+    if (d && erroL) showNote(msgErro(erroL, 'abrir os lançamentos dos robôs') + ' Pode faltar abastecimento, óleo ou manutenção aqui; abre a Garagem de novo.', true);
+    if (!vs.length) { const de = elD('button', 'tela-erro-bt', 'Abrir de novo'); de.type = 'button'; de.style.cssText = 'align-self:flex-start;margin:0 16px'; de.onclick = () => desenhaTela(); c.prepend(elD('p', 'gr-msg', d ? 'A garagem tá vazia.' : msgErro(erroD || {}, 'abrir a garagem')), ...(d ? [] : [de])); }
     else {
       cabecalho({ icone: 'car', sub: vs.length + (vs.length === 1 ? ' veículo' : ' veículos') + ' na oficina' });
       const pager = elD('div', 'gr-pager'), pts = elD('div', 'gr-pontos'), pgs = vs.map((v, i) => pagina(v, i, vs.length, c));
