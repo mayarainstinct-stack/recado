@@ -8299,6 +8299,12 @@ function finAtrasos(x, hoje) {
   }
   return out;
 }
+// pagamento lançado pela lista Devo (sem cartão): vai pro mês atrasado mais antigo. Valor que cobre as atrasadas e ainda o mês de hoje fica no mês de hoje (a sobra abate as antigas)
+function finMesDoPagamento(p, valor, hoje) {
+  const atr = finAtrasos(p, hoje); if (!atr.length) return finChave(hoje);
+  const ult = p.pagamentos[p.pagamentos.length - 1], vp = p.vp || finNum(ult && ult.valor) || p.falta;
+  return finNum(valor) >= atr.reduce((n, a) => n + a.valor, 0) + vp - 0.005 ? finChave(hoje) : finChave(atr[0].q);
+}
 // o que vence (ou foi pago) no mês M, cada item com o estado: paga, atrasada, vence hoje ou a vencer
 function finLista(S, M, hoje) {
   const chave = finChave(M), atual = chave === finChave(hoje), passado = chave < finChave(hoje), its = [];
@@ -8408,8 +8414,10 @@ function abreFinancas(m) {
       if (await lancaGravado({ conta: it.id, mes: it.mes || finChave(mesAt), ...(it.venc ? { data: it.venc } : {}), feito: edAgora(), valor_feito: r.valor, forma: r.forma }, 'Pagamento marcado pelo app')) showNote((it.lado === 'receber' ? 'Recebido: ' : 'Pago: ') + it.nome);
     };
     const pagaPessoa = async (p, atrasada) => {   // atrasada: veio do cartão de um mês anterior, grava no mês do vencimento dela
-      const r = await finPedePago(p.nome, atrasada ? atrasada.valor : p.falta > 0 ? Math.min(p.vp || (p.pagamentos[p.pagamentos.length - 1] || {}).valor || p.falta, p.falta) : '', p.lado); if (!r) return;
-      if (await lancaGravado({ conta: p.id, mes: atrasada ? atrasada.mes : finChave(new Date()), feito: edAgora(), valor_feito: r.valor, forma: r.forma }, 'Pagamento lançado pelo app')) showNote('Lançado: ' + p.nome);
+      const velha = atrasada || finAtrasos(p, new Date(new Date().setHours(0, 0, 0, 0)))[0];
+      const r = await finPedePago(p.nome, velha ? velha.valor : p.falta > 0 ? Math.min(p.vp || (p.pagamentos[p.pagamentos.length - 1] || {}).valor || p.falta, p.falta) : '', p.lado); if (!r) return;
+      const hj = new Date(new Date().setHours(0, 0, 0, 0)), mes = atrasada ? atrasada.mes : finMesDoPagamento(p, r.valor, hj);
+      if (await lancaGravado({ conta: p.id, mes, feito: edAgora(), valor_feito: r.valor, forma: r.forma }, 'Pagamento lançado pelo app')) showNote('Lançado: ' + p.nome + (mes < finChave(hj) ? ' · na atrasada de ' + MES[+mes.slice(5) - 1] : ''));
     };
     const FIN_ABAS = ['Básico', 'Quando', 'Pagamento'], FIN_PES_T = ['pagar', 'receber', 'divida'], fixaT = v => v.tipo === 'fixa' || v.tipo === 'entrada', regraData = v => fixaT(v) && ['semanal', 'anual', 'dias'].includes(v.repete);
     const FIN_LAY = { nome: { aba: 'Básico' }, tipo: { aba: 'Básico' }, categoria: { aba: 'Básico', meia: true, se: v => v.tipo !== 'receber' && v.tipo !== 'entrada' }, valor: { aba: 'Básico', meia: true }, pessoa: { aba: 'Básico', se: v => FIN_PES_T.includes(v.tipo) }, grupo: { aba: 'Básico', se: v => v.tipo === 'pagar' || v.tipo === 'divida' }, nota: { aba: 'Básico' },
