@@ -4197,20 +4197,21 @@ function voltarNaCamada(el) {
   if (bt && !bt.disabled) bt.click();
 }
 // POPUP-BASE fim
-// F11 M3: o Menu fechou, o popup ou a foto saiu, ou ela voltou pro app: o que agora está na tela passa a contar como visto
-new MutationObserver(() => marcaVisto()).observe(painel, { attributes: true, attributeFilter: ['hidden'] });
-new MutationObserver(() => marcaVisto()).observe(document.body, { childList: true });
-document.addEventListener('visibilitychange', () => { if (!document.hidden) marcaVisto(); });
 addEventListener('popstate', () => {   // voltar do navegador (deslizar da borda) = o mesmo voltar do app
   ultimoPop = Date.now();
-  if (fechandoPainel) { fechandoPainel = false; setTimeout(passoCamada, 0); return; }
+  if (fechandoPainel) { fechandoPainel = false; return; }
   if (history.state && history.state.painel && history.state.painel > pilha.length) { fechandoPainel = true; try { history.back(); } catch (e) { fechandoPainel = false; registraErro('voltar: desfazer o deslize pra frente', e); } return; }   // deslize pra FRENTE (direita pra esquerda no iPhone) refazia uma tela antiga e podia cair no Trabalho (May, 10/11/2026): pra frente não vale, desfaz na hora
-  if (painel.hidden) { const topo = !location.hash && camadaDeCima(); if (topo) { voltarNaCamada(topo); setTimeout(passoCamada, 0); } return; }   // F11 B3: popup ou foto sobre a conversa; com hash é a notificação mudando o endereço
+  if (painel.hidden) { const topo = !location.hash && camadaDeCima(); if (topo) voltarNaCamada(topo); return; }   // F11 B3: popup ou foto sobre a conversa; com hash é a notificação mudando o endereço
   if (!pilha.length) return;
   { const topo = camadaDeCima();   // v866: com popup ou tela cheia por cima, o voltar fecha só o de cima; a tela de baixo fica (o passo do histórico é refeito)
     if (topo) { try { history.pushState({ painel: pilha.length }, ''); } catch (e) { registraErro('popup: refazer o passo do voltar', e); } voltarNaCamada(topo); return; } }
   pilha.pop(); if (pilha.length) desenhaTela(); else { painelDesce(); painel.hidden = true; painel.classList.remove('tema-diag'); fechouPainel(); }
 });
+document.addEventListener('input', e => { if (e.target && e.target.dataset) e.target.dataset.escreveu = '1'; }, true);   // o voltar não descarta calado o que ela digitou
+// F11 M3: o Menu fechou, o popup ou a foto saiu, ou ela voltou pro app: o que agora está na tela passa a contar como visto
+new MutationObserver(() => marcaVisto()).observe(painel, { attributes: true, attributeFilter: ['hidden'] });
+new MutationObserver(() => marcaVisto()).observe(document.body, { childList: true });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) marcaVisto(); });
 // F11 B3: popup ou foto aberta sobre a CONVERSA ganha um passo no histórico (o voltar fecha em vez de sair do app); fechada de outro jeito, o passo sai junto
 function passoCamada() {
   if (fechandoPainel || !painel.hidden) return;
@@ -4221,9 +4222,9 @@ function passoCamada() {
     else if (!topo && passo) { fechandoPainel = true; history.back(); }
   } catch (e) { fechandoPainel = false; registraErro('voltar: passo do popup', e); }
 }
+addEventListener('popstate', () => setTimeout(passoCamada, 0));   // depois do voltar de cima: ficou popup sem passo, ou passo sem popup
 new MutationObserver(() => passoCamada()).observe(document.body, { childList: true });
 new MutationObserver(() => passoCamada()).observe(painel, { attributes: true, attributeFilter: ['hidden'] });
-document.addEventListener('input', e => { if (e.target && e.target.dataset) e.target.dataset.escreveu = '1'; }, true);   // o voltar não descarta calado o que ela digitou
 document.getElementById('p-anotar').onclick = () => { const caminho = pilha.map(p => p[0]).filter((x, i) => !(i === 0 && x === 'Menu')).join(' > ') || pTit.textContent; const dest = destinoNota(); recadoPop(caminho, nomeRobo(dest), (GRUPO[dest] || {}).cor); };   // o lápis vale em toda tela filha, com o caminho (ex.: Saúde > Perguntas pro médico); no Trabalho vai pra caixas/trabalho.md
 { let bx = null, by = 0;   // arrastar da borda esquerda pra direita = voltar, igual o iPhone
   painel.addEventListener('touchstart', e => { const t = e.touches[0]; bx = t.clientX < 28 ? t.clientX : null; by = t.clientY; }, { passive: true });
