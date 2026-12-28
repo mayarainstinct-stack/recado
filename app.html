@@ -1504,7 +1504,11 @@ function render(items, manterPosicao) {
         if (!arqs.length) { showNote(av, true); return; }
         if (av) showNote(av, true);   // avisa ANTES de abrir o Compartilhar: ela não salva 3 achando que salvou 5
         try {
-          if (navigator.canShare && navigator.canShare({ files: arqs })) { await navigator.share({ files: arqs }); return; }   // iOS: "Salvar N imagens"
+          if (navigator.canShare && navigator.canShare({ files: arqs })) {   // iOS: "Salvar N imagens"
+            if (soltaFolha) { avisoFolha(FOLHA_ABERTA); return; }   // B4: a mesma trava do Compartilhar do app inteiro
+            await naFolha(navigator.share({ files: arqs }), err => { if (!err || !err.name || err.name === 'AbortError') return; if (err.name === 'InvalidStateError') avisoFolha(FOLHA_PRESA); else showNote(msgCatch('álbum: baixar tudo', err, 'baixar as fotos'), true); });
+            return;
+          }
           for (const f of arqs) { baixaArquivo(f, f.name); await new Promise(r => setTimeout(r, 350)); }
         } catch (err) { if (err && err.name !== 'AbortError') showNote(msgCatch('álbum: baixar tudo', err, 'baixar as fotos'), true); }
       });
@@ -1514,7 +1518,7 @@ function render(items, manterPosicao) {
     } else if (it.foto && /\.(mp4|mov|webm)$/i.test(it.foto)) {   // vídeo da conversa sobe inteiro (Sigma #221, May 13/11 13:07): toca no balão, baixa só quando ela der play
       const v = document.createElement('video'); v.className = 'foto video'; v.controls = true; v.playsInline = true; v.setAttribute('playsinline', ''); v.preload = 'none';
       const tampa = elD('button', 'video-tampa'); tampa.type = 'button'; tampa.innerHTML = icone('video') + ' Ver o vídeo';
-      tampa.onclick = e => { e.stopPropagation(); tampa.textContent = 'Carregando o vídeo…'; fotoUrl(it.foto, true).then(u => { v.src = u; tampa.remove(); v.play().catch(() => {}); }).catch(er => { tampa.textContent = er.status === 404 ? 'Vídeo apagado' : 'Não carregou o vídeo'; }); };
+      tampa.onclick = e => { e.stopPropagation(); tampa.textContent = 'Carregando o vídeo…'; fotoUrl(it.foto, true).then(u => { v.src = u; tampa.remove(); v.play().catch(() => {}); }).catch(er => { if (er && er.status === 404) { tampa.textContent = 'Vídeo apagado'; return; } registraErro('vídeo: carregar ' + it.foto, er, er && er.status); tampa.textContent = 'Não carregou o vídeo (' + motivoCurto(er) + '). Toca de novo'; }); };
       const caixa = elD('div', 'video-caixa'), arK = 'video-ar:' + it.foto, arV = store.get(arK); if (arV) caixa.style.setProperty('--ar', arV);   // #483 (May 25/11 20:13): caixa no formato do vídeo; antes do play usa o formato já visto, senão em pé
       v.onloadedmetadata = () => { if (v.videoWidth && v.videoHeight) { const r = (v.videoWidth / v.videoHeight).toFixed(4); caixa.style.setProperty('--ar', r); store.set(arK, r); } };
       caixa.dataset.video = it.foto + '@' + it.day + ' ' + it.time + (it.quem || it.from); caixa.append(v, tampa); el.append(caixa);
@@ -1529,10 +1533,12 @@ function render(items, manterPosicao) {
         if (grudado) feed.scrollTop = feed.scrollHeight;
         else if (h && img.getBoundingClientRect().bottom <= feed.getBoundingClientRect().top + h) feed.scrollTop += h;
       };
-      fotoUrl(it.foto).then(u => { img._h0 = img.offsetHeight; img.src = u; }).catch(e => {   // foto de análise sai do repo em 24h: mostra aviso, não caixa quebrada
-        const x = document.createElement('div'); x.className = 'foto-x'; x.innerHTML = icone('cam') + (e.status === 404 ? ' Foto apagada' : ' Não carregou a foto');
+      const carrega = () => fotoUrl(it.foto).then(u => { img._h0 = img.offsetHeight; img.src = u; }).catch(e => {   // foto de análise sai do repo em 24h: mostra aviso, não caixa quebrada
+        const sumiu = !!e && e.status === 404, x = document.createElement(sumiu ? 'div' : 'button'); x.className = 'foto-x'; x.innerHTML = icone('cam') + (sumiu ? ' Foto apagada' : ' Não carregou a foto, toca');
+        if (!sumiu) { if (navigator.onLine !== false) registraErro('foto: carregar ' + it.foto, e, e && e.status); x.type = 'button'; x.style.cssText = 'border:0;color:inherit;font:inherit;font-size:14px;cursor:pointer'; x.onclick = ev => { ev.stopPropagation(); x.replaceWith(img); carrega(); }; }   // igual ao álbum: o toque tenta de novo
         img.replaceWith(x);
       });
+      carrega();
       el.append(img);
     }
     if (it.foto && hdDe(it.foto)) el.append(hdBotao(hdDe(it.foto), { cresceu: c => { if (grudado && c.isConnected) feed.scrollTop = feed.scrollHeight; } }));   // v858
@@ -2584,7 +2590,7 @@ document.getElementById('foto').onclick = () => { if (!ocupado) arquivo.click();
 const emPreparo = new Set(); let esperandoFotos = false, ordemAnexo = 0;   // fotos e arquivos escolhidos que ainda não entraram na bandeja (vídeo tem o cartão dele)
 let anexos = [];   // { b64, url }; vídeo: { arq, url, video, nome, tam }, com espera (preparando) ou recusa (não coube) não vai no envio (#445)
 const b64DeBlob = b => new Promise((ok, erro) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1] || ''); fr.onerror = erro; fr.readAsDataURL(b); });
-const anexoPronto = a => !a.espera && !a.recusa;
+const anexoPronto = a => !a.espera && !a.recusa && !a.tirado;
 const bandeja = document.getElementById('anexos');
 const TESOURA = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.1 15.9M14.5 14.5 20 20M8.1 8.1 12 12"/></svg>';
 function abreCorte(blob) {   // #325: corte em tela cheia, moldura arrastável pelos cantos e pelo meio, formatos e girar; devolve um Blob JPEG ou null
@@ -2614,7 +2620,7 @@ function abreCorte(blob) {   // #325: corte em tela cheia, moldura arrastável p
     const gira = elD('button', 'corte-gira', 'Girar'); gira.type = 'button'; gira.onclick = () => { const c = document.createElement('canvas'); c.width = fonte.height; c.height = fonte.width; const g = c.getContext('2d'); g.translate(c.width, 0); g.rotate(Math.PI / 2); g.drawImage(fonte, 0, 0); fonte = c; pinta(); cheia(); }; barra.append(gira);
     const fecha = v => { removeEventListener('resize', reaj); fim(v); try { const an = ov.animate([{ transform: 'none' }, { transform: 'translateY(100%)' }], { duration: 220, easing: 'cubic-bezier(.5,0,.8,.4)', fill: 'forwards' }); an.onfinish = () => ov.remove(); } catch (e) { ov.remove(); } };   // desce pra baixo ao sair, nada some do nada (Sigma 14/11)
     const cx = elD('button', 'corte-x', 'Cancelar'), ok = elD('button', 'corte-ok', 'Pronto'); cx.type = ok.type = 'button'; cx.onclick = () => fecha(null);
-    ok.onclick = () => { const c = document.createElement('canvas'); c.width = Math.round(r.w / esc); c.height = Math.round(r.h / esc); c.getContext('2d').drawImage(fonte, r.x / esc, r.y / esc, r.w / esc, r.h / esc, 0, 0, c.width, c.height); c.toBlob(b => fecha(b), 'image/jpeg', .92); };
+    ok.onclick = () => { const c = document.createElement('canvas'); c.width = Math.round(r.w / esc); c.height = Math.round(r.h / esc); c.getContext('2d').drawImage(fonte, r.x / esc, r.y / esc, r.w / esc, r.h / esc, 0, 0, c.width, c.height); c.toBlob(b => { if (b) return fecha(b); registraErro('cortar foto', 'toBlob devolveu vazio em ' + c.width + 'x' + c.height); showNote('Não consegui gerar a foto cortada. Tenta um corte menor ou manda sem cortar.', true); }, 'image/jpeg', .92); };
     bts.append(cx, ok);
     const reaj = () => { const fx = r ? { x: r.x / cw, y: r.y / ch, w: r.w / cw, h: r.h / ch } : null; pinta(); if (fx) { r = { x: fx.x * cw, y: fx.y * ch, w: fx.w * cw, h: fx.h * ch }; poe(); } else cheia(); };
     addEventListener('resize', reaj); requestAnimationFrame(() => { pinta(); cheia(); });
@@ -2632,7 +2638,8 @@ function desenhaBandeja() {
     const x = document.createElement('button'); x.type = 'button'; x.setAttribute('aria-label', 'Fechar'); x.innerHTML = icone('close'); x.setAttribute('aria-label', a.rot !== undefined ? 'Tirar este arquivo' : 'Tirar esta foto');
     x.onclick = () => {   // tirar: o cartão desce pra fora da bandeja e os do lado andam pro lugar dele, nada some do nada (Sigma #445)
       if (a.tirado) return; a.tirado = true;
-      const fim = () => { if (a.url) URL.revokeObjectURL(a.url); const k = anexos.indexOf(a); if (k >= 0) anexos.splice(k, 1); desenhaBandeja(); };
+      const k = anexos.indexOf(a); if (k >= 0) anexos.splice(k, 1); syncBtn();   // B2: sai do envio já no toque; a animação é só do cartão
+      const fim = () => { if (a.url) URL.revokeObjectURL(a.url); desenhaBandeja(); };
       if (!d.animate) return fim();
       const w = d.offsetWidth; d.style.pointerEvents = 'none';
       d.animate([{ transform: 'none' }, { transform: 'translateY(115%)' }], { duration: 200, easing: 'cubic-bezier(.5,0,.8,.4)', fill: 'forwards' }).onfinish = () => {
@@ -2641,7 +2648,13 @@ function desenhaBandeja() {
     d.append(im, x);
     if (a.video && !a.espera && !a.recusa && a.tam) d.append(elD('small', 'anexo-tam', tamanhoLegivel(a.tam) + (a.reduzido ? ' · 720p' : '')));
     if (!a.video && a.rot === undefined) { const c = document.createElement('button'); c.type = 'button'; c.className = 'anexo-corta'; c.setAttribute('aria-label', 'Cortar esta foto'); c.innerHTML = TESOURA;   // #325 (May 14/11 08:29): cortar antes de enviar
-      c.onclick = async () => { const fonte = a.orig || await (await fetch(a.url)).blob(), novo = await abreCorte(fonte); if (!novo) return; try { const rd = await reduzir(novo); URL.revokeObjectURL(a.url); Object.assign(a, { b64: rd.b64, ext: rd.ext, url: URL.createObjectURL(novo), orig: novo }); desenhaBandeja(); } catch (e) { registraErro('cortar foto', e || 'falhou'); showNote('Essa foto cortada não abriu aqui. Corta de novo ou manda sem cortar.', true); } };
+      c.onclick = async () => {
+        if (c.disabled || document.querySelector('.corte')) return; c.disabled = true;   // B6: toque duplo não empilha dois cortes
+        let novo = null;
+        try { const fonte = a.orig || await (await fetch(a.url)).blob(); novo = await abreCorte(fonte); if (!novo) return; const rd = await reduzir(novo); URL.revokeObjectURL(a.url); Object.assign(a, { b64: rd.b64, ext: rd.ext, url: URL.createObjectURL(novo), orig: novo }); desenhaBandeja(); }
+        catch (e) { registraErro('cortar foto', e || 'falhou'); showNote(novo ? 'Essa foto cortada não abriu aqui. Corta de novo ou manda sem cortar.' : 'Não consegui abrir essa foto pra cortar. Tira da bandeja e escolhe de novo, ou manda sem cortar.', true); }
+        finally { c.disabled = false; }
+      };
       d.append(c); }
     bandeja.append(d);
   });
@@ -3060,7 +3073,8 @@ let FIXAS = {}, fixasLidas = false, fixasProntas = false, fixaLocal = [];   // p
 try { fixaLocal = JSON.parse(localStorage.getItem('fixa-local') || '[]'); } catch (e) {}
 function carregaFixas() {
   if (fixasLidas || !token) return; fixasLidas = true;
-  lerArquivo(ARQ_FIXAS).then(t => { FIXAS = JSON.parse(t || '{}'); fixasProntas = true; if (FILE === GERAL.arq) render(lastItems, true); }).catch(e => { fixasLidas = false; if (e && e.status === 404) { fixasProntas = true; fixasLidas = true; if (FILE === GERAL.arq) render(lastItems, true); } });
+  lerArquivo(ARQ_FIXAS).then(t => { try { FIXAS = JSON.parse(t || '{}') || {}; } catch (e) { registraErro('fixas.json com defeito', e); FIXAS = {}; }   // B5: as 📌 e ❓ da conversa não dependem do arquivo
+    fixasProntas = true; if (FILE === GERAL.arq) render(lastItems, true); }).catch(e => { fixasLidas = false; if (e && e.status === 404) { fixasProntas = true; fixasLidas = true; if (FILE === GERAL.arq) render(lastItems, true); } else if (navigator.onLine !== false) registraErro('fixas.json', e, e && e.status); });
 }
 let gravandoN = 0;   // C1 (28/12): gravações no ar agora (gravaFixa, gravaLinha, gravaJson, criaArquivo, gravaComSha e a fila do edAbre); a atualização automática e a saída pra outra página só acontecem com zero
 const gravandoAlgo = () => gravandoN > 0 || avisosQuadro.size > 0;
@@ -3154,9 +3168,12 @@ function abrePergunta(it, g, alts, k, conta) {   // padrão aprovado no HOUSE-BR
   let mandou = false; const manda = (txt) => { if (mandou) return; mandou = true; mandaFixa(it, false, txt); fecha(); };   // B3: o popup leva 180 ms pra sair; o 2º toque não manda de novo
   // pergunta com foto ou vídeo (May, 07/11/2026 10:31: "um balão que me mostra imagens e vídeos pra eu clicar em aprovo, reprovo ou digitar"): a mídia vem no popup
   const midia = (it.fotos || []).filter(Boolean), md = document.createElement('div'); md.className = 'pp-midia' + (midia.length > 1 ? ' varias' : '');
+  // B1: mídia que não vem diz na tela (ela não aprova o que não viu) e o toque tenta de novo; 404 = apagada
+  const naoVeio = (oque, e, poe, tenta) => { const sumiu = !!e && e.status === 404, t = document.createElement(sumiu ? 'div' : 'button'); t.textContent = sumiu ? (oque === 'o vídeo' ? 'Vídeo apagado' : 'Foto apagada') : 'Não carregou ' + oque + ', toca'; t.style.cssText = 'display:grid;place-items:center;text-align:center;color:#fff;font:inherit;font-size:14px';
+    if (!sumiu) { if (navigator.onLine !== false) registraErro('pergunta: carregar ' + oque, e, e && e.status); t.type = 'button'; t.onclick = () => tenta(t); } poe(t); };
   midia.forEach(pth => {
-    if (/\.(mp4|webm|mov)$/i.test(pth)) { const v = document.createElement('video'); v.controls = true; v.playsInline = true; v.setAttribute('playsinline', ''); v.preload = 'metadata'; if (midia.length === 1) v.onloadedmetadata = () => { if (v.videoHeight > v.videoWidth) { const livre = parseFloat(getComputedStyle(card).maxHeight) - (card.scrollHeight - v.offsetHeight) - 4; if (livre > v.offsetHeight) v.style.maxHeight = livre + 'px'; } };   /* #483 (Sigma 20:25): vídeo em pé ocupa a altura que sobra no cartão, como no Estúdio */ fotoUrl(pth, true).then(u => { v.src = u; }).catch(() => {}); md.append(v); }
-    else { const b = document.createElement('button'); b.type = 'button'; b.setAttribute('aria-label', 'Ver maior'); fotoUrl(pth).then(u => { b.style.backgroundImage = 'url(' + u + ')'; b.onclick = () => fotoUrl(pth, true).then(o => abreZoom(o, pth, midia)); }).catch(() => {}); md.append(b); }
+    if (/\.(mp4|webm|mov)$/i.test(pth)) { const v = document.createElement('video'); v.controls = true; v.playsInline = true; v.setAttribute('playsinline', ''); v.preload = 'metadata'; if (midia.length === 1) v.onloadedmetadata = () => { if (v.videoHeight > v.videoWidth) { const livre = parseFloat(getComputedStyle(card).maxHeight) - (card.scrollHeight - v.offsetHeight) - 4; if (livre > v.offsetHeight) v.style.maxHeight = livre + 'px'; } };   /* #483 (Sigma 20:25): vídeo em pé ocupa a altura que sobra no cartão, como no Estúdio */ const carregaV = () => fotoUrl(pth, true).then(u => { v.src = u; }).catch(e => naoVeio('o vídeo', e, t => { v.replaceWith(t); }, t => { t.replaceWith(v); carregaV(); })); md.append(v); carregaV(); }
+    else { const b = document.createElement('button'); b.type = 'button'; b.setAttribute('aria-label', 'Ver maior'); const carregaF = () => fotoUrl(pth).then(u => { b.style.backgroundImage = 'url(' + u + ')'; b.onclick = () => fotoUrl(pth, true).then(o => abreZoom(o, pth, midia)).catch(e => showNote(msgCatch('pergunta: abrir foto', e, 'abrir a foto'), true)); }).catch(e => naoVeio('a foto', e, t => { b.replaceWith(t); }, t => { t.replaceWith(b); carregaF(); })); md.append(b); carregaF(); }
   });
   const ops = document.createElement('div'); ops.className = 'pp-ops';
   const lista = alts.length >= 2 ? alts.map(([l, t]) => { const rec = /^\*/.test(t); t = t.replace(/^\*\s*/, ''); return [t, '✅ ' + l + ') ' + t, rec]; }) : midia.length ? [['Reprovo', '❌ reprovo', false], ['Aprovo', '✅ aprovo', true]] : [['Não', '❌ não', false], ['Sim', '✅ sim', true]];
@@ -3315,8 +3332,14 @@ function lemTelaLote(k, its, trab) {
   const salvaTudo = async () => { let ok; do ok = await salva(); while (ok && Object.keys(pend).length); return ok; };   // e o que ela tocar enquanto espera
   its.forEach((x, i) => {
     const c = elD('div', 'lote-c'), fb = elD('button', 'lote-foto esq'), im = elD('img'), ops = elD('div', 'lote-ops'); fb.type = 'button'; im.alt = 'Foto ' + (i + 1); im.loading = 'lazy'; fb.append(im, elD('span', 'lote-n', String(i + 1)));
-    fb.onclick = () => fotoUrl(x.foto, true).then(o => abreZoom(o, x.foto)).catch(() => {});   // tocar abre a foto inteira desde o primeiro toque (Sigma 15:02)
-    fotoUrl(x.foto).then(u => { im.src = u; im.onload = () => fb.classList.remove('esq'); }).catch(() => { fb.classList.add('falhou'); });
+    const abre = () => fotoUrl(x.foto, true).then(o => abreZoom(o, x.foto)).catch(e => showNote(msgCatch('lote: abrir foto', e, 'abrir a foto'), true));   // tocar abre a foto inteira desde o primeiro toque (Sigma 15:02)
+    const carrega = () => { fb.onclick = abre; fotoUrl(x.foto).then(u => { im.src = u; im.onload = () => fb.classList.remove('esq'); }).catch(e => {   // B1: diz que não veio; o toque no quadro tenta de novo
+      const sumiu = !!e && e.status === 404, t = elD('span', 'lote-falha', sumiu ? 'Foto apagada' : 'Não carregou, toca'); t.style.cssText = 'position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:8px;background:#111;color:#fff;font-size:13px';
+      fb.classList.remove('esq'); fb.classList.add('falhou'); fb.append(t);
+      if (sumiu) { fb.onclick = null; return; }
+      if (navigator.onLine !== false) registraErro('lote: carregar ' + x.foto, e, e && e.status);
+      fb.onclick = () => { t.remove(); fb.classList.remove('falhou'); fb.classList.add('esq'); carrega(); }; }); };
+    carrega();
     [].concat(x.ops || []).forEach(op => { const b = elD('button', 'lote-op', String(op).replace(/\s*\(.*$/, '')); b.type = 'button'; b.title = op;
       b.onclick = () => { resp[x.id] = op; pend[x.id] = op; ops.querySelectorAll('.lote-op').forEach(y => y.classList.toggle('on', y === b)); c.classList.add('feita'); conta(); clearTimeout(tm); tm = setTimeout(salva, 1500); };
       ops.append(b); });
