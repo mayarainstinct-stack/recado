@@ -8007,6 +8007,7 @@ function abreObra(m) {
     const abreO = async () => { if (O) return O; try { O = await ovAbre('casa/edicoes/obra.json'); oErro = null; somaO(); } catch (e) { oErro = e || {}; registraErro('obra: abrir edições', e, e && e.status); } if (avisaO) avisaO(); return O; };
     const prontoO = async acao => { if (!(await abreO())) throw { avisa: msgErro(oErro, acao) }; return O; };
     await abreO();
+    if (!c.isConnected) return;   // saiu antes de carregar: não troca o topo nem o tema da tela onde ela está
     const CAMPOS_OB = { nota: [{ nome: 'titulo', rotulo: 'Título', tipo: 'texto', obrigatorio: true }, { nome: 'linhas', rotulo: 'Texto (uma linha por item)', tipo: 'texto_longo' }, { nome: 'cor', rotulo: 'Cor do papel', tipo: 'escolha', opcoes: [['amarelo', 'Amarelo'], ['rosa', 'Rosa'], ['azul', 'Azul'], ['verde', 'Verde'], ['branco', 'Branco']], padrao: 'amarelo' }],
       valor: [{ nome: 'titulo', rotulo: 'Título', tipo: 'texto', obrigatorio: true }, { nome: 'valor', rotulo: 'Valor', tipo: 'texto' }, { nome: 'sub', rotulo: 'Detalhe', tipo: 'texto' }],
       peca: [{ nome: 'titulo', rotulo: 'Peça', tipo: 'texto', obrigatorio: true }, { nome: 'modelo', rotulo: 'Modelo', tipo: 'texto' }, { nome: 'preco', rotulo: 'Preço', tipo: 'texto' }, { nome: 'estado', rotulo: 'Estado (escolhida, a comprar…)', tipo: 'texto' }, { nome: 'foto', rotulo: 'Foto', tipo: 'foto' }],
@@ -8949,6 +8950,7 @@ function abreFinancas(m) {
       try { await lerArquivo(FIN_ARQ); } catch (e) { if (!e || e.status !== 404) throw e; if (!(await gravaJson(FIN_ARQ, () => {}, 'Finanças criada pelo app', FIN_MOLDE))) throw e; }
       [Ec, Ep, Em, Ea] = await Promise.all([edAbre({ arq: FIN_ARQ, lista: 'contas', edicoes: FIN_ARQ, campos: FIN_CAMPOS.contas }), edAbre({ arq: FIN_ARQ, lista: 'pagamentos', campos: FIN_CAMPOS.pagamentos }), edAbre({ arq: FIN_ARQ, lista: 'metas', campos: FIN_CAMPOS.metas }), edAbre({ arq: FIN_ARQ, lista: 'aportes', campos: FIN_CAMPOS.aportes })]);   // metas e aportes (#467 4b): o guardado é sempre a soma dos aportes, nunca salvo na meta (Orfeu 25/11)
     } catch (e) { nota.textContent = msgErro(e, 'abrir as contas'); return; }
+    if (!c.isConnected) return;   // saiu antes de carregar: não troca o topo nem o tema da tela onde ela está
     Ec.aoMudar = Ep.aoMudar = Em.aoMudar = Ea.aoMudar = () => repinta();
     nota.remove();
     cabecalho({ icone: 'money', sub: 'Tudo num lugar só' });
@@ -10205,6 +10207,7 @@ function abreViagens(m) {
 }
 // v840 Pós-cirurgia: no alto, o total de tudo que já foi feito e o "próximo passo" (1º item que falta, toca e abre a lista); a etapa em andamento ganha destaque e o subtítulo some do cartão (uma linha só). Só leitura, nada novo é gravado.
 function montaPos(c, v) {   // Pós-cirurgia em Outubro Rosa (May 08/11 12:59: "branco, rosa e rosa-bebê"): trilha de etapas, cada lista é um passo com o quanto já foi feito. Hermes
+  if (!c.isConnected) return;   // saiu antes de carregar: não troca o topo nem o tema da tela onde ela está
   painel.classList.add('tema-rosa'); const w = elD('div', 'pos-tela'); c.append(w);
   const info = v.listas.map(l => { const fe = marcados(v, l); let prox = null; l.grupos.forEach(g => g.itens.forEach(it => { if (!prox && itemVivo(it) && !fe.has(it[0])) prox = it[1]; })); return { l, feitos: fe.size, total: totalItens(l), prox }; });
   const tF = info.reduce((n, x) => n + x.feitos, 0), tT = info.reduce((n, x) => n + x.total, 0), atual = info.find(x => x.total && x.feitos < x.total);
@@ -10575,6 +10578,7 @@ function abreImagens(m) {
   tela(m.nome, async c => {
     const p = skCarga(); c.append(p);
     let d, O; try { d = objetoDe(JSON.parse(await lerArquivo(m.arq))); faltaLista(d, m.arq, ['grupos'], c); d.grupos = soObjetos(d.grupos); d.grupos.forEach(g => { if (!Array.isArray(g.imagens)) g.imagens = []; }); O = await midiaAplica(d.grupos); } catch (e) { p.textContent = msgErro(e, 'abrir esta tela'); return; }
+    if (!c.isConnected) return;   // saiu antes de carregar: não troca o topo nem o tema da tela onde ela está
     midiaAvisa(O, p);
     p.textContent = 'Toca num álbum pra abrir.';
     cabecalho({ sub: qt(d.grupos.length, 'álbum', 'álbuns'), acao: { icone: 'plus', rotulo: 'Imagem nova', fn: (ev, daqui = pilha[pilha.length - 1]) => edFormulario({ titulo: 'Imagem nova', campos: [{ nome: 'grupo', rotulo: 'Álbum', tipo: 'escolha', opcoes: d.grupos.map(g => g.nome), obrigatorio: true }, { nome: 'arq', rotulo: 'Foto', tipo: 'foto', obrigatorio: true }, { nome: 'titulo', rotulo: 'Título', tipo: 'texto' }, { nome: 'nota', rotulo: 'Nota', tipo: 'texto_longo' }], aoSalvar: async v => { await O.op({ tipo: 'lanca', item: { id: v.arq, novo: true, ...v, criado: edAgora() } }, 'Imagem nova pelo app'); if (pilha[pilha.length - 1] === daqui) desenhaTela(); } }) } });
@@ -10596,6 +10600,7 @@ function abreMarca(m) {
     c.classList.add('mc-tela');
     const p = skCarga(); c.append(p);
     let d; try { d = objetoDe(JSON.parse(await lerArquivo(m.arq))); } catch (e) { p.textContent = msgErro(e, 'abrir esta tela'); return; }
+    if (!c.isConnected) return;   // saiu antes de carregar: não troca o topo nem o tema da tela onde ela está
     p.remove(); faltaLista(d, m.arq, ['marcas'], c); d.marcas = soObjetos(d.marcas);   // v822
     cabecalho({ sub: qt(d.marcas.length, 'marca', 'marcas') });
     d.marcas.forEach(x => {
@@ -12599,6 +12604,7 @@ function abreConsultas(m) {
     c.classList.add('sl-tela', 'vs-tela', 'cs-tela'); painel.classList.add('tema-saude');
     const p = skCarga(); c.append(p); let d;
     try { d = objetoDe(JSON.parse(await lerArquivo(m.arq || 'menu/agenda.json'))); } catch (e) { p.textContent = msgErro(e, 'abrir esta tela'); return; }
+    if (!c.isConnected) return;   // saiu antes de carregar: não troca o topo nem o tema da tela onde ela está
     p.remove();
     const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
     const todas = (d.secoes || []).flatMap(s => s.itens || []).filter(x => !x.apagado && x.tipo === 'consulta').map(x => ({ x, dt: consultaData(x) })).filter(o => o.dt);
@@ -12678,6 +12684,7 @@ function abreVisual(m) {
     }
     p.remove();
     (d.pre || []).forEach(a => { fotoUrl(a).catch(() => {}); });   // imagens da pasta ficam guardadas no aparelho já na 1ª abertura (funciona sem internet depois)
+    if (!c.isConnected) return;   // saiu antes de carregar: não troca o topo nem o tema da tela onde ela está
     painel.classList.add('tema-saude');   // dentro da Saúde tudo é rosa, mesmo quando a tela abre direto (sem a Saúde como mãe) ou de dentro do Trabalho (May 11/11)
     const tema = d.tema || {}; if (/^(coral|magenta|vinho|lilas|cinza|pessego|framboesa|orquidea|ameixa)$/.test(tema.cor || '')) c.classList.add('tema-' + tema.cor);
     const DECOR = { circulos: [[118, 22, 14], [118, 22, 30], [118, 22, 46], [118, 22, 62]].map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="none" stroke="currentColor" stroke-width="3"/>`).join(''), raios: Array.from({ length: 9 }, (_, i) => { const a = (100 + i * 10) * Math.PI / 180; return `<path d="M150 0L${150 + Math.cos(a) * 150} ${-Math.sin(a) * -150}" stroke="currentColor" stroke-width="${i % 2 ? 2 : 5}" stroke-linecap="round"/>`; }).join('') + '<circle cx="150" cy="0" r="22" fill="currentColor"/>', flores: [[42, 34, 1], [108, 24, .7], [122, 78, 1.2], [70, 86, .6]].map(([x, y, s]) => `<g transform="translate(${x} ${y}) scale(${s})">` + [0, 72, 144, 216, 288].map(r => `<ellipse rx="6" ry="11" cy="-10" transform="rotate(${r})" fill="currentColor"/>`).join('') + '<circle r="5" fill="rgba(255,255,255,.5)"/></g>').join(''), losangos: [[30, 26, 10], [70, 14, 6], [104, 40, 13], [138, 18, 7], [82, 78, 9], [132, 90, 6]].map(([x, y, r]) => `<path d="M${x} ${y - r}L${x + r * .7} ${y}L${x} ${y + r}L${x - r * .7} ${y}Z" fill="currentColor"/>`).join(''), ondas: '<path d="M0 30q19-16 38 0t38 0 38 0 38 0M0 55q19-16 38 0t38 0 38 0 38 0M0 80q19-16 38 0t38 0 38 0 38 0" fill="none" stroke="currentColor" stroke-width="3"/>', estrelas: [[30, 28, 9], [92, 18, 6], [120, 52, 11], [64, 70, 7], [128, 92, 5]].map(([x, y, r]) => `<path d="M${x} ${y - r}l${r * .3} ${r * .7} ${r * .7} ${r * .3}-${r * .7} ${r * .3}-${r * .3} ${r * .7}-${r * .3}-${r * .7}-${r * .7}-${r * .3} ${r * .7}-${r * .3}z" fill="currentColor"/>`).join(''), coracoes: [[40, 30, 1.1], [104, 22, .7], [118, 70, 1.3], [64, 82, .6]].map(([x, y, s]) => `<path transform="translate(${x} ${y}) scale(${s})" d="M0 6C-4-2-14 0-12 8c1 5 7 9 12 13 5-4 11-8 12-13 2-8-8-10-12-2z" fill="currentColor"/>`).join(''), pontos: Array.from({ length: 30 }, (_, i) => `<circle cx="${18 + (i % 6) * 24}" cy="${14 + Math.floor(i / 6) * 20}" r="3" fill="currentColor"/>`).join(''), folhas: [[50, 40, -30], [100, 26, 20], [120, 78, -60], [70, 88, 40]].map(([x, y, r]) => `<path transform="translate(${x} ${y}) rotate(${r})" d="M0-18C12-10 12 10 0 18-12 10-12-10 0-18zM0-16V16" fill="currentColor" stroke="rgba(255,255,255,.4)" stroke-width="1.5"/>`).join('') };
