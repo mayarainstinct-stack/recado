@@ -1120,15 +1120,16 @@ function compartilhaAudio(caminho, rotulo) {   // v719 May 03/12 16:10: todo áu
 function linhaCompart(pl, caminho, rotulo) {   // v723 Sigma 16:50: velocidade vai pra baixo da linha do tempo, ao lado do tempo; na linha só play, linha e Compartilhar
   pl.classList.add('com-compart'); pl.querySelector('.meio').append(pl.querySelector('.vel')); pl.append(compartilhaAudio(caminho, rotulo)); return pl;
 }
+let docBaixado = {};   // B2 (revisão 28/12): o último pdf/zip baixado fica pronto; o toque seguinte abre o Compartilhar na hora em vez de baixar tudo de novo. Só um, pra não somar memória
 function cartaoArquivo(a) {
   const [nm, tm] = (a.rotulo || '').split(' · '), nome = nm || a.caminho.split('/').pop();
   const b = document.createElement('button'); b.type = 'button'; b.className = 'arq-cartao'; b.innerHTML = icone('doc');
   const tx = document.createElement('span'), sm = elD('small', '', tm || 'Arquivo'); tx.append(elD('b', '', nome), sm); b.append(tx);
   b.addEventListener('click', async e => {
-    e.stopPropagation(); if (arqCompart[a.caminho]) { compartilhaUm(arqCompart[a.caminho]); return; }   // v720 já baixado: share sem espera
+    e.stopPropagation(); const ja = arqCompart[a.caminho] || (docBaixado.caminho === a.caminho && docBaixado.fl); if (ja) { compartilhaUm(ja); return; }   // v720 já baixado: share sem espera
     if (b.getAttribute('aria-busy') === 'true') return;
     b.setAttribute('aria-busy', 'true'); sm.textContent = 'Baixando…';
-    try { const u = await fotoUrl(a.caminho, true), bl = await (await fetch(u)).blob(), arq = a.caminho.split('/').pop(), tp = TIPO_ARQ[(arq.split('.').pop() || '').toLowerCase()] || bl.type, fl = new File([bl], arq, { type: tp }); await compartilhaUm(fl); sm.textContent = tm || 'Arquivo'; }   // v718 iPhone recusou (não foi 'cancelou'): baixa (Sigma 16:09) | v717 May 03/12 15:58: folha de compartilhar do iPhone (WhatsApp), com nome e tipo certos; sem suporte, baixa
+    try { const u = await fotoUrl(a.caminho, true), bl = await (await fetch(u)).blob(), arq = a.caminho.split('/').pop(), tp = TIPO_ARQ[(arq.split('.').pop() || '').toLowerCase()] || bl.type, fl = new File([bl], arq, { type: tp }); docBaixado = { caminho: a.caminho, fl }; await compartilhaUm(fl); sm.textContent = tm || 'Arquivo'; }   // v718 iPhone recusou (não foi 'cancelou'): baixa (Sigma 16:09) | v717 May 03/12 15:58: folha de compartilhar do iPhone (WhatsApp), com nome e tipo certos; sem suporte, baixa
     catch (er) { sm.textContent = 'Não baixou, toca de novo'; showNote(msgErro(er, 'baixar o arquivo'), true); }
     finally { b.removeAttribute('aria-busy'); }
   });
