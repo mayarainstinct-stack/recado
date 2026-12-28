@@ -3871,6 +3871,11 @@ function tela(titulo, montar) { if (pilha.length) pilha[pilha.length - 1][2] = p
 const pTopo = document.querySelector('#painel .p-topo'), pMais = document.getElementById('p-mais');
 const pTits = document.createElement('div'), pSub = document.createElement('small'); pTits.className = 'p-tits'; pSub.className = 'p-sub'; pSub.hidden = true; pTit.replaceWith(pTits); pTits.append(pTit, pSub);
 const subTx = t => maiusc(t).split(' · ').map(x => x.length > 24 ? x : x.replace(/ /g, ' ')).join(' · ');   // subtítulo da barra só quebra entre os pedaços, nunca dentro de "22 na revisão" (Sigma #344)
+// B1 (28/12): cada pedaço do subtítulo é um item e o "·" fica na folga à esquerda dele; no começo de uma linha a folga cai fora da caixa e some, então nunca sobra "·" pendurado
+function poeSub(texto) {
+  const partes = subTx(texto).split(' · '); pSub.classList.toggle('partes', partes.length > 1);
+  if (partes.length > 1) pSub.replaceChildren(...partes.map(x => elD('span', '', x))); else pSub.textContent = partes[0];
+}
 let iconeTela = '', iconeTelaHtml = '';
 function icDoMenu(nome) {   // o desenho que o azulejo do Menu usa pra esse nome (o mesmo do vesteBotao/botaoGrade)
   const k = (BOTAO_DE.find(([re]) => re.test(nome)) || [])[1];
@@ -3881,7 +3886,7 @@ function cabecalho({ icone: ic, sub, acao } = {}) {
   ic = ic || iconeTela;
   pTopo.classList.add('proprio'); pTopo.querySelector('.p-ic')?.remove(); pTopo.querySelector('.p-acao')?.remove();
   if (ic || iconeTelaHtml) { const b = elD('span', 'p-ic'); b.innerHTML = iconeTelaHtml || icone(ic); pTits.before(b); }
-  pSub.textContent = subTx(sub || ''); pSub.hidden = !sub; pMais.hidden = true;
+  poeSub(sub || ''); pSub.hidden = !sub; pMais.hidden = true;
   if (acao) { const b = elD('button', 'p-acao'); b.type = 'button'; b.innerHTML = icone(acao.icone); b.setAttribute('aria-label', acao.rotulo); b.onclick = acao.fn; pMais.before(b); }
 }
 function botaoNovo(rotulo, fn, sec) { const b = elD('button', 'nv-mais' + (sec ? ' nv-mais-2' : ''), '+ ' + rotulo); b.type = 'button'; b.onclick = fn; return b; }   // botão de criar com palavra, junto da lista (mesmo desenho do "+ Música" da Música; Sigma #564: o "+" redondo sozinho não dizia o que fazia)
@@ -3897,7 +3902,7 @@ function desenhaTela() {
   if (pilha.length !== nAnt && nAnt) { void pCorpo.offsetWidth; pCorpo.classList.add(pilha.length > nAnt ? 'tela-dir' : 'tela-esq'); }
   const entrada = pilha[pilha.length - 1], [titulo, montar, rolou] = entrada, mae = pilha.length > 1 ? pilha[pilha.length - 2][3] : null; painel.classList.remove('tema-claro', 'tema-cupom', 'tema-planilha', 'tema-folhinha', 'tema-rosa', 'tema-saude', 'tema-contraste', 'tema-planos', 'tema-musica', 'tema-maq', 'tema-diag');
   if (mae) mae.temas.forEach(c => painel.classList.add(c));   // tela filha herda o tema da mãe (May, 09/11/2026: "senão fica cagado"); a filha que quiser outro tema troca no montar   // o tema claro é só da tela que pedir (a Agenda, May 08/11 12:56)
-  pTit.textContent = titulo; pCorpo.scrollTop = 0; pExtra.hidden = true;   /* só na raiz do Menu, também quando a tela abre direto pela notificação */ cabecalhoGenerico(); if (pilha.length === 1) iconeTela = iconeTelaHtml = ''; else if (iconeTela || iconeTelaHtml) { const ic = elD('span', 'p-ic'); ic.innerHTML = iconeTelaHtml || icone(iconeTela); pTits.before(ic); }   // toda tela com o quadrado do ícone do Menu (#348)
+  pTit.textContent = titulo; pTit.classList.toggle('longo', String(titulo).length > 20); pCorpo.scrollTop = 0; pExtra.hidden = true;   /* só na raiz do Menu, também quando a tela abre direto pela notificação */ cabecalhoGenerico(); if (pilha.length === 1) iconeTela = iconeTelaHtml = ''; else if (iconeTela || iconeTelaHtml) { const ic = elD('span', 'p-ic'); ic.innerHTML = iconeTelaHtml || icone(iconeTela); pTits.before(ic); }   // toda tela com o quadrado do ícone do Menu (#348)
   pTopo.hidden = pilha.length === 1 && titulo === 'Menu'; painel.classList.toggle('sem-topo', pTopo.hidden);   // sem a barra, o Recados ganha respiro em cima (May 18:47: "colou em cima")   // o Menu começa direto em Recados, sem a barra de cima (May 18:40); voltar fica no botão de baixo e no deslize
   const t = document.createElement('div'); t.className = 'tela'; if (mae) mae.gr.forEach(c => t.classList.add(c)); pCorpo.replaceChildren(t);   // carga atrasada de tela que já saiu cai no invólucro velho
   const falhou = err => {   // v815: tela que não abre vira aviso com o motivo + "Abrir de novo", e o erro entra no anel do Diagnóstico
@@ -11832,7 +11837,7 @@ function abreVisual(m) {
         lista.classList.add('vs-ed-lista');
         const mais = elD('button', 'vs-ed-mais', '+ ' + rotNovo); mais.type = 'button';
         mais.onclick = () => edFormulario({ titulo: rotNovo.charAt(0).toUpperCase() + rotNovo.slice(1) + ' novo', campos, aoSalvar: async v => { const id = bk + '|novo-' + Date.now().toString(36), nv = { novo: true }; campos.forEach(k => { nv[k.nome] = String(v[k.nome] || '').trim(); }); veGrava(veMuda(id, bk, nv), 'Saúde: item novo pelo app').then(pinta); pinta(); } });
-        if (ate) { ate.nextElementSibling?.remove(); ate.replaceWith(lista); } else w.append(lista); lista.after(mais); if (d.sub && w.isConnected && typeof pSub !== 'undefined') pSub.textContent = subTx(subAtual());
+        if (ate) { ate.nextElementSibling?.remove(); ate.replaceWith(lista); } else w.append(lista); lista.after(mais); if (d.sub && w.isConnected && typeof pSub !== 'undefined') poeSub(subAtual());
       };
       pinta(); return w;
     };
