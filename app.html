@@ -894,7 +894,7 @@ async function copiaTexto(texto) {
   catch (e) {
     try {
       const ta = document.createElement('textarea'); ta.value = texto; ta.style.position = 'fixed'; ta.style.top = '-9999px'; ta.style.left = '-9999px';
-      document.body.append(ta); ta.focus(); ta.select(); document.execCommand('copy'); ta.remove();
+      document.body.append(ta); ta.focus(); ta.select(); ok = document.execCommand('copy'); ta.remove();   // B8 (28/12): o caminho antigo recusa devolvendo false, sem exceção
     } catch (e2) { ok = false; }
   }
   showNote(ok ? 'Copiado!' : 'Não foi possível copiar. Segura o dedo no texto pra selecionar.', !ok);
@@ -11850,7 +11850,9 @@ function abreVisual(m) {
           const ul = elD('ul', 'vs-lista vs-lista-ck'); its.forEach(x => { const li = elD('li', x.feito ? 'feito' : ''), ck = elD('button', 'vs-ck'); ck.type = 'button'; ck.setAttribute('aria-pressed', String(!!x.feito)); ck.setAttribute('aria-label', x.feito ? 'Desmarcar' : 'Marcar feito'); ck.innerHTML = x.feito ? icone('check') : ''; ck.onclick = () => marca(x);
             const t = tx('span', 'vs-ed-tx', x.texto); t.onclick = () => edita(x); li.append(ck, t); if (x.feito && x.feito !== 'sim') li.append(elD('small', 'vs-ed-q', 'Feito ' + edQuando(x.feito))); ul.append(li); });
           return ul; }, 'item'); },
-      frase: b => { const s = elD('figure', 'vs-frase'); s.append(tx('blockquote', '', b.texto)); if (b.autor) s.append(elD('figcaption', '', b.autor)); return s; },
+      frase: b => { const s = elD('figure', 'vs-frase'); s.append(tx('blockquote', '', b.texto)); if (b.autor) s.append(elD('figcaption', '', b.autor));
+        if (/colar|copiar/i.test(b.autor || '')) { const cp = elD('button', 'vs-copiar', 'Copiar'), bq = s.querySelector('blockquote'); cp.type = 'button'; cp.onclick = () => copiaTexto(bq.textContent); s.append(cp); }   // B8 (28/12): texto feito pra colar ganha botão; a falha é avisada pelo copiaTexto
+        return s; },
       aviso: b => { const s = elD('section', 'vs-aviso tom-' + (b.tom || 'info')); s.append(ic({ bom: 'check', atencao: 'warn', alerta: 'warn', info: 'sparkle' }[b.tom] || 'sparkle')); const cx = elD('div'); if (b.titulo) cx.append(tx('h4', '', b.titulo)); cx.append(tx('p', '', b.texto)); s.append(cx); return s; },
       perguntas: b => { const w = elD('section', 'vs-bloco'); tit(b, w); (b.itens || []).forEach(x => { const k = elD('div', 'vs-qa'); const h = elD('h4'); h.append(elD('span', 'vs-q', '?')); const ht = elD('span'); mdInline(ht, x.p); h.append(ht); k.append(h, tx('p', '', x.r)); w.append(k); }); return w; },   // tudo aberto, nada retraído (May, 10/11/2026: "nada de saúde abre retraído")
       tabela: b => { const w = elD('section', 'vs-bloco vs-cx'); tit(b, w); const cab = b.cab || [], nc = Math.max(cab.length, ...(b.linhas || []).map(l => l.length), 1);   // linha da tabela editável no app (Sigma #223): toque na linha = editar ou apagar; + linha no fim
