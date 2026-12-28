@@ -2754,7 +2754,10 @@ function carregaFixas() {
   if (fixasLidas || !token) return; fixasLidas = true;
   lerArquivo(ARQ_FIXAS).then(t => { FIXAS = JSON.parse(t || '{}'); fixasProntas = true; if (FILE === GERAL.arq) render(lastItems, true); }).catch(e => { fixasLidas = false; if (e && e.status === 404) { fixasProntas = true; fixasLidas = true; if (FILE === GERAL.arq) render(lastItems, true); } });
 }
+let gravandoN = 0;   // C1 (28/12): gravações no ar agora (gravaFixa, gravaLinha, gravaJson, criaArquivo, gravaComSha e a fila do edAbre); a atualização automática e a saída pra outra página só acontecem com zero
+const gravandoAlgo = () => gravandoN > 0 || avisosQuadro.size > 0;
 async function gravaFixa(k, on) {   // lê o mais novo e grava por cima com o sha dele; 409 = alguém gravou junto, tenta de novo (escada única)
+  gravandoN++; try {
   ultimaFalhaGrava = null;
   for (let t = 0; t < TENTATIVAS; t++) {
     try {
@@ -2773,6 +2776,7 @@ async function gravaFixa(k, on) {   // lê o mais novo e grava por cima com o sh
     await espera(t);
   }
   return false;
+  } finally { gravandoN--; }
 }
 let fixaInsegura = false;
 function marcaFixa(k, on) { fixaLocal = fixaLocal.filter(x => Date.now() - x.em < 120000 && x.k !== k); if (on !== null) fixaLocal.push({ k, on, em: Date.now() }); try { localStorage.setItem('fixa-local', JSON.stringify(fixaLocal)); } catch (e) {} }
@@ -5681,7 +5685,8 @@ async function ultimasMidia(c, itensG) {   // prévia das peças atuais da Mídi
 // Ideias (May via Sigma, 07/11/2026): anotar rápido ideia do app, da casa ou de conteúdo; vira pauta pros robôs. Arquivo: m.arq, uma linha por ideia, a mais nova embaixo
 const incertas = () => window.linhasIncertas || (window.linhasIncertas = new Set());   // v834: marca da tentativa (a própria linha, gerada uma vez antes da escada), só neste aparelho; o .md não muda
 async function gravaLinha(arq, linha) {   // acrescenta 1 linha no fim do arquivo do Inst (lê o mais novo com o sha; 409 = alguém gravou junto, tenta de novo)
-  ultimaFalhaGrava = null; let enviou = false;
+  let enviou = false; gravandoN++; try {
+  ultimaFalhaGrava = null;
   for (let t = 0; t < TENTATIVAS; t++) {
     try {
       const r = await api(apiDe(arq)); let atual = '', sha;
@@ -5699,6 +5704,7 @@ async function gravaLinha(arq, linha) {   // acrescenta 1 linha no fim do arquiv
     await espera(t);
   }
   return false;
+  } finally { gravandoN--; }
 }
 window.socorroOnde = () => !painel.hidden && pilha.length ? pilha[pilha.length - 1][0] : FILE ? convPorArq(FILE).nome : 'lista de conversas';   // o chacoalhar (socorro.js) diz em que tela ela tava
 window.socorroFoi = () => { if (FILE === GERAL.arq) buscaRapido(); };
@@ -5710,17 +5716,33 @@ async function mandaAvisosQuadro() {   // um recado por dono, com tudo que mudou
     if (!(await gravaLinha(GERAL.arq, linha))) showNote('O aviso pro ' + nome + ' não foi. ' + msgGrava('avisar'), true);
   }
 }
+// C1: trocar de página (Jogos, documento de projeto) mata a gravação que ainda está no ar; manda já o aviso do quadro que esperava os 10 s e espera até 5 s. Não zerou = fica no app e diz por quê (nada se perde).
+let saindoPra = '';
+async function saiPraPagina(url) {
+  if (saindoPra) return; saindoPra = url;
+  try {
+    if (avisosQuadro.size) { clearTimeout(avisoQuadroT); mandaAvisosQuadro(); }
+    if (gravandoAlgo()) { showNote('Guardando…'); const fim = Date.now() + 5000; while (gravandoAlgo() && Date.now() < fim) await new Promise(r => setTimeout(r, 150)); }
+    if (gravandoAlgo()) { showNote('Ainda tô guardando o que você fez (a internet tá lenta). Espera um pouco e toca de novo.', true); return; }
+    location.href = url;
+  } finally { saindoPra = ''; }
+}
 const cidNovo = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);   // v830: id da entrada nova, gerado UMA vez antes da escada; a muda só insere se esse id ainda não está no JSON relido (resposta perdida não duplica)
 const achou = x => { if (!x) throw { sumiu: true }; return x; };   // M4 (28/12): dentro da muda do gravaJson: o item que ia mudar tem de estar no arquivo relido
 // M4 (28/12): a muda que não acha o item que ia mudar lança { sumiu: true }. Antes ela saía calada, o arquivo ficava igual e isso contava como "já gravado" (v831): a tela mostrava feito e nada tinha sido gravado.
 // Relê uma vez antes de desistir (leitura atrasada do GitHub logo depois de outra gravação); continuou sem o item = falha com mensagem própria (msgErro), sem gravar.
 async function gravaJson(arq, muda, msg, inicial) {   // lê o JSON mais novo com o sha, aplica a mudança e grava; 409 = alguém gravou junto, refaz em cima do novo
+  gravandoN++; try {
   ultimaFalhaGrava = null;
+  let mandado = null;   // S5/MU3 (28/12): o conteúdo do último PUT desta chamada que ficou sem resposta boa
   for (let t = 0; t < TENTATIVAS; t++) {
     try {
-      const r = await api(apiDe(arq)); let j = {}, d; if (r.ok) { j = await r.json(); d = JSON.parse(b64decode(j.content)); } else if (r.status === 404 && inicial) d = JSON.parse(JSON.stringify(inicial)); else throw erroDe(r.status, { gh: r.gh }); const antes = j.sha ? JSON.stringify(d) : null; muda(d);   // arquivo ainda não existe e veio um molde: cria
+      const r = await api(apiDe(arq)); let j = {}, d; if (r.ok) { j = await r.json(); d = JSON.parse(b64decode(j.content)); } else if (r.status === 404 && inicial) d = JSON.parse(JSON.stringify(inicial)); else throw erroDe(r.status, { gh: r.gh }); const antes = j.sha ? JSON.stringify(d) : null;   // arquivo ainda não existe e veio um molde: cria
+      if (mandado !== null && antes === mandado) return d;   // S5/MU3: o arquivo relido é exatamente o que esta chamada mandou = o PUT chegou e só a resposta se perdeu. Não aplica a muda de novo (muda que soma com push entrava em dobro)
+      muda(d);
       if (antes !== null && JSON.stringify(d) === antes) return d;   // v831: depois da muda o conteúdo relido não mudou = a gravação anterior chegou e só a resposta se perdeu: já está gravado, não faz um PUT igual
       const corpoW = { message: msg, content: b64encode(JSON.stringify(d, null, 1) + '\n') }; if (j.sha) corpoW.sha = j.sha;
+      mandado = JSON.stringify(d);
       const w = await api(apiDe(arq), { method: 'PUT', body: JSON.stringify(corpoW) });
       if (w.ok) return d;
       throw erroDe(w.status === 422 && !j.sha ? 409 : w.status, { gh: w.gh });
@@ -5730,19 +5752,23 @@ async function gravaJson(arq, muda, msg, inicial) {   // lê o JSON mais novo co
     await espera(t);
   }
   return null;
+  } finally { gravandoN--; }
 }
 // v833: dois caminhos de gravação que faltavam na escada (mesma escada, mesmo "repete": só 409, 5xx, rede e demora repetem; 401/403/404 e pedido recusado param na hora).
 // criaArquivo: arquivo NOVO (foto, anexo, conversa). Repetir é seguro: se a 1ª tentativa chegou e só a resposta se perdeu, o 422 "já existe" da repetição vale como feito. Lança o último erro.
 async function criaArquivo(url, corpo, tela) {
+  gravandoN++; try {
   ultimaFalhaGrava = null;
   for (let t = 0; t < TENTATIVAS; t++) {
     try { const w = await api(url, { method: 'PUT', body: JSON.stringify(corpo) }); if (w.ok || (w.status === 422 && t > 0)) return w; throw erroDe(w.status, { gh: w.gh }); }
     catch (e) { ultimaFalhaGrava = e; if (!repete(e) || t === TENTATIVAS - 1) { registraErro(tela || 'criar arquivo', e, e.status); throw e; } }
     await espera(t);
   }
+  } finally { gravandoN--; }
 }
 // gravaComSha: arquivo que já pode existir. Relê o sha antes de cada tentativa; confere(textoAtual) = true quando o conteúdo já é o que se queria gravar (a gravação anterior chegou), e aí não grava de novo. Lança o último erro.
 async function gravaComSha(url, corpo, confere, tela) {
+  gravandoN++; try {
   ultimaFalhaGrava = null;
   for (let t = 0; t < TENTATIVAS; t++) {
     try {
@@ -5755,6 +5781,7 @@ async function gravaComSha(url, corpo, confere, tela) {
     } catch (e) { ultimaFalhaGrava = e; if (!repete(e) || t === TENTATIVAS - 1) { registraErro(tela || 'gravar arquivo', e, e.status); throw e; } }
     await espera(t);
   }
+  } finally { gravandoN--; }
 }
 // ===== Editor único (May, 09/11/2026): o app funciona sem Claude. Guiado pelos "campos" do JSON de cada tela.
 // Formato simples pra Claude escrever direto: { campos: [{ nome, rotulo, tipo, obrigatorio, opcoes }], itens: [{ id, ...campos, criado, feito, valor_feito, apagado }] }
@@ -5791,14 +5818,14 @@ async function edAbre(cfg) {
   m.op = (op, msg) => {
     const antes = JSON.parse(JSON.stringify(m.itens));
     edAplica(m.itens, op, !!cfg.edicoes);
-    const alvo = cfg.edicoes || cfg.arq; pend++;
+    const alvo = cfg.edicoes || cfg.arq; pend++; gravandoN++;
     const envio = fila.then(async () => {
       if (desfeito) return false;   // uma ação anterior não gravou e a tela voltou: esta também não foi
       let ok = false; try { ok = await gravaJson(alvo, d => { d[lista] = d[lista] || []; if (edAplica(d[lista], op, !!cfg.edicoes) === false) throw { sumiu: true }; }, msg || 'Edição pelo app', { itens: [] }); } catch (e) {}
       if (!ok) { desfeito = antes; m.itens.splice(0, m.itens.length, ...antes); document.querySelector('.ed-faixa')?.remove(); showNote(msgGrava('guardar') + ' Voltou como estava.', true); if (m.aoMudar) try { m.aoMudar(); } catch (e) {} }
       return !!ok;
     });
-    fila = envio.then(() => { if (--pend === 0) desfeito = null; });
+    fila = envio.then(() => { gravandoN--; if (--pend === 0) desfeito = null; });
     m.enviando = fila; if (edColhe) edColhe.push(envio);   // A3: toque de marcar/apagar continua na hora; só o formulário espera o envio
     return Promise.resolve(true);
   };
@@ -7250,7 +7277,7 @@ function abreIdeias(m) {
     };
     const CAMPOS_T = [{ nome: 'texto', rotulo: 'O que fazer', tipo: 'texto_longo', obrigatorio: true }, { nome: 'dono', rotulo: 'Quem faz', tipo: 'escolha', opcoes: [['', 'Sem dono (o Sigma escolhe)'], ...ROBOS_IE.map(r => [r, r.charAt(0).toUpperCase() + r.slice(1)])] }, { nome: 'prioridade', rotulo: 'Prioridade', tipo: 'escolha', padrao: '3', opcoes: [['1', 'Altíssima'], ['2', 'Alta'], ['3', 'Normal'], ['4', 'Baixa'], ['5', 'Sem pressa']] }, { nome: 'assunto', rotulo: 'Assunto', tipo: 'texto' }, { nome: 'nota', rotulo: 'Nota', tipo: 'texto_longo' }];
     const NOMEP2 = { 1: 'altíssima', 2: 'alta', 3: 'normal', 4: 'baixa', 5: 'sem pressa' };
-    const grvT = async (op, msg) => { const antes = JSON.parse(JSON.stringify(d.postits)); edAplica(d.postits, op, false); pinta(); if (await gravaJson(arq, dd => edAplica(dd.postits, op, false), msg)) return true; d.postits.splice(0, d.postits.length, ...antes); pinta(); showNote(msgGrava('guardar') + ' Voltou como estava.', true); return false; };   // falhou: o quadro volta como estava (Sigma #151)
+    const grvT = async (op, msg) => { const antes = JSON.parse(JSON.stringify(d.postits)); edAplica(d.postits, op, false); pinta(); if (await gravaJson(arq, dd => { if (edAplica(dd.postits, op, false) === false) throw { sumiu: true }; }, msg)) return true; d.postits.splice(0, d.postits.length, ...antes); pinta(); showNote(msgGrava('guardar') + ' Voltou como estava.', true); return false; };   // falhou: o quadro volta como estava (Sigma #151)
     const editaTarefa = p => edFormulario({ titulo: 'Editar pedido #' + p.id, campos: CAMPOS_T, v: p, aoSalvar: async v => { v.prioridade = +v.prioridade || 3; v.prioridadeNome = NOMEP2[v.prioridade]; await grvT({ tipo: 'edita', id: p.id, v, quando: agoraBr() }, 'Quadro: #' + p.id + ' editado pelo app'); }, apagarForte: 'Apagar pedido', aoApagar: () => apagaTarefa(p) });
     const apagaTarefa = async p => { if (!(await grvT({ tipo: 'apaga', id: p.id, on: true, quando: agoraBr() }, 'Quadro: #' + p.id + ' apagado pelo app (fica guardado)'))) return; edFaixaDesfazer('Pedido apagado', () => grvT({ tipo: 'apaga', id: p.id, on: false }, 'Quadro: #' + p.id + ' voltou')); };
     const novaTarefa = () => edFormulario({ titulo: 'Novo pedido', campos: CAMPOS_T, aoSalvar: async v => {
@@ -8243,7 +8270,7 @@ function abreItemMenu(m) {
   if (m.tipo === 'geral-antiga') return abreGeralAntiga(m);
   if (m.tipo === 'dropbox') return abreDropbox(m);   // #480
   if (m.tipo === 'carteirinha') return abreCarteirinha(m.arq);   // #437: atalho, abre direto o cartão em tela cheia
-  if (m.tipo === 'pagina') { location.href = m.arq + (m.arq.includes('?') ? '&' : '?') + 'v=' + encodeURIComponent(VERSAO); return; }   // ?v= da versão: o iPhone não reaproveita a página velha do cache (May 20:23, Parede de 05/11 aparecendo)   // página própria do app (ex.: jogos.html), volta pelo botão dela
+  if (m.tipo === 'pagina') { saiPraPagina(m.arq + (m.arq.includes('?') ? '&' : '?') + 'v=' + encodeURIComponent(VERSAO)); return; }   // ?v= da versão: o iPhone não reaproveita a página velha do cache (May 20:23, Parede de 05/11 aparecendo)   // página própria do app (ex.: jogos.html), volta pelo botão dela
   if (m.tipo === 'catalogo') return abreCatalogo();
   if (m.tipo === 'garagem' && window.abreGaragem) return abreGaragem(m);   // a Garagem, a oficina dos 3 veículos (vaga do Menu, May 08/11 14:41)
   if (m.tipo === 'grupo') return abreGrupo(m);
@@ -11560,7 +11587,7 @@ function abreProjetosMay(m) {
       const k = pjmCores(p), est = (p.tema || {}).estilo || 'padrao', b = elD('button', 'pjm-card pjm-c-' + est); b.type = 'button'; b.style.background = k.fundo; b.style.color = k.texto; b.style.borderLeftColor = k.destaque; if (est === 'midnight') b.insertAdjacentHTML('beforeend', PJM_SVG_PLANETA); else if ((p.tema || {}).logo) b.append(pjmLogo(p.tema, 'pjm-card-logo'));
       const ic = elD('span', 'pjm-ic'); ic.innerHTML = icone(p.icone || 'doc'); ic.style.color = k.destaque; if ((p.tema || {}).icone) { const im = pjmLogo({ logo: p.tema.icone }, 'pjm-ic-img'); im.onload = () => { ic.replaceChildren(im); }; ic.append(im); }   // ícone próprio do projeto à esquerda (May 12:30)
       const tx = elD('span', 'pjm-cardtx'), ab = (p.pedidos || []).filter(x => !x.feito).length; tx.append(elD('b', '', p.nome), elD('small', '', p.pra || ''), elD('small', 'pjm-st', ab ? ab + (ab === 1 ? ' pedido aberto' : ' pedidos abertos') : 'Nenhum pedido aberto'));
-      b.append(ic, tx); b.onclick = () => { if (p.abre) { location.href = p.abre + (p.abre.includes('?') ? '&' : '?') + 'v=' + encodeURIComponent(VERSAO); return; } detalhe(p.id); }; lista.append(b); cartoes.push([b, ab]);   // projeto que É o documento (House Bridge = o manual, May 11:26): o cartão abre direto
+      b.append(ic, tx); b.onclick = () => { if (p.abre) { saiPraPagina(p.abre + (p.abre.includes('?') ? '&' : '?') + 'v=' + encodeURIComponent(VERSAO)); return; } detalhe(p.id); }; lista.append(b); cartoes.push([b, ab]);   // projeto que É o documento (House Bridge = o manual, May 11:26): o cartão abre direto
     });
     const novo = elD('button', 'pjm-add grande', '+ Novo projeto'); novo.type = 'button';
     novo.onclick = () => edFormulario({ titulo: 'Novo projeto', campos: PJM_CAMPOS, aoSalvar: async v => { const id = (v.nome || 'projeto').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') + '-' + Date.now().toString(36).slice(-4); if (noForm(await salva(d => { const p = { id, icone: 'doc', pedidos: [], botoes: [], cores: { fundo: '#334155', destaque: '#38BDF8', texto: '#FFFFFF' } }; praProjeto(p, v); (d.projetos = d.projetos || []).push(p); }, 'Projeto novo pelo app: ' + v.nome))) detalhe(id); } });
@@ -12132,7 +12159,7 @@ async function versaoNova() {
 }
 function nadaPendente() {
   const ativo = document.activeElement;
-  return !sending && !gravador && !anexos.length && !respondendo && !(ativo && ativo.matches('textarea, input')) && painel.hidden
+  return !gravandoAlgo() && !sending && !gravador && !anexos.length && !respondendo && !(ativo && ativo.matches('textarea, input')) && painel.hidden
     && !document.querySelector('.msg.pendente:not(.falhou), .pop, .zoom') && ![...document.querySelectorAll('audio, video')].some(a => !a.paused) && !document.querySelector('.rl-ver')
     && !Object.values(HD).some(j => j.estado === 'baixando' || j.estado === 'fila' || j.compartilhando || (j.estado === 'pronto' && !j.salvo && !j.fechou))   // recarregar jogava fora o vídeo baixando, na fila, no Compartilhar aberto ou baixado e ainda não visto
     && !Object.values(pendentes).some(x => x.p.fotos.some(f => f.b64 || f.arq) || (x.p.audio && !x.p.audio.subiu && !x.p.audio.guardou));   // "não foi" sobrevive ao reload; foto que não subiu (base64 só na memória) e áudio fora do IndexedDB, não
