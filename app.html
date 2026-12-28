@@ -372,16 +372,17 @@ const msgFalha = (tela, e, acao, saida) => { const m = msgCatch(tela, e, acao); 
 const msgGrava = acao => msgErro(ultimaFalhaGrava || {}, acao);   // v831: a causa REAL da última gravação que não deu (chave, sem internet, demora, GitHub instável...), nunca "confere a internet" fixo
 const msgCatch = (tela, e, acao) => { try { registraErro(tela, e == null || e === 0 ? 'falhou' : e, e && e.status); } catch (x) {} return msgErro(e && typeof e === 'object' ? e : {}, acao); };   // v831: o mesmo pra erro pego num catch; registra no anel e devolve a mensagem certa
 // v833: Dropbox tem erro próprio (e.st = status HTTP, e.message = resumo do Dropbox); a causa certa e o registro no anel
-const dbxMsg = (tela, e, acao) => { try { registraErro('Dropbox: ' + tela, e == null ? 'falhou' : e, e && e.st); } catch (x) {}
+const dbxMsg = (tela, e, acao, medida) => { try { registraErro('Dropbox: ' + tela, medida || (e == null ? 'falhou' : e), e && e.st); } catch (x) {}
   const st = e && e.st, m = String((e && e.message) || '');
   if (m === 'sem login') return 'Você ainda não entrou no Dropbox. Toca em Entrar com o Dropbox.';
   if (st === 401) return 'O login do Dropbox venceu. Toca em Entrar com o Dropbox de novo para ' + acao + '.';
   if (st === 429) return 'O Dropbox pediu para esperar um pouco. Não foi possível ' + acao + ' agora; tenta daqui a um minuto.';
   if (st === 403 || /insufficient_permissions|access_denied/.test(m)) return 'O Dropbox não deixou ' + acao + ' (sem permissão). Entra de novo com o Dropbox e aceita todas as permissões.';
   if (/not_found/.test(m)) return 'Não foi possível ' + acao + ': a pasta ou o arquivo não está mais no Dropbox.';
-  if (/insufficient_space/.test(m)) return 'O Dropbox está sem espaço. Não foi possível ' + acao + '.';
+  if (/insufficient_space/.test(m)) return 'O Dropbox está sem espaço. Não foi possível ' + acao + '. Libera espaço no Dropbox e tenta de novo.';
   if (st >= 500) return 'O Dropbox está instável agora. Não foi possível ' + acao + ', tenta daqui a pouco.';
   if (navigator.onLine === false || e instanceof TypeError) return 'Sem internet. Não foi possível ' + acao + '.';
+  if (e && e.timeout) return 'O Dropbox não respondeu a tempo (rede parada ou fraca). Não foi possível ' + acao + '; confere o Wi-Fi ou o 4G e tenta de novo.';
   return 'Não foi possível ' + acao + ': o Dropbox não aceitou o pedido (' + (m.slice(0, 60) || 'sem detalhe') + ').';
 };
 // v833: erro de mídia (áudio/vídeo na tela): barrado pelo iPhone, sem internet ou formato que não toca; registra no anel
@@ -6571,11 +6572,15 @@ function abreMusica(m) {
         linhaC.replaceChildren(...COMO.map(([k, t]) => { const b = elD('button', 'tm-pr-chip' + (como === k ? ' on' : ''), t); b.type = 'button'; b.onclick = () => { como = como === k ? '' : k; pinta(); }; return b; })); };
       pinta();
       const ok = elD('button', 'pp-op rec', 'Guardar'); ok.type = 'button';
-      ok.onclick = async () => { if (!qual) return; const v = { instrumento: qual, usei: [...usei], nota: ta.value.trim(), quando: q.value.trim() || edAgora(), praticou: [...pr], praticou_txt: pt.value.trim(), como, dur_min: parseInt(du.value, 10) > 0 ? parseInt(du.value, 10) : 0 }, vaz = Object.keys(v).filter(k => ['praticou', 'praticou_txt', 'como', 'dur_min'].includes(k) && (Array.isArray(v[k]) ? !v[k].length : !v[k])); vaz.forEach(k => delete v[k]); try { store.set('mus-pr-inst', qual); store.set('mus-pr-usei', JSON.stringify(v.usei)); } catch (e) {} ov.remove();
-        if (aoGuardar) aoGuardar(true); const foi = await grava(l => { if (x) { const r = l.find(y => y.id === x.id); if (r) { vaz.forEach(k => delete r[k]); Object.assign(r, v, { atualizado: edAgora() }); } } else l.push(Object.assign({ id: 'pratica-' + Date.now().toString(36), secao: 'pratica', criado: edAgora() }, v)); }, x ? 'Música: prática editada pelo app' : dur != null ? 'Música: sessão do cronômetro (pelo app)' : 'Música: toquei hoje (pelo app)'); if (!foi && aoGuardar) aoGuardar(false); };
+      ok.onclick = async () => { if (!qual) return; const v = { instrumento: qual, usei: [...usei], nota: ta.value.trim(), quando: q.value.trim() || edAgora(), praticou: [...pr], praticou_txt: pt.value.trim(), como, dur_min: parseInt(du.value, 10) > 0 ? parseInt(du.value, 10) : 0 }, vaz = Object.keys(v).filter(k => ['praticou', 'praticou_txt', 'como', 'dur_min'].includes(k) && (Array.isArray(v[k]) ? !v[k].length : !v[k])); vaz.forEach(k => delete v[k]); try { store.set('mus-pr-inst', qual); store.set('mus-pr-usei', JSON.stringify(v.usei)); } catch (e) {}
+        const travados = [ok, xb, ...bts.querySelectorAll('button')]; travados.forEach(b => { b.disabled = true; }); aviso.textContent = 'Guardando…'; aviso.hidden = false;   // M2 v866: o formulário só fecha depois de gravar
+        if (aoGuardar) aoGuardar(true); let foi = false; try { foi = await grava(l => { const r = l.find(y => y.id === (x ? x.id : idNova)); if (r) { vaz.forEach(k => delete r[k]); Object.assign(r, v, { atualizado: edAgora() }); } else if (!x) l.push(Object.assign({ id: idNova, secao: 'pratica', criado: edAgora() }, v)); }, x ? 'Música: prática editada pelo app' : dur != null ? 'Música: sessão do cronômetro (pelo app)' : 'Música: toquei hoje (pelo app)'); } catch (e) { registraErro('música: guardar a prática', e); }
+        if (foi) { ov.remove(); return; }
+        if (aoGuardar) { aoGuardar(false); pinta(); } travados.forEach(b => { b.disabled = false; }); aviso.textContent = msgGrava('guardar') + ' O que você escreveu continua aqui: toca em Guardar de novo.'; };
       const bts = elD('div', 'lem-bts'); bts.append(ok);
+      const aviso = elD('p', 'p-nota'), idNova = 'pratica-' + Date.now().toString(36); aviso.hidden = true; aviso.setAttribute('role', 'status');   // M2: o id sai uma vez só; repetir o Guardar não cria 2 práticas
       if (x) { const ap = elD('button', 'pp-op depois', 'Apagar prática'); ap.type = 'button'; ap.onclick = () => confirmaApagar('esta prática', async () => { ov.remove(); const qd = edAgora(); if (await grava(l => { const r = l.find(y => y.id === x.id); if (r) r.apagado = qd; }, 'Música: prática apagada pelo app (fica guardada)')) edFaixaDesfazer('Prática apagada', () => grava(l => { const r = l.find(y => y.id === x.id); if (r) delete r.apagado; }, 'Música: prática de volta')); }); bts.append(ap); }
-      card.append(xb, elD('b', 'tm-pr-tit', x ? 'Editar a prática' : dur != null ? 'Sessão de ' + dur + ' min' : 'Toquei hoje'), elD('small', 'tm-pr-rot', 'Instrumento'), linhaI, elD('small', 'tm-pr-rot', 'O que praticou'), linhaP, pt, elD('small', 'tm-pr-rot', 'Quanto tempo durou'), duW, elD('small', 'tm-pr-rot', 'Como foi'), linhaC, elD('small', 'tm-pr-rot', 'O que usei'), linhaE, elD('small', 'tm-pr-rot', 'Quando'), q, elD('small', 'tm-pr-rot', 'Anotação'), ta, bts);
+      card.append(xb, elD('b', 'tm-pr-tit', x ? 'Editar a prática' : dur != null ? 'Sessão de ' + dur + ' min' : 'Toquei hoje'), elD('small', 'tm-pr-rot', 'Instrumento'), linhaI, elD('small', 'tm-pr-rot', 'O que praticou'), linhaP, pt, elD('small', 'tm-pr-rot', 'Quanto tempo durou'), duW, elD('small', 'tm-pr-rot', 'Como foi'), linhaC, elD('small', 'tm-pr-rot', 'O que usei'), linhaE, elD('small', 'tm-pr-rot', 'Quando'), q, elD('small', 'tm-pr-rot', 'Anotação'), ta, aviso, bts);
       xb.onclick = () => ov.remove(); ov.append(card); document.body.append(ov);
     };
     const baseCuidar = () => {   // a conta do Cuidar num lugar só: a aba Cuidar e o Hoje no estúdio usam a mesma (2b, Sigma 07:24)
@@ -6668,7 +6673,7 @@ function abreMusica(m) {
     // 2c (#449, ok Sigma 11:52): Gravar ideia abre um painel: gravar, pausar/continuar, ouvir antes de salvar, nome, destino e obs; o áudio fica no aparelho até subir e entrar no json
     const paraSeSair = au => { au.ontimeupdate = () => { if (!rtx.isConnected) { au.pause(); if (tocando === au) tocando = null; } }; };   // P5-3: saiu da tela de Música = o áudio para (antes seguia tocando em outra tela, sem botão pra parar)
     let tocando = null, setCat = '', timAp = '', ideCat = '', musF = { st: '', ins: '', dt: '', sr: '' }, musFAberto = false, ideDt = '', setDt = '';
-    let som = null, ouvido = null, wl = null;   // 3b: metrônomo e afinador vivos fora da tela, pra trocar de aba sem deixar som nem microfone ligado
+    let som = null, ouvido = null, ligando = false, wl = null;   // 3b: metrônomo e afinador vivos fora da tela, pra trocar de aba sem deixar som nem microfone ligado
     const MET = (() => { const p = { bpm: 80, comp: 4, vol: 0.8 }; try { return Object.assign(p, JSON.parse(store.get('mus-metro') || '{}')); } catch (e) { return p; } })(), guardaMet = () => { try { store.set('mus-metro', JSON.stringify(MET)); } catch (e) {} };
     const clave = (ac, saida, t, nivel) => {   // clave de madeira feita do zero: bastão de madeira dura soa ~2,4 kHz com o 2º modo de barra livre (2,76x) e morre em ~60 ms; um estalo curto de ruído faz o ataque
       const f = [2350, 2600, 2900][nivel], g = ac.createGain(); g.connect(saida); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime([0.55, 0.75, 1][nivel], t + 0.001); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.06);
@@ -6708,17 +6713,22 @@ function abreMusica(m) {
     const pergunta = (perg, sim, fn) => { const ov = elD('div', 'fixa-pop tm-gp-conf'), card = elD('div', 'pp-card'), ops = elD('div', 'pp-ops'), si = elD('button', 'pp-op rec', sim), nao = elD('button', 'pp-op volta-nao', 'Voltar'); si.type = nao.type = 'button'; ops.style.marginTop = '16px'; const fecha = () => ov.remove(); nao.onclick = fecha; ov.onclick = e => { if (e.target === ov) fecha(); }; si.onclick = () => { fecha(); fn(); }; ops.append(nao, si); card.append(elD('div', 'pp-perg', perg), ops); ov.append(card); document.body.append(ov); };   // popup em cima do painel, com mais margem
     const semGuarda = new Set(), guardaMus = async (id, blob) => { const ok = await Promise.race([guardaAudio(id, blob), new Promise(r => setTimeout(() => r(false), 8000))]); if (!ok) semGuarda.add(id); return ok; };   // MU4: áudio que o aparelho não guardou (ou não respondeu em 8 s) fica marcado e avisa
     const sobeGrav = async id => {   // sobe o áudio, grava em gravacoes[] e só então solta do aparelho; falhou = fica guardado com "Tentar de novo"
-      let p = pendMus().find(x => x.id === id); if (!p || subindo.has(id)) return; subindo.add(id); pinta();
+      if (subindo.has(id) || !pendMus().some(x => x.id === id)) return; subindo.add(id);   // M1 v866: fica "Subindo…" até entrar no json (antes, ao ligar na música, a tela dizia "Não subiu" e o toque duplicava)
+      try { pinta(); await sobeGrav1(id); } finally { subindo.delete(id); pinta(); }
+    };
+    const sobeGrav1 = async id => {
+      let p = pendMus().find(x => x.id === id);
       const acerta = v => { p = Object.assign(p, v); poePend(pendMus().map(x => x.id === id ? p : x)); }, sai = (msg, err) => { subindo.delete(id); pinta(); if (msg) showNote(msg, err); };
       const blob = memGrav.get(id) || await audioGuardado(id); if (!blob && !p.arq) { poePend(pendMus().filter(x => x.id !== id)); return sai('Esse áudio não está mais no aparelho.', true); }
       if (!p.arq) { const tentou = !!p.arqT, arq = p.arqT || nomeArq('musica/audios', new Date(), 0, p.ext); if (!tentou) acerta({ arqT: arq });   // MU5: o nome do arquivo é escolhido uma vez e guardado antes do envio; repetir não cria outro arquivo
         try { if (!blob) throw Object.assign(new Error('áudio perdido'), { audioPerdido: true }); const b64 = await new Promise((ok, erro) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1] || ''); fr.onerror = erro; fr.readAsDataURL(blob); }); try { await criaArquivo(apiDe(arq), { message: 'Música: ideia gravada pelo app', content: b64 }, 'música: subir áudio'); } catch (e) { if (!(tentou && e && e.status === 422)) throw e; } acerta({ arq }); }   // 422 numa repetição = o arquivo da tentativa anterior já está lá
         catch (e) { if (e && e.audioPerdido) { poePend(pendMus().filter(x => x.id !== id)); return sai('Esse áudio não está mais no aparelho.', true); } acerta({ falhou: edAgora() }); return sai(msgCatch('música: subir áudio', e, 'subir o áudio') + (memGrav.has(id) && semGuarda.has(id) ? ' Ele está só na memória: não feche o app e toca em "Tentar de novo".' : ' Ficou guardado no aparelho.'), true); } }
       const g = Object.assign({ audio: p.arq, nome: p.nome, quando: p.quando, dur: p.dur }, p.obs ? { obs: p.obs } : {});
-      const idNovo = edNovoId(p.nome), nova = l => l.unshift({ id: idNovo, secao: 'musica', nome: p.nome, etapa: 1, audio: p.arq, dur: p.dur, gravacoes: [g], historico: [{ etapa: 1, quando: p.quando }], criado: p.quando });
-      subindo.delete(id); await filaSobe();   // MU2: o que foi editado sem internet sobe antes do áudio
+      const idNovo = p.idNovo || edNovoId(p.nome); if (!p.idNovo) acerta({ idNovo });   // M1: a repetição cai na MESMA música nova
+      const nova = l => l.unshift({ id: idNovo, secao: 'musica', nome: p.nome, etapa: 1, audio: p.arq, dur: p.dur, gravacoes: [g], historico: [{ etapa: 1, quando: p.quando }], criado: p.quando });
+      await filaSobe();   // MU2: o que foi editado sem internet sobe antes do áudio
       const temAqui = !!(p.destino && d.itens.some(z => z.id === p.destino && !z.apagado)), telaAntes = JSON.stringify(d.itens); let faltou = false;
-      if (!await grava(l => { faltou = false; const y = p.destino && l.find(z => z.id === p.destino && !z.apagado); if (!y && temAqui) { faltou = true; return; } if (!y) return nova(l); (y.gravacoes = y.gravacoes || []).push(g); if (!p.ideia && !y.audio) { y.audio = p.arq; y.dur = p.dur; } y.atualizado = p.quando; }, 'Música: ideia gravada pelo app' + (p.ideia ? ' (na ideia)' : p.destino ? ' (na música)' : ' (música nova)'))) { acerta({ falhou: edAgora() }); return; }
+      if (!await grava(l => { faltou = false; if (l.some(z => (z.gravacoes || []).some(a => a.audio === p.arq))) return; const y = p.destino && l.find(z => z.id === p.destino && !z.apagado); if (!y && temAqui) { faltou = true; return; } if (!y) return nova(l); (y.gravacoes = y.gravacoes || []).push(g); if (!p.ideia && !y.audio) { y.audio = p.arq; y.dur = p.dur; } y.atualizado = p.quando; }, 'Música: ideia gravada pelo app' + (p.ideia ? ' (na ideia)' : p.destino ? ' (na música)' : ' (música nova)'))) { acerta({ falhou: edAgora() }); return; }
       if (faltou) { d.itens.splice(0, d.itens.length, ...JSON.parse(telaAntes)); acerta({ falhou: edAgora() }); pinta(); showNote('O áudio subiu, mas "' + ((d.itens.find(z => z.id === p.destino) || {}).nome || 'o destino') + '" ainda não subiu. Toca em "Tentar de novo" daqui a pouco.', true); return; }   // MU2: destino que só existe no aparelho não vira música nova
       if (p.grupo && !p.destino) poePend(pendMus().map(x => x.grupo === p.grupo && !x.destino && x.id !== id ? Object.assign(x, { destino: idNovo }) : x));   // P5-15: partes da mesma gravação sem destino: a 1ª que sobe cria a música, as outras entram nela (não viram N músicas)
       semGuarda.delete(id); poePend(pendMus().filter(x => x.id !== id)); memGrav.delete(id); tiraAudio(id); pinta(); showNote(p.ideia ? 'Áudio guardado na ideia.' : p.destino ? 'Gravação guardada na música.' : 'Ideia guardada: tá no topo, na etapa Ideia.');
@@ -7070,13 +7080,14 @@ function abreMusica(m) {
           const mostra = f => { if (f <= 0) { w.classList.remove('afinada', 'fora'); return; } const mi = 69 + 12 * Math.log2(f / 440), alvo = CORDAS.find(c => c[0] === corda), ref = alvo && alvo[2] ? alvo[2] : 440 * Math.pow(2, (Math.round(mi) - 69) / 12), c0 = 1200 * Math.log2(f / ref), ct = alvo && alvo[2] && alvo[2] < 62 ? c0 - 1200 * Math.round(c0 / 1200) : c0,   /* #473: corda abaixo de 62 Hz o microfone não pega; vale a oitava de cima (harmônico da 12ª casa) */ n = alvo && alvo[2] ? alvo[0] : NOTAS[((Math.round(mi) % 12) + 12) % 12] + (Math.floor(Math.round(mi) / 12) - 1);
             nota.textContent = n; hz.textContent = f.toFixed(1).replace('.', ',') + ' Hz · ' + (ct > 0 ? '+' : '') + Math.round(ct) + ' cents'; ag.style.transform = 'rotate(' + Math.max(-50, Math.min(50, ct)) * 0.9 + 'deg)'; const ok = Math.abs(ct) <= 5; diz.textContent = ok ? 'Afinada' : ct < 0 ? 'Baixa, aperta' : 'Alta, afrouxa'; w.classList.toggle('afinada', ok); w.classList.toggle('fora', !ok); };
           const estado = () => { lig.textContent = ouvido ? 'Parar o afinador' : 'Ligar o afinador'; lig.className = 'tp-bt ' + (ouvido ? 'fim' : 'rec'); w.classList.toggle('ouvindo', !!ouvido); if (!ouvido) { nota.textContent = '–'; hz.textContent = 'Toca uma corda'; diz.textContent = ''; ag.style.transform = 'rotate(0deg)'; w.classList.remove('afinada', 'fora'); } };
-          lig.type = 'button'; lig.onclick = async () => { if (ouvido) { paraOuvido(); estado(); return; } msg.hidden = true;
+          lig.type = 'button'; lig.onclick = async () => { if (ouvido) { paraOuvido(); estado(); return; } if (ligando) return; msg.hidden = true;   // M3 v866: toque duplo criava um 2º afinador que não desligava
             if (!navigator.mediaDevices) { msg.textContent = 'Este navegador não abre o microfone. Abre pelo ícone da tela de início.'; msg.hidden = false; return; }
-            let st; try { st = await pegaMic(); } catch (e) { soltaMicStream(); msg.textContent = e && e.name === 'NotAllowedError' ? 'Microfone bloqueado. Libera em Ajustes → Apps → Safari → Microfone (Permitir).' : 'O microfone não abriu (' + ((e && e.name) || 'erro') + ').'; msg.hidden = false; hz.textContent = 'Sem microfone'; msg.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); return; }
+            ligando = true; lig.disabled = true; let st; try { st = await pegaMic(); } catch (e) { soltaMicStream(); msg.textContent = e && e.name === 'NotAllowedError' ? 'Microfone bloqueado. Libera em Ajustes → Apps → Safari → Microfone (Permitir).' : 'O microfone não abriu (' + ((e && e.name) || 'erro') + ').'; msg.hidden = false; hz.textContent = 'Sem microfone'; msg.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); return; } finally { ligando = false; lig.disabled = false; }
+            if (!w.isConnected) { if (!ouvido) soltaMicStream(); return; }   // saiu da aba enquanto o microfone abria
             let ac = null, an; const falhou = e => { somFalhou('afinador', ac, e); const jaFecha = !!ouvido && ouvido.ac === ac; paraOuvido(); soltaMicStream(); if (!jaFecha && ac && ac.state !== 'closed') Promise.resolve(ac.close()).catch(x => somFalhou('afinador: fechar', ac, x)); estado(); msg.textContent = 'O afinador' + SEM_SOM + 'Ligar o afinador de novo. Se continuar, fecha o Recados e abre.'; msg.hidden = false; msg.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); };
             try { ac = new (window.AudioContext || window.webkitAudioContext)(); an = ac.createAnalyser(); an.fftSize = 2048; ac.createMediaStreamSource(st).connect(an); } catch (e) { falhou(e); return; }
             retomaSom(ac, e => { if (ouvido && ouvido.ac === ac) falhou(e); }); const buf = new Float32Array(an.fftSize), ult = [];
-            ouvido = { ac, timer: setInterval(() => { if (!w.isConnected) return paraOuvido(); an.getFloatTimeDomainData(buf); const f = alturaDe(buf, ac.sampleRate); if (f > 60 && f < 1400) { ult.push(f); if (ult.length > 5) ult.shift(); mostra([...ult].sort((a, b) => a - b)[ult.length >> 1]); } else if (f < 0) ult.length = 0; }, 90) }; estado(); };
+            const meu = ouvido = { ac }; meu.timer = setInterval(() => { if (!w.isConnected) { if (ouvido === meu) paraOuvido(); else clearInterval(meu.timer); return; } an.getFloatTimeDomainData(buf); const f = alturaDe(buf, ac.sampleRate); if (f > 60 && f < 1400) { ult.push(f); if (ult.length > 5) ult.shift(); mostra([...ult].sort((a, b) => a - b)[ult.length >> 1]); } else if (f < 0) ult.length = 0; }, 90); estado(); };
           w.append(nota, hz, mostr, diz); if (gts.length) w.append(elD('small', 'tm-pr-rot', 'Guitarra'), gsel, glin); w.append(elD('small', 'tm-pr-rot', 'Corda'), cds, lig, msg); carrega(); estado(); miolo.append(w);
         };
         const rep = () => {   // 3b: repertório (secao repertorio) por status
@@ -10890,6 +10901,15 @@ const dbxB64 = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/
 const dbxTok = () => { try { return JSON.parse(store.get('dbx-tok') || 'null'); } catch (e) { return null; } };
 const dbxSolo = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;   // app instalado no iPhone: a volta do login cairia no Safari, então ela cola o código
 const dbxTam = n => n >= 1e9 ? (n / 1e9).toFixed(1).replace('.', ',') + ' GB' : n >= 1e6 ? Math.round(n / 1e6) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB';
+// M5 v866: pedido ao Dropbox com tempo máximo e Cancelar (rede que trava sem cair deixava o envio parado pra sempre)
+const DBX_MS = 60000, DBX_MS_PARTE = 300000;
+async function dbxFetch(url, o, ms, cancela) {
+  const c = new AbortController(), para = () => c.abort(); let venceu = false; const t = setTimeout(() => { venceu = true; c.abort(); }, ms);
+  if (cancela) { if (cancela.aborted) c.abort(); else cancela.addEventListener('abort', para); }
+  try { const r = await fetch(url, Object.assign({}, o, { signal: c.signal })), tx = await r.text(); return { ok: r.ok, status: r.status, tx, json: () => JSON.parse(tx) }; }
+  catch (e) { if (!venceu) throw e; const x = new Error('sem resposta em ' + ms / 1000 + ' s'); x.timeout = true; throw x; }
+  finally { clearTimeout(t); if (cancela) cancela.removeEventListener('abort', para); }
+}
 const dbxGuarda = j => { const t = dbxTok() || {}; store.set('dbx-tok', JSON.stringify({ a: j.access_token, r: j.refresh_token || t.r, ate: Date.now() + (j.expires_in || 14400) * 1000 - 60000 })); };
 async function dbxEntra(colar) {
   const v = dbxB64(crypto.getRandomValues(new Uint8Array(48))), ch = dbxB64(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(v))); store.set('dbx-ver', v);
@@ -10898,22 +10918,22 @@ async function dbxEntra(colar) {
 }
 async function dbxTroca(code, comVolta) {
   const f = new URLSearchParams({ code: code.trim(), grant_type: 'authorization_code', client_id: DBX_KEY, code_verifier: store.get('dbx-ver') }); if (comVolta) f.set('redirect_uri', DBX_VOLTA);
-  const r = await fetch(DBX_API + 'oauth2/token', { method: 'POST', body: f }); if (!r.ok) throw new Error('token'); dbxGuarda(await r.json()); store.set('dbx-ver', '');
+  const r = await dbxFetch(DBX_API + 'oauth2/token', { method: 'POST', body: f }, DBX_MS); if (!r.ok) throw new Error('token'); dbxGuarda(await r.json()); store.set('dbx-ver', '');
 }
 async function dbxRenova() {
   const t = dbxTok(); if (!t || !t.r) throw new Error('sem login');
-  const r = await fetch(DBX_API + 'oauth2/token', { method: 'POST', body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: t.r, client_id: DBX_KEY }) });
+  const r = await dbxFetch(DBX_API + 'oauth2/token', { method: 'POST', body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: t.r, client_id: DBX_KEY }) }, DBX_MS);
   if (!r.ok) { if (r.status === 400 || r.status === 401) store.set('dbx-tok', ''); throw new Error(r.status === 400 || r.status === 401 ? 'sem login' : 'renovar'); }
   dbxGuarda(await r.json()); return dbxTok().a;
 }
-async function dbxApi(rota, corpo, conteudo, arg) {
+async function dbxApi(rota, corpo, conteudo, arg, cancela) {
   for (let k = 0; ; k++) {
     const t = dbxTok(); if (!t) throw new Error('sem login'); const a = t.ate > Date.now() ? t.a : await dbxRenova(), h = { Authorization: 'Bearer ' + a }; let body;
     if (conteudo) { h['Content-Type'] = 'application/octet-stream'; h['Dropbox-API-Arg'] = JSON.stringify(arg).replace(/[\u007f-￿]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0')); body = corpo; }   // header só aceita ASCII: "Vídeos" vai como í
     else if (corpo !== undefined) { h['Content-Type'] = 'application/json'; body = JSON.stringify(corpo); }
-    const r = await fetch((conteudo ? DBX_CONT : DBX_API + '2/') + rota, { method: 'POST', headers: h, body });
+    const r = await dbxFetch((conteudo ? DBX_CONT : DBX_API + '2/') + rota, { method: 'POST', headers: h, body }, conteudo ? DBX_MS_PARTE : DBX_MS, cancela);
     if (r.status === 401 && !k) { await dbxRenova(); continue; }
-    const tx = await r.text(); let j = null; try { j = tx ? JSON.parse(tx) : null; } catch (e) {}
+    const tx = r.tx; let j = null; try { j = tx ? JSON.parse(tx) : null; } catch (e) {}
     if (!r.ok) { const e = new Error((j && j.error_summary) || 'HTTP ' + r.status); e.j = j; e.st = r.status; throw e; }
     return j;
   }
@@ -10945,7 +10965,7 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
       const env = elD('section', 'dbx-envio'); raiz.append(env);
       const cam = elD('div', 'dbx-cam'); raiz.append(cam);
       const lista = elD('div', 'dbx-lista'); lista.append(skCarga()); raiz.append(lista);
-      const sai = bt('dbx-sair', 'Sair do Dropbox', () => { const ov = elD('div', 'fixa-pop'), card = elD('div', 'pp-card'), ops = elD('div', 'pp-ops'), nao = bt('pp-op volta-nao', 'Agora não', () => ov.remove()), sim = bt('pp-op rec', 'Sair', async () => { ov.remove(); try { await dbxApi('auth/token/revoke'); } catch (e) {} store.set('dbx-tok', ''); store.set('dbx-pasta', ''); dbxEnvio = null; pinta(); }); ops.style.marginTop = '16px'; ops.append(nao, sim); card.append(elD('div', 'pp-perg', 'Sair do Dropbox?'), elD('p', 'p-nota', 'A chave sai deste aparelho. Os arquivos continuam no Dropbox.'), ops); ov.append(card); ov.onclick = e => { if (e.target === ov) ov.remove(); }; document.body.append(ov); });
+      const sai = bt('dbx-sair', 'Sair do Dropbox', () => { const ov = elD('div', 'fixa-pop'), card = elD('div', 'pp-card'), ops = elD('div', 'pp-ops'), nao = bt('pp-op volta-nao', 'Agora não', () => ov.remove()), sim = bt('pp-op rec', 'Sair', async () => { ov.remove(); try { await dbxApi('auth/token/revoke'); } catch (e) {} store.set('dbx-tok', ''); store.set('dbx-pasta', ''); if (dbxEnvio && dbxEnvio.ctl) dbxEnvio.ctl.abort(); dbxEnvio = null; pinta(); }); ops.style.marginTop = '16px'; ops.append(nao, sim); card.append(elD('div', 'pp-perg', 'Sair do Dropbox?'), elD('p', 'p-nota', 'A chave sai deste aparelho. Os arquivos continuam no Dropbox.'), ops); ov.append(card); ov.onclick = e => { if (e.target === ov) ov.remove(); }; document.body.append(ov); });
       const pe = elD('div', 'dbx-pe'); raiz.append(sai, pe);   // botão principal embaixo à direita, na mão direita (regra dela, Sigma 16:31)
       const pintaEspaco = () => { if (!esp) return; const usa = esp.used, tot = (esp.allocation && esp.allocation.allocated) || 0, pc = tot ? Math.min(100, usa / tot * 100) : 0; topo.querySelector('b').textContent = dbxTam(usa) + ' de ' + (tot ? dbxTam(tot) : '?') + (tot ? ' · sobram ' + dbxTam(Math.max(0, tot - usa)) : ''); cheio.style.width = pc.toFixed(1) + '%'; topo.classList.toggle('quase', pc >= 90); };
       const pintaEnvio = () => {
@@ -10956,6 +10976,9 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
         const pc = e.f.size ? Math.floor(e.off / e.f.size * 100) : 100, br = elD('div', 'dbx-barra'), ch = elD('i'); ch.style.width = pc + '%'; br.append(ch);
         env.append(elD('b', 'dbx-env-nome sem-maiusc', e.f.name), elD('small', '', (e.erro ? e.erro : e.indo ? 'Enviando pra ' + nomeDe(e.pasta) : 'Parado') + ' · ' + dbxTam(e.off) + ' de ' + dbxTam(e.f.size) + ' (' + pc + '%)'), br);
         if (e.erro) { const ops = elD('div', 'dbx-ops'); ops.append(bt('dbx-bt', 'Cancelar', () => { dbxEnvio = null; pintaEnvio(); }), bt('dbx-bt rec', 'Tentar de novo', sobe)); env.append(ops); }
+        else if (e.indo) { const ops = elD('div', 'dbx-ops'), armado = Date.now() - (e.conf || 0) < 5000; ops.append(bt('dbx-bt', armado ? 'Toca de novo pra cancelar' : 'Cancelar', () => {   // M5: cancelar no meio pede o 2º toque
+            if (dbxEnvio !== e) return; if (Date.now() - (e.conf || 0) >= 5000) { e.conf = Date.now(); dbxUi.envio(); setTimeout(() => { if (dbxEnvio === e) dbxUi.envio(); }, 5100); return; }
+            dbxEnvio = null; if (e.ctl) e.ctl.abort(); dbxUi.envio(); showNote('Envio cancelado. O arquivo continua no seu aparelho; se já estava no finzinho, confere na lista se chegou.'); })); env.append(ops); }
         env.classList.toggle('erro', !!e.erro);
       };
       const comeca = f => {
@@ -10964,19 +10987,20 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
         if (f.size > livre) { env.replaceChildren(); env.hidden = false; const a = elD('div', 'dbx-aviso erro'); a.append(elD('b', '', 'Não cabe no Dropbox'), elD('p', '', '"' + f.name + '" tem ' + dbxTam(f.size) + ' e sobram ' + dbxTam(Math.max(0, livre)) + '. Faltam ' + dbxTam(f.size - livre) + '. O Orfeu move o que já chegou pro PC1 e libera espaço.')); env.append(a, bt('dbx-bt', 'Ok', pintaEnvio)); return; }
         dbxEnvio = { f, pasta, sid: null, off: 0, erro: '', indo: false }; sobe();
       };
-      const fim = async (e, parte) => { await dbxApi('files/upload_session/finish', parte, true, { cursor: { session_id: e.sid, offset: e.off }, commit: { path: e.pasta.replace(/\/$/, '') + '/' + e.f.name, mode: 'add', autorename: true } }); e.off = e.f.size; return true; };
+      const fim = async (e, parte) => { await dbxApi('files/upload_session/finish', parte, true, { cursor: { session_id: e.sid, offset: e.off }, commit: { path: e.pasta.replace(/\/$/, '') + '/' + e.f.name, mode: 'add', autorename: true } }, e.ctl.signal); e.off = e.f.size; return true; };
       const passo = async e => {
         const ate = Math.min(e.f.size, e.off + DBX_PARTE), parte = e.f.slice(e.off, ate), ult = ate >= e.f.size;
-        if (!e.sid) { const r = await dbxApi('files/upload_session/start', parte, true, { close: ult }); e.sid = r.session_id; e.off = ate; return ult ? fim(e, new Blob([])) : false; }
-        if (!ult) { await dbxApi('files/upload_session/append_v2', parte, true, { cursor: { session_id: e.sid, offset: e.off }, close: false }); e.off = ate; return false; }
+        if (!e.sid) { const r = await dbxApi('files/upload_session/start', parte, true, { close: ult }, e.ctl.signal); e.sid = r.session_id; e.off = ate; return ult ? fim(e, new Blob([])) : false; }
+        if (!ult) { await dbxApi('files/upload_session/append_v2', parte, true, { cursor: { session_id: e.sid, offset: e.off }, close: false }, e.ctl.signal); e.off = ate; return false; }
         return fim(e, parte);
       };
       const sobe = async () => {
-        const e = dbxEnvio; if (!e || e.indo) return; e.indo = true; e.erro = ''; dbxUi.envio();
+        const e = dbxEnvio; if (!e || e.indo) return; e.indo = true; e.erro = ''; e.ctl = new AbortController(); e.conf = 0; dbxUi.envio();
         try {
           for (let pronto = false; !pronto;) {
             for (let k = 0; ; k++) {
               try { pronto = await passo(e); break; } catch (x) {
+                if (dbxEnvio !== e) return;   // cancelado: não repete nem registra como falha
                 const er = x.j && x.j.error, co = er && (er.correct_offset != null ? er.correct_offset : er.lookup_failed && er.lookup_failed.correct_offset);
                 if (typeof co === 'number' && co !== e.off && k < 3) { e.off = co; continue; }   // o Dropbox já tinha recebido até ali: continua do número dele
                 if (/not_found/.test(x.message)) { e.sid = null; e.off = 0; }   // sessão venceu: começa de novo, o arquivo segue no celular
@@ -10987,7 +11011,9 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
             if (dbxEnvio !== e) return; dbxUi.envio();
           }
           dbxEnvio = null; showNote('Enviado: ' + e.f.name); dbxUi.feito(e);
-        } catch (x) { if (dbxEnvio === e) e.erro = x.message === 'sem login' ? 'Saiu do Dropbox, entra de novo' : 'Não subiu, tentar de novo'; if (x.message === 'sem login') { dbxUi.pinta(); return; } }
+        } catch (x) { if (dbxEnvio !== e) return;
+          if (x.message === 'sem login') { e.erro = 'Saiu do Dropbox, entra de novo'; dbxUi.pinta(); return; }
+          e.erro = dbxMsg('enviar arquivo', x, 'enviar o arquivo', 'parou em ' + e.off + ' de ' + e.f.size + ' bytes, online=' + (navigator.onLine !== false) + ', ' + ((x && x.message) || x) + ', arquivo ' + String(e.f.name).slice(-40)); }   // M6 v866: diz a causa e registra a medida
         finally { e.indo = false; if (dbxEnvio === e) dbxUi.envio(); }
       };
       const carrega = async () => {
@@ -11229,7 +11255,7 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
       const paraOuvir = () => { if (ouvindo) { ouvindo.pause(); URL.revokeObjectURL(ouvindo.src); ouvindo = null; } v.pause(); };
       const fecha = () => { vivo = false; if (rec) { cancela = true; rec.stop(); } paraOuvir(); clearInterval(relogio); removeEventListener('keydown', esc, true); ov.classList.add('sai'); setTimeout(() => ov.remove(), 260); };
       const sair = () => {   // E2: com tomada gravada e não mandada, o X pede o segundo toque (igual ao Descartar)
-        if (tomadas.length && !xb.dataset.conf) { xb.dataset.conf = '1'; xb.classList.add('confirma'); xb.setAttribute('aria-label', 'Toca de novo pra sair sem mandar'); est.textContent = 'Toca de novo no X pra sair sem mandar. As tomadas gravadas se perdem.'; setTimeout(() => { delete xb.dataset.conf; xb.classList.remove('confirma'); xb.setAttribute('aria-label', 'Fechar'); }, 5000); return; }
+        if ((tomadas.length || rec) && !xb.dataset.conf) { xb.dataset.conf = '1'; xb.classList.add('confirma'); xb.setAttribute('aria-label', 'Toca de novo pra sair sem mandar'); est.textContent = rec ? 'Ainda gravando. Toca de novo no X pra sair e jogar a gravação fora; pra ficar com ela, toca em Parar.' : 'Toca de novo no X pra sair sem mandar. As tomadas gravadas se perdem.'; setTimeout(() => { delete xb.dataset.conf; xb.classList.remove('confirma'); xb.setAttribute('aria-label', 'Fechar'); }, 5000); return; }
         fecha();
       };
       const esc = e => { if (e.key === 'Escape') { e.stopImmediatePropagation(); sair(); } };
