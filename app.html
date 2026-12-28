@@ -5458,6 +5458,8 @@ const DP_FERR_INDISP = [
   ['Instalar driver', 'Indisponível: instalar driver por aqui ainda não está ligado. A ferramenta de atualizações de drivers só lista o que o Windows Update oferece; a instalação fica com o Windows Update do próprio computador.']];
 const DP_FER_ST = { fila: 'Na fila', executando: 'Executando', concluido: 'Concluído', falhou: 'Falhou', expirado: 'Expirou', nao_autorizado: 'Não autorizado no PC' };
 let dpFPc = '', dpFDados = {}, dpFTimer = 0, dpFMsg = null, dpFConf = '', dpFVel = false;
+let dpFVivo = null;   // a área Ferramentas desenhada por último: o envio que termina redesenha ela, mesmo que seja outra da que começou
+const dpFEnviando = {};   // 'PC:ferramenta' de pedido no ar: o botão fica travado em qualquer redesenho
 const dpFMsId = id => { const m = String(id).match(/^(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)(\d\d)-/); return m ? new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]).getTime() : 0; };
 const dpFAcaoDe = it => (it.pedido && it.pedido.acao) || String(it.id).split('-')[2] || '';
 const dpFEstado = it => { const r = it.res; if (r && r.estado) return r.estado; return Date.now() - ((it.pedido && it.pedido.criado_ms) || dpFMsId(it.id)) > DP_EXPIRA_H * 36e5 ? 'expirado' : 'fila'; };
@@ -5561,14 +5563,19 @@ function dpFerramentas(pcs, dados) {
   const agenda = () => { clearTimeout(dpFTimer); const d = dpFDados[dpFPc], at = d ? d.itens.filter(dpFAtivo) : []; if (!w.isConnected || !at.length) return; const lento = at.every(i => Date.now() - ((i.res && i.res.inicio_ms) || (i.pedido && i.pedido.criado_ms) || dpFMsId(i.id)) > 10 * 6e4);   // só relê os ativos; depois de 10 min executando, mais devagar; aba escondida não lê
     dpFTimer = setTimeout(() => { if (!w.isConnected || dpArea !== 'ferr') return; if (document.hidden) agenda(); else carrega(dpFPc, true); }, (lento ? DP_FILA_SEG_LENTO : DP_FILA_SEG) * 1000); };
   const pede = async (p, f, opc, bt) => {
+    const chave = p.id + ':' + f.id; if (dpFEnviando[chave]) return; dpFEnviando[chave] = true;
     bt.disabled = true; bt.textContent = 'Enviando o pedido...'; dpFConf = '';
-    try { const ped = await dpFPedir(p, f, opc); dpFMsg = { ok: true, t: 'Pedido enviado às ' + dpFHm(ped.criado_ms) + ': ele aparece na lista abaixo, na fila, e o coletor deste computador começa até as ' + dpFHm(ped.criado_ms + DP_VOLTA_MIN * 6e4) + '.' }; }
-    catch (e) { dpFMsg = { ok: false, t: dpFTxtGrava(e) }; }
-    desenha(); const m = w.closest('.dp-main'); if (m) m.scrollTop = 0; if (dpFMsg.ok) carrega(p.id);
+    let msg;
+    try { const ped = await dpFPedir(p, f, opc); msg = { pc: p.id, ok: true, t: 'Pedido enviado às ' + dpFHm(ped.criado_ms) + ': ele aparece na lista abaixo, na fila, e o coletor deste computador começa até as ' + dpFHm(ped.criado_ms + DP_VOLTA_MIN * 6e4) + '.' }; }
+    catch (e) { registraErro('diagnóstico: enviar pedido ' + f.id + ' ao ' + p.id, e, e.status); msg = { pc: p.id, ok: false, t: dpFTxtGrava(e) }; }
+    finally { delete dpFEnviando[chave]; }
+    dpFMsg = msg; const v = dpFVivo, aVista = !!v && v.w.isConnected && dpArea === 'ferr';
+    if (aVista) { v.desenha(); if (dpFPc === p.id) { const m = v.w.closest('.dp-main'); if (m) m.scrollTop = 0; } if (msg.ok) v.carrega(p.id); }
+    if (!msg.ok && !(aVista && dpFPc === p.id)) showNote('O pedido "' + f.t + '" para o ' + p.id + ' não foi enviado. ' + msg.t, true);
   };
   const cartao = (p, f, itens) => {
     if (f.prog && p.uso.programas === false) { const v = elD('div', 'dp-fer-ac dp-fer-indisp'); v.dataset.acao = f.id; v.append(elD('b', '', f.t), elD('small', 'dp-fer-tag', 'Indisponível neste computador: a lista de programas não foi liberada neste PC.')); return v; }
-    const c = elD('div', 'dp-fer-ac'), ativo = itens.some(i => dpFAtivo(i) && dpFAcaoDe(i) === f.id); c.dataset.acao = f.id;
+    const c = elD('div', 'dp-fer-ac'), ativo = itens.some(i => dpFAtivo(i) && dpFAcaoDe(i) === f.id), indo = !!dpFEnviando[p.id + ':' + f.id]; c.dataset.acao = f.id;
     c.append(elD('b', '', f.t), elD('small', '', f.d));
     if (f.admin) c.append(elD('small', 'dp-fer-tag', f.altera ? 'Precisa de administrador e altera o computador' : 'Precisa de administrador: alguém aceita um aviso na tela do computador'));
     let vel = null;
@@ -5577,20 +5584,21 @@ function dpFerramentas(pcs, dados) {
       const cf = elD('div', 'dp-fer-conf'); cf.setAttribute('role', 'alertdialog'); cf.setAttribute('aria-label', 'Confirmar ' + f.t); cf.append(elD('b', '', 'Confirmar: ' + f.t), elD('p', '', f.conf + ' O aviso de permissão abre no computador ' + p.id + ' e alguém precisa aceitar lá.'));
       const ok = elD('button', 'dp-btn dp-btn-p', 'Confirmar e pedir'), nao = elD('button', 'dp-btn dp-btn-sec', 'Cancelar'); ok.type = nao.type = 'button'; ok.onclick = () => pede(p, f, {}, ok); nao.onclick = () => { dpFConf = ''; desenha(); }; cf.append(ok, nao); c.append(cf);
     } else {
-      const bt = elD('button', 'dp-btn dp-btn-p dp-fer-pedir', ativo ? 'Já pedido: acompanhe na lista' : 'Pedir ao computador'); bt.type = 'button'; bt.disabled = ativo; bt.setAttribute('aria-label', (ativo ? 'Já pedido: ' : 'Pedir: ') + f.t);
+      const bt = elD('button', 'dp-btn dp-btn-p dp-fer-pedir', indo ? 'Enviando o pedido...' : ativo ? 'Já pedido: acompanhe na lista' : 'Pedir ao computador'); bt.type = 'button'; bt.disabled = ativo || indo; bt.setAttribute('aria-label', (ativo ? 'Já pedido: ' : 'Pedir: ') + f.t);
       bt.onclick = () => { dpFMsg = null; if (f.altera) { dpFConf = f.id; desenha(); } else pede(p, f, vel && vel.checked ? { velocidade: true } : {}, bt); }; c.append(bt);
     }
     return c;
   };
   const relCartao = p => { const v = elD('div', 'dp-fer-ac'); v.dataset.acao = 'relatorio'; v.append(elD('b', '', 'Gerar relatório'), elD('small', '', 'PDF deste computador com identificação, hardware, estado, problemas, histórico e recomendações. Não usa o coletor: sai do que já foi medido.')); const bt = elD('button', 'dp-btn dp-btn-p', 'Gerar relatório (PDF)'); bt.type = 'button'; bt.onclick = () => dpRelatorio([p.id]); v.append(bt); return v; };   // o relatório não depende do coletor: aparece para todo computador
   const desenha = () => {
+    dpFVivo = { w, desenha, carrega };
     cps.replaceChildren(...pcs.map(x => { const on = x.id === dpFPc, b = elD('button', 'dp-chip' + (on ? ' on' : '') + (dpFMotivo(x) ? ' sem' : ''), x.id); b.type = 'button'; b.style.setProperty('--pc', x.cor); b.dataset.pc = x.id; b.setAttribute('aria-pressed', on ? 'true' : 'false'); b.onclick = () => { dpFPc = x.id; dpFMsg = null; dpFConf = ''; carrega(x.id); desenha(); }; return b; }));
     corpo.replaceChildren(); const p = pcs.find(x => x.id === dpFPc); if (!p) { corpo.append(elD('p', 'dp-nota', 'Nenhum computador cadastrado.')); return; }
     const mot = dpFMotivo(p);
     if (mot) { const v = elD('div', 'dp-indisp'); v.append(elD('h3', '', 'Indisponível neste computador'), elD('p', '', mot)); corpo.append(v); const g0 = elD('div', 'dp-fer-grade'); g0.append(relCartao(p)); corpo.append(dpSecao('Relatório', 'não usa o coletor'), g0); return; }
     const d = dpFDados[p.id] || { itens: [], quando: 0 }, itens = d.itens || [];
     corpo.append(elD('p', 'dp-nota dp-fer-info', p.id + (p.nome ? ' (' + p.nome + ')' : '') + ': coletor ligado, última coleta enviada em ' + p.uso.atualizado + '. Os pedidos entram na fila e o coletor os busca a cada ' + DP_VOLTA_MIN + ' minutos, com o computador ligado.'));
-    if (dpFMsg) { const m = elD('p', dpFMsg.ok ? 'dp-fer-ok' : 'dp-aviso', dpFMsg.t); m.setAttribute('role', dpFMsg.ok ? 'status' : 'alert'); corpo.append(m); }
+    if (dpFMsg && dpFMsg.pc === p.id) { const m = elD('p', dpFMsg.ok ? 'dp-fer-ok' : 'dp-aviso', dpFMsg.t); m.setAttribute('role', dpFMsg.ok ? 'status' : 'alert'); corpo.append(m); }
     if (d.aviso) corpo.append(elD('p', 'dp-aviso', d.aviso));
     corpo.append(dpSecao('Pedidos deste computador', itens.length ? dpVez(itens.length, 'pedido', 'pedidos') + ' (' + itens.filter(dpFAtivo).length + ' em andamento)' + (d.lendo ? ' · atualizando…' : '') : ''));
     if (!itens.length) corpo.append(elD('p', 'dp-nota', d.lendo || !d.quando && !d.aviso ? 'Lendo os pedidos deste computador…' : 'Nenhum pedido ainda. Escolha uma ferramenta abaixo.'));
