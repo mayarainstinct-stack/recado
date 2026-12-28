@@ -3354,6 +3354,15 @@ function lemTelaLote(k, its, trab) {
   topo.append(elD('b', '', lemLoteTitulo(its)), cont, fecha); tl.append(topo, grade); conta(); document.body.append(tl);
 }
 const lemMotivo = () => { const e = ultimaFalhaGrava || {}; return chaveVencida || e.status === 401 ? 'a chave venceu: menu, Trocar chave' : navigator.onLine === false ? 'sem internet' : e.status === 409 ? 'outra gravação aconteceu ao mesmo tempo; tentei ' + TENTATIVAS + ' vezes' : e.status === 403 ? 'a chave não tem permissão' : e.status === 404 ? 'o arquivo não foi encontrado' : e.status === 422 ? 'o GitHub não aceitou o pedido' : e.status >= 500 ? 'o GitHub está instável agora' : e.rede ? 'sem conexão com o GitHub' : 'o GitHub não respondeu agora'; };   // v819: motivo em português do que não gravou
+// M1 (F11): o que o popup do lembrete já gravou (pagamento, resposta) e ainda não saiu da fila, por lembrete, guardado no aparelho: tocar de novo não lança em dobro, nem depois de fechar o app
+const lemFeitoMem = {};
+const lemFeitos = () => { let o = {}; try { o = JSON.parse(store.get('lem-feito') || '{}') || {}; } catch (e) { registraErro('lembrete: o que já foi gravado', e, 'formato'); } return Object.assign(o, lemFeitoMem); };
+const lemFeito = k => { const x = lemFeitos()[k]; return x && (x.mes === finChave(new Date()) || Date.now() - x.em < 1728e5) ? x : null; };
+function lemFeitoPoe(k, v) {
+  const o = lemFeitos(); Object.keys(o).forEach(i => { if (!o[i] || Date.now() - o[i].em > 3456e6) delete o[i]; });
+  if (v) lemFeitoMem[k] = o[k] = v; else { delete lemFeitoMem[k]; delete o[k]; }
+  store.set('lem-feito', Object.keys(o).length ? JSON.stringify(o) : '');   // falha ao guardar já vai pro registro (store.set); vale o da memória enquanto o app está aberto
+}
 function mostraProximoLembrete() {
   if (!token || chaveVencida || document.querySelector('.lote-tela')) return;
   const trab = document.body.classList.contains('modo-trab'), aberto = document.querySelector('.lem-fundo');
@@ -3379,33 +3388,56 @@ function mostraProximoLembrete() {
   // v819: o lembrete só some DEPOIS que a resposta foi gravada no lembretes.json; falhou = continua na tela, com o motivo, e dá pra tocar de novo (um toque por vez: gravando)
   let gravando = false;
   const libera = () => { gravando = false; card.querySelectorAll('button').forEach(x => { x.disabled = false; if (x.dataset.t) x.textContent = x.dataset.t; }); };
-  const resolvido = async (resp, btn) => {
-    if (gravando) return false; gravando = true; card.querySelectorAll('button').forEach(x => { x.disabled = true; }); if (btn && btn.dataset.t) btn.textContent = 'Guardando…';
+  const chave = h.get('lid') || qs;
+  const ocupa = (btn, txt) => { gravando = true; card.querySelectorAll('button').forEach(x => { x.disabled = true; }); if (btn && btn.dataset.t) btn.textContent = txt; };   // B7: um toque de cada vez desde a 1ª gravação (Não e Ver não valem no meio)
+  const resolvido = async (resp, btn, ja) => {   // ja = o que já foi gravado antes de marcar o lembrete (muda o aviso se a marca falhar)
+    if (gravando && !ja) return false; ocupa(btn, 'Guardando…');
     const lid = h.get('lid');
     if (lid) {
       const ok = await gravaJson('menu/lembretes.json', d => { const x = (d.itens || []).find(y => y.id === lid); if (x) { x.respondido = edAgora(); x.resposta = typeof resp === 'string' ? resp : ''; } }, 'Lembrete respondido pelo app', null);
-      if (!ok) { const mot = lemMotivo(); registraErro('lembrete ' + lid, 'não guardei a resposta: ' + mot); libera(); showNote('Não guardei a resposta (' + mot + '). Toca de novo.', true); return false; }
+      if (!ok) { const mot = lemMotivo(); registraErro('lembrete ' + lid, 'não guardei a resposta: ' + mot); libera(); showNote(ja ? ja + ', só não marquei o lembrete (' + mot + '). Toca de novo: não vai em dobro.' : 'Não guardei a resposta (' + mot + '). Toca de novo.', true); return false; }
       lemResp.add(lid);
     }
-    lemTira(qs); esconde(); setTimeout(mostraProximoLembrete, 300); return true;
+    lemFeitoPoe(chave); lemTira(qs); esconde(); setTimeout(mostraProximoLembrete, 300); return true;
   };
+  const JA_FOI = 'Sua resposta já foi pra Geral', JA_PAGO = 'O pagamento já entrou em Finanças';
+  const antes = lemFeito(chave); if (antes && antes.ok) card.querySelector('.pp-perg').after(elD('small', 'lem-de', (antes.id ? JA_PAGO : JA_FOI + ' (' + antes.resp.slice(0, 40) + ')') + '; falta só marcar o lembrete.'));
   const ver = async b => { if (!(await resolvido('Ver', b))) return; lerArquivo(conv === TRAB.arq ? 'menu/menu-trabalho.json' : 'menu/menu.json').then(x => JSON.parse(x).itens).then(its => { const m = its.find(i => h.get('t') === 'fin' ? i.tipo === 'financas' : i.tipo === 'checklist'); if (m) { menu.hidden = true; painel.hidden = false; pilha = []; if (conv === TRAB.arq) abreGrupo(pastaTrabalho(its)); abreItemMenu(m); } else { registraErro('lembrete: abrir Ver', 'o menu veio sem a tela do lembrete', 'formato'); showNote('Resposta guardada. Não achei a tela no Menu: abre pelo Menu.', true); } }).catch(e => { registraErro('lembrete: abrir Ver', e, e && e.status); showNote('Resposta guardada, mas a tela não abriu (' + (e instanceof SyntaxError || e instanceof TypeError ? 'o arquivo do menu veio com defeito' : motivoCurto(e)) + '). Abre pelo Menu.', true); }); };   // revisão 28/12: menu.json que falha avisa em vez de não abrir nada
   if (perg) {   // pergunta com 2 a 4 alternativas (#lembrete=t=pergunta&q=texto&ops=A|B|C): tocar numa grava a resposta na conversa; "Depois" mantém na fila
     bts.classList.add('pergunta'); const q = h.get('q') || 'Pergunta', ops = (h.get('ops') || '').split('|').map(x => x.trim()).filter(Boolean).slice(0, 4);
-    ops.forEach(alt => { const b = bt(alt, 'rec', async () => { if (gravando) return; bts.querySelectorAll('button').forEach(x => { x.disabled = true; }); const linha = '- [' + stamp(new Date()) + '] @Lyra ' + alt + ' ⟪re: ' + q.replace(/[⟪⟫:\n]/g, ' ').slice(0, 60) + '⟫'; if (await gravaLinha(GERAL.arq, linha)) { if (await resolvido(alt, b)) showNote('Resposta enviada: ' + alt); } else { bts.querySelectorAll('button').forEach(x => { x.disabled = false; }); showNote('Não enviei (' + lemMotivo() + '). Toca de novo.', true); } }); });
+    // M1 (F11): a mesma resposta nunca vai 2 vezes (nem depois de reabrir); resposta diferente é correção dela e vai
+    const responde = async (resp, linha, btn, mandando, aviso) => {
+      if (gravando) return; ocupa(btn, mandando);
+      let f = lemFeito(chave); const repetida = !!f && f.resp === resp;
+      if (!repetida) f = { resp, linha, mes: finChave(new Date()), em: Date.now() };
+      if (!f.ok) {
+        lemFeitoPoe(chave, f);
+        if (!(await gravaLinha(GERAL.arq, f.linha, repetida))) { libera(); showNote('Não enviei (' + lemMotivo() + '). Toca de novo.', true); return; }
+        f.ok = true; lemFeitoPoe(chave, f);
+      }
+      if (await resolvido(resp, btn, JA_FOI)) showNote(aviso);
+    };
+    const linhaDe = t => '- [' + stamp(new Date()) + '] ' + t + ' ⟪re: ' + q.replace(/[⟪⟫:\n]/g, ' ').slice(0, 60) + '⟫';
+    ops.forEach(alt => { const b = bt(alt, 'rec', () => responde(alt, linhaDe('@Lyra ' + alt), b, 'Mandando…', 'Resposta enviada: ' + alt)); });
     const outra = elD('div', 'lem-outra'), ta = elD('textarea'); ta.rows = 2; ta.placeholder = 'Ou escreve sua resposta aqui…';   // espaço pra ela digitar a própria resposta (May 13/11 11:22)
+    if (antes && antes.resp && !ops.includes(antes.resp)) ta.value = antes.resp;   // o que ela escreveu volta na caixa
     const manda = elD('button', 'pp-op rec', 'Mandar'); manda.type = 'button'; manda.dataset.t = 'Mandar'; outra.append(ta, manda); bts.before(outra);
-    manda.onclick = async () => { if (gravando) return; const t = ta.value.trim().replace(/\s+/g, ' '); if (!t) { ta.focus(); return; } manda.disabled = true; manda.textContent = 'Mandando…'; const linha = '- [' + stamp(new Date()) + '] ' + t + ' ⟪re: ' + q.replace(/[⟪⟫:\n]/g, ' ').slice(0, 60) + '⟫'; if (await gravaLinha(GERAL.arq, linha)) { if (await resolvido(t, manda)) showNote('Resposta enviada.'); } else { manda.disabled = false; manda.textContent = 'Mandar'; showNote('Não enviei (' + lemMotivo() + '). Toca de novo.', true); } };
+    manda.onclick = () => { const t = ta.value.trim().replace(/\s+/g, ' '); if (!t) { ta.focus(); return; } return responde(t, linhaDe(t), manda, 'Mandando…', 'Resposta enviada.'); };
     bt('Depois', 'depois', esconde); ov.append(card); document.body.append(ov); return;
   }
+  const naoMarquei = () => { libera(); showNote('Não marquei (' + lemMotivo() + '). Toca de novo.', true); };
   const sim = bt('Sim', 'rec', async () => {
-    if (gravando) return; sim.disabled = true; sim.textContent = 'Marcando…';
+    if (gravando) return; ocupa(sim, 'Marcando…');
     if (h.get('t') === 'fin') {
-      const lado = h.get('lado') || 'pagar', cid = h.get('conta') || (lado + '-' + finSlug(h.get('quem'))), vv = finNum(String(h.get('valor') || '').replace(',', '.')), q0 = edAgora();   // grava no contas/financas.json (o LANCAMENTOS.md antigo só é lido)
-      if (await gravaJson(FIN_ARQ, d => { d.pagamentos = d.pagamentos || []; edAplica(d.pagamentos, { tipo: 'lanca', item: { id: edNovoId(cid), conta: cid, mes: finChave(new Date()), feito: q0, valor_feito: vv, nota: 'marcado no lembrete', criado: q0 } }); }, 'Pagamento marcado no lembrete', FIN_MOLDE)) { if (await resolvido('Sim', sim)) showNote('Marcado como pago: ' + h.get('quem')); } else { sim.disabled = false; sim.textContent = 'Sim'; showNote('Não marquei (' + lemMotivo() + '). Toca de novo.', true); }
-    } else { const idc = h.get('id'), q = edAgora(); if (await gravaJson(conv === TRAB.arq ? 'menu/edicoes/checklist-trabalho.json' : 'menu/edicoes/checklist.json', d => { d.itens = d.itens || []; edAplica(d.itens, { tipo: 'feito', id: idc, on: true, quando: q }, true); }, 'Lembrete marcado como feito pelo app', { itens: [] })) { if (await resolvido('Sim', sim)) showNote('Marcado como feito.'); } else { sim.disabled = false; sim.textContent = 'Sim'; showNote('Não marquei (' + lemMotivo() + '). Toca de novo.', true); } }
+      const lado = h.get('lado') || 'pagar', cid = h.get('conta') || (lado + '-' + finSlug(h.get('quem'))), vv = finNum(String(h.get('valor') || '').replace(',', '.'));   // grava no contas/financas.json (o LANCAMENTOS.md antigo só é lido)
+      let f = lemFeito(chave); if (!f || !f.id) f = { id: edNovoId(cid), q: edAgora(), resp: 'Sim', mes: finChave(new Date()), em: Date.now() };
+      lemFeitoPoe(chave, f);   // M1 (F11): o id do pagamento nasce uma vez e fica no aparelho ANTES de gravar: repetir (ou reabrir) acha o mesmo lançamento e não soma outro
+      if (!(await gravaJson(FIN_ARQ, d => { d.pagamentos = d.pagamentos || []; const ja = d.pagamentos.find(y => y.id === f.id); if (ja) delete ja.apagado; else edAplica(d.pagamentos, { tipo: 'lanca', item: { id: f.id, conta: cid, mes: f.mes, feito: f.q, valor_feito: vv, nota: 'marcado no lembrete', criado: f.q } }); }, 'Pagamento marcado no lembrete', FIN_MOLDE))) return naoMarquei();
+      f.ok = true; lemFeitoPoe(chave, f);
+      if (await resolvido('Sim', sim, JA_PAGO)) showNote('Marcado como pago: ' + h.get('quem'));
+    } else { const idc = h.get('id'), q = edAgora(); if (!(await gravaJson(conv === TRAB.arq ? 'menu/edicoes/checklist-trabalho.json' : 'menu/edicoes/checklist.json', d => { d.itens = d.itens || []; edAplica(d.itens, { tipo: 'feito', id: idc, on: true, quando: q }, true); }, 'Lembrete marcado como feito pelo app', { itens: [] }))) return naoMarquei(); if (await resolvido('Sim', sim, 'Já marquei como feito')) showNote('Marcado como feito.'); }
   });
-  bt('Não', '', b => resolvido('Não', b)); bt('Ver', '', ver);
+  bt('Não', '', async b => { const f = lemFeito(chave); if (await resolvido('Não', b) && f && f.id) showNote(f.ok ? 'Respondi Não. O pagamento que já tinha entrado continua em Finanças: se foi engano, apaga lá.' : 'Respondi Não. Confere em Finanças se o pagamento da tentativa anterior entrou.', true); }); bt('Ver', '', ver);
   ov.append(card); document.body.append(ov);
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(() => lemCarrega().then(mostraProximoLembrete), 300); });
@@ -6204,14 +6236,14 @@ async function ultimasMidia(c, itensG) {   // prévia das peças atuais da Mídi
 }
 // Ideias (May via Sigma, 07/11/2026): anotar rápido ideia do app, da casa ou de conteúdo; vira pauta pros robôs. Arquivo: m.arq, uma linha por ideia, a mais nova embaixo
 const incertas = () => window.linhasIncertas || (window.linhasIncertas = new Set());   // v834: marca da tentativa (a própria linha, gerada uma vez antes da escada), só neste aparelho; o .md não muda
-async function gravaLinha(arq, linha) {   // acrescenta 1 linha no fim do arquivo do Inst (lê o mais novo com o sha; 409 = alguém gravou junto, tenta de novo)
+async function gravaLinha(arq, linha, repetida) {   // repetida = esta linha já foi tentada antes (mesmo depois de fechar o app): se está no arquivo, não grava de novo. Acrescenta 1 linha no fim do arquivo do Inst (lê o mais novo com o sha; 409 = alguém gravou junto, tenta de novo)
   let enviou = false; gravandoN++; try {
   ultimaFalhaGrava = null;
   for (let t = 0; t < TENTATIVAS; t++) {
     try {
       const r = await api(apiDe(arq)); let atual = '', sha;
       if (r.ok) { const j = await r.json(); sha = j.sha; atual = conteudoSeguro(j); } else if (r.status !== 404) throw erroDe(r.status, { gh: r.gh });   // v816: leitura insegura (arquivo > 1 MB vem sem conteúdo) = não grava
-      if ((enviou || incertas().has(linha, arq)) && jaGravado(atual, [linha], 15)) { incertas().delete(linha, arq); return true; }   // v818/v834: só confere se ESTA tentativa já mandou o PUT (resposta perdida, 4G fraco); duas mensagens iguais mandadas de propósito no mesmo minuto gravam as duas
+      if ((repetida && jaGravado(atual, [linha])) || ((enviou || incertas().has(linha, arq)) && jaGravado(atual, [linha], 15))) { incertas().delete(linha, arq); return true; }   // v818/v834: só confere se ESTA tentativa já mandou o PUT (resposta perdida, 4G fraco); duas mensagens iguais mandadas de propósito no mesmo minuto gravam as duas
       const corpo = { message: 'Ideia nova pelo app', content: b64encode(atual.replace(/\s*$/, '\n') + linha + '\n') }; if (sha) corpo.sha = sha;
       enviou = true; incertas().add(linha, arq);
       const w = await api(apiDe(arq), { method: 'PUT', body: JSON.stringify(corpo) });
