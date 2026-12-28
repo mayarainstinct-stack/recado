@@ -4203,13 +4203,26 @@ new MutationObserver(() => marcaVisto()).observe(document.body, { childList: tru
 document.addEventListener('visibilitychange', () => { if (!document.hidden) marcaVisto(); });
 addEventListener('popstate', () => {   // voltar do navegador (deslizar da borda) = o mesmo voltar do app
   ultimoPop = Date.now();
-  if (fechandoPainel) { fechandoPainel = false; return; }
+  if (fechandoPainel) { fechandoPainel = false; setTimeout(passoCamada, 0); return; }
   if (history.state && history.state.painel && history.state.painel > pilha.length) { fechandoPainel = true; try { history.back(); } catch (e) { fechandoPainel = false; registraErro('voltar: desfazer o deslize pra frente', e); } return; }   // deslize pra FRENTE (direita pra esquerda no iPhone) refazia uma tela antiga e podia cair no Trabalho (May, 10/11/2026): pra frente não vale, desfaz na hora
-  if (painel.hidden || !pilha.length) return;
+  if (painel.hidden) { const topo = !location.hash && camadaDeCima(); if (topo) { voltarNaCamada(topo); setTimeout(passoCamada, 0); } return; }   // F11 B3: popup ou foto sobre a conversa; com hash é a notificação mudando o endereço
+  if (!pilha.length) return;
   { const topo = camadaDeCima();   // v866: com popup ou tela cheia por cima, o voltar fecha só o de cima; a tela de baixo fica (o passo do histórico é refeito)
     if (topo) { try { history.pushState({ painel: pilha.length }, ''); } catch (e) { registraErro('popup: refazer o passo do voltar', e); } voltarNaCamada(topo); return; } }
   pilha.pop(); if (pilha.length) desenhaTela(); else { painelDesce(); painel.hidden = true; painel.classList.remove('tema-diag'); fechouPainel(); }
 });
+// F11 B3: popup ou foto aberta sobre a CONVERSA ganha um passo no histórico (o voltar fecha em vez de sair do app); fechada de outro jeito, o passo sai junto
+function passoCamada() {
+  if (fechandoPainel || !painel.hidden) return;
+  const topo = camadaDeCima(), passo = !!(history.state && history.state.camada);
+  const precisa = !!topo && !['chave-cara', 'emerg', 'saindo', 'sai'].some(c => topo.classList.contains(c));   // essas não fecham pelo voltar
+  try {
+    if (precisa && !passo) history.pushState({ camada: 1 }, '');
+    else if (!topo && passo) { fechandoPainel = true; history.back(); }
+  } catch (e) { fechandoPainel = false; registraErro('voltar: passo do popup', e); }
+}
+new MutationObserver(() => passoCamada()).observe(document.body, { childList: true });
+new MutationObserver(() => passoCamada()).observe(painel, { attributes: true, attributeFilter: ['hidden'] });
 document.addEventListener('input', e => { if (e.target && e.target.dataset) e.target.dataset.escreveu = '1'; }, true);   // o voltar não descarta calado o que ela digitou
 document.getElementById('p-anotar').onclick = () => { const caminho = pilha.map(p => p[0]).filter((x, i) => !(i === 0 && x === 'Menu')).join(' > ') || pTit.textContent; const dest = destinoNota(); recadoPop(caminho, nomeRobo(dest), (GRUPO[dest] || {}).cor); };   // o lápis vale em toda tela filha, com o caminho (ex.: Saúde > Perguntas pro médico); no Trabalho vai pra caixas/trabalho.md
 { let bx = null, by = 0;   // arrastar da borda esquerda pra direita = voltar, igual o iPhone
