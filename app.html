@@ -8452,7 +8452,7 @@ function abreFinancas(m) {
     const cartaoAnual = (x, carne) => {
       const l = elD('button', 'fn-lin anual'), meio = elD('div', 'fn-cmeio'); l.type = 'button'; const situ = elD('small', ''); situ.append(elD('span', 'fn-st s-vencer', 'Anual'), (x.mes ? ' · vence em ' + x.mes : '') + (x.nota ? ' · ' + x.nota : ''));
       meio.append(elD('strong', '', x.nome), situ);
-      if (carne) { const vd = elD('div', 'fn-vd'); vd.append(icone2(icoDe(x, false)), elD('b', '', x.mes ? String(x.mes).slice(0, 3) : '—')); l.classList.add('carne', 's-vencer'); l.append(vd, elD('i', 'fn-ckv'), meio, elD('div', 'fn-val', '—')); } else l.append(elD('i', 'fn-ckv'), icone2(icoDe(x, false)), meio, elD('div', 'fn-val', '—'));
+      if (carne) { const vd = elD('div', 'fn-vd'); vd.append(icone2(icoDe(x, false)), x.mes ? elD('b', '', String(x.mes).slice(0, 3)) : elD('small', '', 'sem mês')); l.classList.add('carne', 's-vencer'); l.append(vd, elD('i', 'fn-ckv'), meio, elD('div', 'fn-val sem', 'sem valor')); } else l.append(elD('i', 'fn-ckv'), icone2(icoDe(x, false)), meio, elD('div', 'fn-val sem', 'sem valor'));
       l.onclick = () => editaConta(x); return l;
     };
     const tabela = (rows, opc) => {   // as linhas numa folha só, com cabeçalho e total quando for a lista inteira
@@ -8581,8 +8581,8 @@ function abreFinancas(m) {
           aoSalvar: async v => { const d = +v.dia; if (!(d >= 1 && d <= 31 && d === Math.round(d))) throw { avisa: 'O dia precisa ser um número de 1 a 31.' }; if (!(finNum(v.valor) > 0)) throw { avisa: 'Falta o valor que entra, maior que zero.' }; if (semDia) { await Ec.edita(semDia.id, { nome: v.nome, valor: v.valor, dia: d }); repinta(); } else if (await Ec.lanca({ tipo: 'entrada', nome: v.nome, valor: v.valor, dia: d }, 'Entrada nova pelo app')) { repinta(); showNote('Guardado: ' + v.nome); } } });
       }
       ini.append(dia);
-      const pil = elD('div', 'fu-pilulas'); [['Você deve', sd, 3, 'pag'], ['Te devem', sr, 2, 'rec']].forEach(([t, v, i, cl]) => { const b = elD('button', 'fu-pil ' + cl); b.type = 'button'; b.append(elD('span', '', t), elD('b', '', reaisFin(v))); b.onclick = () => vaiAba(i, true); pil.append(b); }); ini.append(pil);
-      const prox = I.aPagar.slice(0, 3).map(cartao); const proxEl = prox.length ? tabela(prox, { solta: true }) : elD('p', 'fu-vazio', 'Nada pra pagar este mês.');
+      const pil = elD('div', 'fu-pilulas'); [['Você deve', sd, 3, 'pag'], ['Te devem', sr, 2, 'rec']].forEach(([t, v, i, cl]) => { const b = elD('button', 'fu-pil ' + cl); b.type = 'button'; b.append(elD('span', '', t), elD('b', '', finR(v))); b.onclick = () => vaiAba(i, true); pil.append(b); }); ini.append(pil);
+      const prox = I.aPagar.slice(0, 3).map(x => cartao(x)); const proxEl = prox.length ? tabela(prox, { solta: true }) : elD('p', 'fu-vazio', 'Nada pra pagar este mês.');
       const todas = elD('button', 'fn-todas', 'Ver todas as contas'); todas.type = 'button'; todas.append(elD('i', '', '→')); todas.onclick = () => vaiAba(1, true);
       ini.append(secao('Próximas contas', null, null, [proxEl]), todas);
       // ---- Contas (#467 fase 2, modelo da May 24/11/2026): mês por seta ou gesto só na faixa do mês, abas Todas/Pagas/Pendentes/A vencer/Atrasadas/Recorrentes, cartão com ícone do tipo e selo
@@ -8618,10 +8618,10 @@ function abreFinancas(m) {
       // ---- Receber (fase 3): o que entra no mês e quem te deve
       const rec = I.its.filter(x => x.lado === 'receber'), recP = rec.filter(x => x.tipo === 'p').sort((x, y) => !!x.pago - !!y.pago || x.quando - y.quando), recF = rec.filter(x => x.tipo === 'f'), rh = elD('div', 'fu-heroi fn-rec-heroi');
       rh.append(elD('span', '', I.aRec.length ? 'Pra receber no mês' : 'Tudo recebido este mês'), elD('b', '', '+ ' + reaisFin(I.resumo.aReceber)), elD('small', '', 'Já entrou ' + reaisFin(I.resumo.entrou) + ' este mês'));
-      const lr = recP.length ? tabela(recP.map(cartao)) : elD('p', 'fu-vazio', 'Ninguém te paga este mês.');
+      const lr = recP.length ? tabela(recP.map(x => cartao(x))) : elD('p', 'fu-vazio', 'Ninguém te paga este mês.');
       pag.receber.append(rh, lr);
       const s2 = secao('Te devem', reaisFin(sr), null, devem.length ? porPessoa(devem, 'receber') : [elD('p', 'fu-vazio', 'Ninguém te deve.')]); s2.classList.add('fu-sec-devem'); pag.receber.append(s2);
-      const oe = recF.length ? tabela(recF.map(cartao), { solta: true }) : elD('p', 'fu-vazio', 'Nenhuma outra entrada neste mês.');
+      const oe = recF.length ? tabela(recF.map(x => cartao(x)), { solta: true }) : elD('p', 'fu-vazio', 'Nenhuma outra entrada neste mês.');
       const addR = elD('button', 'fn-add rec'); addR.type = 'button'; addR.append(elD('i', '', '+'), elD('span', '', 'Adicionar recebimento')); addR.onclick = () => novaConta(['receber', 'entrada'], 'O que vai entrar?');
       pag.receber.append(secao('Outras entradas', recF.length ? '+ ' + reaisFin(recF.reduce((n, x) => n + finNum(x.pago && x.pago.valor !== '' ? x.pago.valor : x.valor), 0)) : null, null, [oe]), addR);
       // ---- Metas (fase 4): as dívidas por credor
