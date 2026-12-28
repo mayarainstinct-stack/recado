@@ -13429,7 +13429,7 @@ function abreZoom(src, path, listaFotos) {   // listaFotos: as fotos do álbum (
   im.addEventListener('error', () => {
     zera(); falhou = true; im.style.visibility = 'hidden';
     registraErro('foto: visor', 'a foto não abriu: ' + (path || (lista && lista[i]) || String(src).slice(0, 60)) + ' · ' + (navigator.onLine === false ? 'sem internet' : 'com internet') + ' · origem ' + String(im.src).slice(0, 5));
-    fixo = navigator.onLine === false ? 'Sem internet: a foto não carregou. Feche e abra de novo quando voltar.' : 'Esta foto não abriu: o arquivo pode estar estragado ou em um formato que o aparelho não lê.';
+    fixo = navigator.onLine === false ? 'Sem internet: a foto não carregou. Quando a internet voltar, feche e abra a foto de novo.' : 'Esta foto não abriu: o arquivo pode estar estragado ou em um formato que o aparelho não lê.';
     salvar.disabled = true; aviso(fixo);
   });
   const gira = () => { zera(); palco.scrollTop = 0; classifica(); };   // girar o aparelho zera o zoom
@@ -13490,7 +13490,7 @@ function abreZoom(src, path, listaFotos) {   // listaFotos: as fotos do álbum (
   ['gesturestart', 'gesturechange', 'gestureend'].forEach(n => z.addEventListener(n, e => e.preventDefault()));   // Safari: a pinça não amplia a página
   z.addEventListener('touchstart', e => {
     const um = e.touches.length === 1;
-    if (um) { dedos = false; segundo = !!toqueAnt && Date.now() - toqueAnt.t < 320; clearTimeout(fechaT); } else { dedos = true; esqueceToque(); im.style.transform = ''; }
+    if (um) { dedos = false; segundo = !!toqueAnt && Date.now() - toqueAnt.t < 320; clearTimeout(fechaT); } else { dedos = true; esqueceToque(); if (!v) im.style.transform = ''; }
     interrompe();
     t0 = um && !v ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null; horiz = null;
     baseia(e.touches);
@@ -13551,7 +13551,7 @@ function abreZoom(src, path, listaFotos) {   // listaFotos: as fotos do álbum (
   palco.addEventListener('pointerdown', e => {
     if (e.pointerType !== 'mouse' || e.button || !v) return; e.preventDefault(); interrompe(); if (!v) return;
     const cru = zoomSolta(v, base, tela), x0 = e.clientX, y0 = e.clientY; let andou = false;
-    const move = ev => { if (!v || (!andou && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 4)) return; andou = true; v = zoomPrende({ s: cru.s, x: cru.x + ev.clientX - x0, y: cru.y + ev.clientY - y0 }, base, tela, ZOOM_FOLGA); desenha(); };
+    const move = ev => { if (!ev.buttons) return fim(); if (!v || (!andou && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 4)) return; andou = true; v = zoomPrende({ s: cru.s, x: cru.x + ev.clientX - x0, y: cru.y + ev.clientY - y0 }, base, tela, ZOOM_FOLGA); desenha(); };
     const fim = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', fim); removeEventListener('pointercancel', fim); if (andou) marcaSw(); if (v) pousa(zoomFim(v, max, meioTela(), base, tela, rola())); };
     addEventListener('pointermove', move); addEventListener('pointerup', fim); addEventListener('pointercancel', fim);
   });
@@ -13742,6 +13742,7 @@ async function guardaFotoOffline(path) {   // direto pro aparelho, sem criar lin
 const copiaSaude = () => { try { return JSON.parse(store.get('saude-copia') || 'null'); } catch (e) { registraErro('cópia sem internet: ler a situação', e); return null; } };
 const marcaCopiaSaude = (faltam, motivo) => { store.set('saude-copia', faltam > 0 ? JSON.stringify({ n: faltam, motivo }) : ''); pintaAvisoSaude(); };
 let guardandoSaude = null;
+const FORA_DA_COPIA = new Set();   // imagem grande demais pra cópia: baixada e registrada uma vez, não a cada 15 min
 function guardaSaude() {   // uma por vez (abertura, rede voltou e relógio de 15 min podem coincidir); aproveita para subir anotação parada
   consSobeTudo();
   return guardandoSaude || (guardandoSaude = baixaSaude().finally(() => { guardandoSaude = null; pintaAvisoSaude(); }));
@@ -13767,7 +13768,7 @@ async function baixaSaude() {
     coleta(m => m.estilo !== 'saude'); await le();
     if (!('caches' in window)) { marcaCopiaSaude(semArqSaude + daSaude.size, 'navegador'); return; }
     const falta = [];
-    for (const f of new Set([...daSaude, ...fotos, ...depois])) if (!(await temFoto(f))) falta.push(f);   // só o que ainda não está no aparelho; da Saúde primeiro, com as páginas de laudo no fim dela
+    for (const f of new Set([...daSaude, ...fotos, ...depois])) if (!FORA_DA_COPIA.has(f) && !(await temFoto(f))) falta.push(f);   // só o que ainda não está no aparelho; da Saúde primeiro, com as páginas de laudo no fim dela
     let resta = semArqSaude + falta.filter(f => daSaude.has(f)).length, seguidas = 0, motivo = '';
     const menos = f => { if (daSaude.has(f)) resta--; };
     marcaCopiaSaude(resta, 'baixando');
@@ -13777,6 +13778,7 @@ async function baixaSaude() {
       catch (e) {
         if (e && e.status === 404) { menos(f); continue; }   // foto já apagada
         registraErro('cópia sem internet: foto ' + f, e, e && e.status);
+        if (e && e.grande) { FORA_DA_COPIA.add(f); menos(f); continue; }   // sinal melhor não resolve: não entra na contagem do aviso
         if (e && e.name === 'QuotaExceededError') { motivo = 'espaco'; break; }
         motivo = 'rede';
         if (e && (e.limite || e.status === 401 || e.status === 403) || ++seguidas >= 3) break;
