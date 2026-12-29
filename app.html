@@ -5263,7 +5263,7 @@ function dpDesempenho(p, dados) {
   const b = dpBloco('Desempenho', 'uso do computador', [m ? dpMedEm(p) : '', p.uso && p.uso.atualizado ? 'Coleta contínua de ' + p.uso.atualizado : ''].filter(Boolean).join(' · '));
   if (!m && !p.uso) { b.append(elD('p', 'dp-vazio', 'Indisponível: ' + dpMotivoSemDado(p) + '.')); return b; }
   const w = elD('div', 'dp-mets dp-mets-g');
-  if (c) { const met = dpMetrica('Uso da CPU', c.v + '%', 'média do dia ' + c.dia + ', não é o uso de agora', dpBarra(c.v, c.v > 90 ? 'ruim' : c.v > 70 ? 'atencao' : 'ok')); w.append(met); }
+  if (c) { const met = dpMetrica('Uso da CPU', c.v + '%', 'Média do dia ' + c.dia + ', não é o uso de agora', dpBarra(c.v, c.v > 90 ? 'ruim' : c.v > 70 ? 'atencao' : 'ok')); w.append(met); }
   else w.append(dpIndispMet('Uso da CPU', p.uso ? 'a coleta contínua ainda não mediu o uso' : dpMotivoArq(p, 'uso')));
   if (m && m.ram_gb && m.ram_livre_gb != null) { const u = (m.ram_gb - m.ram_livre_gb) / m.ram_gb * 100; w.append(dpMetrica('Uso da memória RAM', dpN(u, 0) + '% em uso', dpN(m.ram_livre_gb) + ' GB livres de ' + dpN(m.ram_gb) + ' GB na hora da medição', dpBarra(u, u > 90 ? 'ruim' : u > 80 ? 'atencao' : 'ok'))); }
   else w.append(dpIndispMet('Uso da memória RAM', m ? dpNT(p, ['ram_gb', 'ram_livre_gb'], 'a medição não trouxe a memória') : dpMotivoArq(p, 'med')));
@@ -8481,7 +8481,7 @@ function abreIdeias(m) {
         mot.hidden = true; ops.insertBefore(mot, rb);
       }
       const daColuna = t !== 'feitos' ? daTela(t).filter(x => x.estado === p.estado) : [];
-      if (daColuna.length && daColuna[0] !== p) botao('Mais urgente: pro topo', '', () => { fecha(); const cols = colsDe(t); cols[p.estado] = [p.id, ...cols[p.estado].filter(x => x !== p.id)]; salvaOrdem(cols); pinta(); });
+      if (daColuna.length && daColuna[0] !== p && !foraConta(p)) botao('Mais urgente: pro topo', '', () => { fecha(); const cols = colsDe(t); cols[p.estado] = [p.id, ...cols[p.estado].filter(x => x !== p.id)]; salvaOrdem(cols); pinta(); });
       if (ops.children.length) cp.append(ops);
       const links = elD('div', 'ed-links'), lk = (rot, fn) => { const b = elD('button', 'ed-link', rot); b.type = 'button'; b.onclick = () => { fecha(); fn(); }; links.append(b); };
       lk('Editar', () => editaTarefa(p)); if (p.estado !== 'concluido') lk('Marcar como feita', () => muda(p, 'concluido', { feito: agoraBr(), feitoPor: 'may' })); else lk('Desmarcar', () => muda(p, 'esperando', { feito: '' })); lk('Apagar', () => apagaTarefa(p));
@@ -8524,7 +8524,7 @@ function abreIdeias(m) {
       const aplica = dd => {
         let k = Math.min(...dd.postits.filter(x => x.estado !== 'concluido').map(x => x.ordem), 1);
         Object.keys(cols).forEach(e => (cols[e] || []).forEach(id => { const x = dd.postits.find(y => y.id === id); if (!x || x.estado === 'concluido') return; if (id === movido) x.estado = e; else if (x.estado !== e) return; x.ordem = k++; }));   // M3 (28/12): só o cartão arrastado muda de estado; os outros só ganham ordem, e só se no arquivo ainda estão nessa coluna (antes regravava o estado de todos com o que a tela tinha e desfazia o que o robô moveu)
-        if (movido) Object.values(cols).forEach(ids => { const i = ids.indexOf(movido); if (i < 0) return; const viz = dd.postits.find(y => y.id === (ids[i - 1] || ids[i + 1])), x = dd.postits.find(y => y.id === movido); if (viz && x) { x.prioridade = viz.prioridade || 3; x.prioridadeNome = NOMEP[x.prioridade]; } });
+        if (movido) Object.values(cols).forEach(ids => { const i = ids.indexOf(movido); if (i < 0) return; const x = dd.postits.find(y => y.id === movido), viz = x && [ids[i - 1], ids[i + 1]].map(id => dd.postits.find(y => y.id === id)).find(v => v && !foraConta(v) === !foraConta(x)); if (viz && x) { x.prioridade = viz.prioridade || 3; x.prioridadeNome = NOMEP[x.prioridade]; } });
       };
       aplica(d);
       if (!(await gravaJson(arq, dd => { if (movido) achou(dd.postits.find(y => y.id === movido)); aplica(dd); }, 'Quadro: May mudou a ordem ou a coluna pelo app'))) voltaT(fotos);   // M1/M4
@@ -8575,7 +8575,7 @@ function abreIdeias(m) {
       else { const lista = feitos().filter(dele); if (!lista.length) q.append(elD('p', 'p-nota', 'Nada concluído ainda: tudo passa pela revisão do Sigma antes.')); lista.forEach((p, k) => q.append(postit(p, k))); }
       tr.append(q); if (aba === 'quadro') tr.append(soltas());
       q.addEventListener('click', e => { const el = e.target.closest('.ie-post'); if (!el || q.dataset.arrastou) return; const p = d.postits.find(x => x.id === el.dataset.id); if (p) detalhe(p); });
-      if (TELAS[aba] && filtroIe === 'todos') arrastaPostits(q, (cols, movido) => { salvaOrdem(cols, movido); }, () => { if (pintaDepois) pinta(); });   // v843: com filtro ligado não arrasta (a ordem gravada seria só a dos que aparecem)
+      if (TELAS[aba] && filtroIe === 'todos') arrastaPostits(q, (cols, movido) => { salvaOrdem(cols, movido); }, () => { setTimeout(pinta, 270); });   // v875: soltou = redesenha depois da animação (conta, selo e lugar de UM DIA/ROTINA certos; antes o número da coluna contava todos) · v843: com filtro ligado não arrasta (a ordem gravada seria só a dos que aparecem)
     };
     pinta();
     arrastaAbas(tr, () => abas.findIndex(a => a[0] === aba), i => { aba = abas[i][0]; pinta(); }, abas.length);
@@ -8584,8 +8584,8 @@ function abreIdeias(m) {
       const mm = t.match(/@(\w+)/g) || [], dono = (mm.map(x => x.slice(1).toLowerCase()).find(x => ROBOS_IE.includes(x))) || '';
       const dt = new Date(), quando = String(dt.getDate()).padStart(2, '0') + '/' + String(dt.getMonth() + 1).padStart(2, '0') + '/' + dt.getFullYear() + ' ' + String(dt.getHours()).padStart(2, '0') + ':' + String(dt.getMinutes()).padStart(2, '0');
       const cid = cidNovo(), novo = dd => { const ja = dd.postits.find(x => x.cid === cid); if (ja) return ja; const n = Math.max(0, ...dd.postits.map(x => parseInt(x.id, 10) || 0)) + 1, ord = Math.max(0, ...dd.postits.map(x => x.ordem)) + 1; const p = { id: String(n), texto: t, quando, estado: 'esperando', dono, ordem: ord, nota: '', categoria: '', assunto: '', prioridade: 3, prioridadeNome: 'normal', cid }; dd.postits.push(p); return p; };
-      ta.value = ''; ta.style.height = ''; novo(d); if (aba !== 'quadro') { aba = 'quadro'; pinta(); entraDoLado(tr, -1); } else pinta();
-      const ult = tr.querySelector('.ie-col[data-estado="esperando"] .ie-lista')?.lastElementChild; if (ult) { ult.scrollIntoView({ block: 'nearest' }); if (ult.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) ult.animate([{ transform: 'translateY(40px) rotate(-6deg) scale(.9)', opacity: 0 }, { transform: 'rotate(' + ult.dataset.r + 'deg)', opacity: 1 }], { duration: 320, easing: 'cubic-bezier(.2,.9,.3,1.2)' }); }
+      ta.value = ''; ta.style.height = ''; const pNovo = novo(d); if (aba !== 'quadro') { aba = 'quadro'; pinta(); entraDoLado(tr, -1); } else pinta();
+      const ult = [...tr.querySelectorAll('.ie-post')].find(x => x.dataset.id === pNovo.id); if (ult) { ult.scrollIntoView({ block: 'nearest' }); if (ult.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) ult.animate([{ transform: 'translateY(40px) rotate(-6deg) scale(.9)', opacity: 0 }, { transform: 'rotate(' + ult.dataset.r + 'deg)', opacity: 1 }], { duration: 320, easing: 'cubic-bezier(.2,.9,.3,1.2)' }); }
       const ok = await gravaJson(arq, dd => { novo(dd); }, 'Pedido novo da May pelo app');
       if (!ok) { d.postits = d.postits.filter(x => x.cid !== cid); pinta(); const tela = ieCampo.get(arq), alvo = c.isConnected ? ta : tela && tela.isConnected ? tela : null; showNote(msgGrava('pregar o post-it') + (alvo ? '' : ' O texto volta quando abrir o Quadro.'), true); if (alvo) { alvo.value = alvo.value.trim() ? t + '\n' + alvo.value : t; alvo.style.height = 'auto'; alvo.style.height = Math.min(110, alvo.scrollHeight) + 'px'; } else ieRasc.set(arq, ieRasc.has(arq) ? ieRasc.get(arq) + '\n' + t : t); } else { d = ok; showNote(dono ? 'Post-it pro ' + GRUPO[dono].nome.replace(/\s*\(.*\)$/, '') : 'Post-it pregado: o Sigma dá o dono'); }
     };
@@ -8627,7 +8627,7 @@ function arrastaPostits(q, salva, soltou) {
     const e1 = el; el = null; q.querySelectorAll('.ie-col').forEach(c => c.classList.remove('alvo'));
     e1.classList.remove('pegando'); e1.style.transition = 'transform .25s cubic-bezier(.2,.8,.2,1), box-shadow .2s'; e1.style.transform = ''; setTimeout(() => { e1.style.transition = ''; }, 260);
     q.dataset.arrastou = '1'; setTimeout(() => { delete q.dataset.arrastou; }, 80);
-    q.querySelectorAll('.ie-col').forEach(c => { const ps = c.querySelectorAll('.ie-post'); c.querySelector('.ie-conta').textContent = ps.length; ps.forEach((x, k) => { const gi = [-1.2, .8, -.5, 1.1, -.9, .6][k % 6]; x.dataset.r = gi; x.style.setProperty('--r', gi + 'deg'); }); });
+    q.querySelectorAll('.ie-col').forEach(c => { const ps = c.querySelectorAll('.ie-post'); ps.forEach((x, k) => { const gi = [-1.2, .8, -.5, 1.1, -.9, .6][k % 6]; x.dataset.r = gi; x.style.setProperty('--r', gi + 'deg'); }); });
     if (mudou) { const cols = {}; q.querySelectorAll('.ie-col').forEach(c => { cols[c.dataset.estado] = [...c.querySelectorAll('.ie-post')].map(x => x.dataset.id); }); salva(cols, e1.dataset.id); }
     if (soltou) soltou();
   };
