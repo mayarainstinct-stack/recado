@@ -3,6 +3,7 @@
 Saiu do sw.js em 28/12/2026 para o navegador não baixar o histórico a cada conferência de versão. A cada publicação, a linha nova entra no TOPO do bloco abaixo.
 
 ```js
+// v869 App mais leve: o Menu pinta na hora com a cópia do aparelho; desenhos dos troféus em arte/trofeus.js (lidos quando um troféu vai aparecer); Geral sem o desfoque atrás da caixa; troca de telas sem copiar tela pesada; app 2026-12-29.869, 29/12/2026.
 // v865 Procurar na conversa (lupa no topo); agenda e datas com seletor de dia; Responder no menu do balão; campos sem zoom no iPhone; app abre mais leve; avisos com a causa; app 2026-12-28.865, 28/12/2026.
 // v864 Registro de erros: só a marca de enviado não caber não gera relato a mais; linha estragada no registro não derruba mais o relato; app 2026-12-28.864, 28/12/2026.
 // v863 Revisão geral: valor com centavos em Finanças, gravações que falhavam caladas, formulários que perdiam o texto, Viagens e Obra na virada do ano, avisos com a causa e 'Abrir de novo'; app 2026-12-28.863, 28/12/2026.
