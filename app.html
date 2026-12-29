@@ -7193,16 +7193,43 @@ function voltaSo(atual, antes, depois) {
       if (!navigator.mediaDevices || !window.MediaRecorder) { showNote('Este navegador não grava áudio. Abre pelo ícone da tela de início.', true); return; }
       let stream; try { stream = await pegaMic(); } catch (e) { soltaMicStream(); showNote(e && e.name === 'NotAllowedError' ? 'Sem acesso ao microfone. Libera em Ajustes → Apps → Safari → Microfone (Permitir).' : 'Microfone não abriu (' + ((e && e.name) || 'erro') + ').', true); return; }
       const tipo = tipoAudio(), segs = [], miolo = elD('div', 'tm-gp-miolo'); let p;
-      let rec = null, partes = [], pausado = false, acum = 0, t0 = Date.now(), relogio = null, url = '', fim = null, feito = 0; const durs = [], urlsP = [];   // P5-15: durs = duração de cada parte (pelo relógio da tela)
-      const fecha = () => { clearInterval(relogio); if (rec && rec.state !== 'inactive') { rec.onstop = null; try { rec.stop(); } catch (e) {} } soltaMicStream(); if (url) URL.revokeObjectURL(url); urlsP.forEach(u => URL.revokeObjectURL(u)); p.fecha(); };
+      let rec = null, fechado = false, pausado = false, acum = 0, t0 = Date.now(), relogio = null, url = '', fim = null, feito = 0; const durs = [], urlsP = [];   // P5-15: durs = duração de cada parte (pelo relógio da tela)
+      const fecha = () => { fechado = true; clearInterval(relogio); if (rec && rec.state !== 'inactive') { try { rec.stop(); } catch (e) {} } soltaMicStream(); if (url) URL.revokeObjectURL(url); urlsP.forEach(u => URL.revokeObjectURL(u)); p.fecha(); };
       const descarta = () => pergunta(fim || urlsP.length ? 'Descartar esta gravação?' : 'Parar e descartar a gravação?', 'Descartar', fecha);
-      const novoRec = () => { partes = []; rec = new MediaRecorder(stream, tipo ? { mimeType: tipo } : undefined); rec.ondataavailable = e => { if (e.data.size) partes.push(e.data); }; rec.start(1000); };
-      const fimSeg = () => new Promise(ok => { const r = rec; r.onstop = () => { segs.push(new Blob(partes, { type: r.mimeType || tipo || 'audio/mp4' })); durs.push(Math.max(0, Math.round((acum - feito) / 1000))); feito = acum; ok(); }; r.stop(); });
+      const novoRec = () => {   // cada gravador tem os próprios pedaços e vira UMA parte, no onstop: pedido por ela (fimSeg) ou sozinho (microfone cortado: ligação, troca de app)
+        const meus = [], r = new MediaRecorder(stream, tipo ? { mimeType: tipo } : undefined); let pronto, causa = '';
+        r.acabou = new Promise(ok => { pronto = ok; });
+        r.ondataavailable = e => { if (e.data.size) meus.push(e.data); };
+        r.onerror = ev => { const er = ev && ev.error; causa = (er && (er.name || er.message)) || 'erro sem nome'; };
+        r.onstop = () => {
+          if (r.guardada) return; r.guardada = true; if (fechado) return pronto();   // descartou ou fechou: nada de parte nem aviso
+          const sozinho = !r.pedido; if (sozinho && !pausado) { acum += Date.now() - t0; pausado = true; }
+          if (meus.length) { segs.push(new Blob(meus, { type: r.mimeType || tipo || 'audio/mp4' })); durs.push(Math.max(0, Math.round((acum - feito) / 1000))); } feito = acum;
+          if (sozinho) {
+            registraErro('música: o gravador de ideia parou sozinho', (causa || 'sem erro do gravador') + ' · microfone ' + (stream.getAudioTracks().map(t => t.readyState).join(',') || 'sem faixa') + ' · app ' + (document.visibilityState || '?') + ' · ' + Math.round(acum / 1000) + ' s · ' + meus.length + ' pedaços guardados');
+            soltaMicStream(); showNote(segs.length ? 'O microfone foi cortado. O que gravou até aqui está guardado: toca em Parar e ouvir ou Continuar.' : 'O microfone foi cortado antes de gravar. Toca em Continuar.', true); desenhaGrav();
+          }
+          pronto();
+        };
+        r.start(1000); rec = r;
+      };
+      const fimSeg = () => { const r = rec; if (r.guardada) return r.acabou;
+        if (r.state !== 'inactive') { r.pedido = true; try { r.stop(); } catch (e) { registraErro('música: parar o gravador de ideia', ((e && (e.name || e.message)) || e) + ' · estado ' + r.state); } }
+        setTimeout(r.onstop, 3000);   // o "stop" que nunca vem não prende a tela: guarda o que já chegou (só roda uma vez)
+        return r.acabou; };
       const seg = () => Math.floor((acum + (pausado ? 0 : Date.now() - t0)) / 1000);
       const desenhaGrav = () => {
         const tm = elD('div', 'tm-gp-tempo' + (pausado ? ' pausa' : ''), mmss(seg())), st = elD('small', 'tm-gp-st', pausado ? 'Pausado' : 'Gravando'), ops = elD('div', 'tm-gp-ops'), pa = elD('button', 'tm-gp-bt', pausado ? 'Continuar' : 'Pausar'), pr = elD('button', 'tm-gp-bt rec', 'Parar e ouvir'); pa.type = pr.type = 'button';
-        pa.onclick = async () => { pa.disabled = true; if (!pausado) { acum += Date.now() - t0; pausado = true; try { rec.pause(); if (rec.state !== 'paused') throw 0; } catch (e) { if (rec.state !== 'inactive') await fimSeg(); } } else { t0 = Date.now(); pausado = false; if (rec.state === 'inactive') novoRec(); else try { rec.resume(); if (rec.state !== 'recording') throw 0; } catch (e) { await fimSeg(); novoRec(); } } desenhaGrav(); };
-        pr.onclick = async () => { pr.disabled = pa.disabled = true; clearInterval(relogio); if (!pausado) { acum += Date.now() - t0; pausado = true; } if (rec.state !== 'inactive') await fimSeg(); soltaMicStream(); const dur = Math.round(acum / 1000); let blob = segs[0];
+        pa.onclick = async () => { pa.disabled = true;
+          if (!pausado) { acum += Date.now() - t0; pausado = true; try { rec.pause(); if (rec.state !== 'paused') throw 0; } catch (e) { await fimSeg(); } }
+          else {
+            let segue = false; if (!rec.guardada && rec.state !== 'inactive') try { rec.resume(); segue = rec.state === 'recording'; } catch (e) {}
+            if (segue) { t0 = Date.now(); pausado = false; }
+            else { pr.disabled = true; await fimSeg(); if (fechado) return;   // o gravador morreu: parte nova, com o microfone pedido de novo (o antigo pode ter sido cortado)
+              try { stream = await pegaMic(); if (fechado) return soltaMicStream(); novoRec(); t0 = Date.now(); pausado = false; } catch (e) { if (fechado) return; soltaMicStream(); registraErro('música: continuar a gravação de ideia', ((e && (e.name || e.message)) || e) + ' · ' + segs.length + ' partes guardadas'); showNote('O microfone não voltou (' + ((e && e.name) || 'erro') + '). O que já gravou está guardado: toca em Parar e ouvir.', true); } }
+          }
+          desenhaGrav(); };
+        pr.onclick = async () => { pr.disabled = pa.disabled = true; clearInterval(relogio); if (!pausado) { acum += Date.now() - t0; pausado = true; } await fimSeg(); if (fechado) return; soltaMicStream(); const dur = Math.round(acum / 1000); let blob = segs[0];
           if (segs.length > 1) { st.textContent = 'Juntando as partes…'; try { blob = await juntaWav(segs); } catch (e) { blob = null; registraErro('música: juntar as partes da gravação', segs.length + ' partes (' + segs.map(s => tam(s.size) + ' ' + (s.type || 'sem tipo')).join(', ') + '): ' + ((e && (e.name || e.message)) || 'erro'), 'juntar'); } }
           if (!blob) { desenhaPartes(); return; } if (blob.size < 1500) { showNote('Áudio curto demais.', true); fecha(); return; } fim = { blob, dur }; desenhaOuvir(); };
         ops.append(pa, pr); miolo.replaceChildren(elD('div', 'pp-perg', 'Gravar ideia'), elD('i', 'tm-gp-ponto' + (pausado ? ' pausa' : '')), tm, st, ops);
