@@ -11965,13 +11965,13 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
         const nome = n.charAt(0).toLocaleUpperCase('pt-BR') + n.slice(1), todos = rlProjetos();
         if (todos.some(x => !x.apagado && chave(x.titulo) === chave(nome))) { msg.textContent = 'Já tem um projeto com esse nome.'; inp.focus(); return; }
         let id = chave(nome) || 'projeto', k = 2; while (todos.some(x => x.id === id)) id = (chave(nome) || 'projeto') + '-' + k++;
-        sim.disabled = true; sim.textContent = 'Criando...';
+        delete sim.dataset.sair; sim.disabled = true; sim.textContent = 'Criando...';
         const d = new Date(), hoje = pad(d.getDate()) + '/' + pad(d.getMonth() + 1) + '/' + d.getFullYear();
         const nv = await gravaJson(RM_ARQ, dd => { dd.projetos = dd.projetos || []; if (!dd.projetos.some(x => x.id === id)) dd.projetos.push({ id, titulo: nome, data: hoje, criado: edAgora(), ...(RL_TIPO[rlAbaAt()] !== 'reel' ? { tipo: RL_TIPO[rlAbaAt()] } : {}) }); }, 'Reels: projeto novo ' + id + ' pelo app', { decisoes: {} });
         if (!nv) { sim.disabled = false; sim.textContent = 'Criar'; showNote(msgGrava('criar o projeto'), true); return; }
-        RM = nv; p.fecha(); rlMonta();
+        RM = nv; const esperava = p.fecha(); rlMonta();   // false = ela já tinha fechado no "Agora não": o projeto não abre sozinho
         rlAvisa('Hermes', 'Projeto novo no Estúdio de criação: "' + nome + '" (id ' + id + '), ainda sem vídeo. Quando tiver o vídeo, cria no reels.json com esse MESMO id que o app junta os dois.');
-        const pn = rlProjetos().find(x => x.id === id); if (pn && grade.isConnected) rlAbre(pn);
+        const pn = rlProjetos().find(x => x.id === id); if (esperava && pn && grade.isConnected) rlAbre(pn);
       });
       inp.onkeydown = e => { if (e.key === 'Enter') sim.click(); }; inp.oninput = () => { msg.textContent = ''; };
       ops.style.marginTop = '16px'; ops.append(bt('pp-op volta-nao', 'Agora não', () => rlSaiIndo(sim, () => p.fecha())), sim); p = abrePopup({ titulo: 'Projeto novo', corpo: [inp, msg, ops], tema: 'rl-pop', x: false, teclado: false, sujo: () => !!inp.value.trim(), trava: m => m === 'fora' && !!inp.value.trim() }); p.ov.style.setProperty('--c', '#D6245F'); rlTema(p.ov); inp.focus();   // D1 (28/12): com algo escrito o toque fora não fecha (o "Agora não" descarta)
@@ -12063,7 +12063,7 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
     };
     const rlAjuste = (p, t, repinta) => {
       const ops = elD('div', 'pp-ops'), ta = elD('textarea', 'rl-ta'); let pp; ta.placeholder = 'Ex.: música mais baixa na fala, trocar a capa'; ta.setAttribute('aria-label', 'O que ajustar'); const msg = elD('small', 'rl-novo-msg'); msg.setAttribute('role', 'alert');
-      const sim = bt('pp-op rec', 'Mandar', async () => { const n = ta.value.trim().replace(/\s+/g, ' '); if (!n) { ta.focus(); return; } if (sim.disabled) return; sim.disabled = true; sim.textContent = 'Mandando...'; msg.textContent = '';
+      const sim = bt('pp-op rec', 'Mandar', async () => { const n = ta.value.trim().replace(/\s+/g, ' '); if (!n) { ta.focus(); return; } if (sim.disabled) return; delete sim.dataset.sair; sim.disabled = true; sim.textContent = 'Mandando...'; msg.textContent = '';
         if (await rlGrava(p, t, { status: 'ajuste', quando: edAgora(), nota: n }, repinta)) { pp.fecha(); return; }
         sim.disabled = false; sim.textContent = 'Mandar'; msg.textContent = msgGrava('guardar a decisão') + ' O que você escreveu continua aqui.'; });   // M1 (F12): o popup só fecha com a decisão gravada
       ops.style.marginTop = '16px'; ops.append(bt('pp-op volta-nao', 'Agora não', () => rlSaiIndo(sim, () => pp.fecha())), sim); pp = abrePopup({ titulo: 'O que ajustar?', corpo: [ta, msg, ops], tema: 'rl-pop', x: false, teclado: false, sujo: () => !!ta.value.trim(), trava: m => m === 'fora' && !!ta.value.trim() }); pp.ov.style.setProperty('--c', '#D6245F'); rlTema(pp.ov); ta.focus();
@@ -12073,7 +12073,7 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
       const leg = p.legenda || molde; const ops = elD('div', 'pp-ops'), ta = elD('textarea', 'rl-ta rl-ta-leg'); let pp; ta.value = rlLegTx(p); ta.setAttribute('aria-label', 'Legenda'); const veio = ta.value, msg = elD('small', 'rl-novo-msg'); msg.setAttribute('role', 'alert');
       const sim = bt('pp-op rec', 'Guardar', async () => {
         const n = ta.value.trim(); if (!n) { ta.focus(); return; } if (sim.disabled) return; if (n === rlLegTx(p)) { pp.fecha(); return; }
-        sim.disabled = true; sim.textContent = 'Guardando...'; msg.textContent = '';
+        delete sim.dataset.sair; sim.disabled = true; sim.textContent = 'Guardando...'; msg.textContent = '';
         const nv = await gravaJson(RM_ARQ, dd => { dd.legendas = dd.legendas || {}; const a = dd.legendas[p.id], pend = rlLegNova(leg, a); dd.legendas[p.id] = { texto: n, quando: edAgora(), versao: pend ? a.versao ?? 1 : leg.dela ? 0 : leg.versao || 1, ...(pend && a.viu ? { viu: a.viu } : {}) }; }, 'Reels: editou a legenda de ' + p.id + ' pelo app', { decisoes: {} });
         if (!nv) { sim.disabled = false; sim.textContent = 'Guardar'; msg.textContent = msgGrava('guardar a legenda') + ' O que você escreveu continua aqui.'; showNote(msgGrava('guardar a legenda'), true); return; }   // M1 (F12)
         pp.fecha(); p.legenda = leg; RM = nv; repinta(); rlAvisa(leg.dono || 'Orfeu', 'Legenda editada no Estúdio de criação (' + p.titulo + '): ' + n.replace(/\s+/g, ' '));
