@@ -741,17 +741,22 @@ function pedeTrofeus() {
     const falha = porque => { clearTimeout(relogio); sc.remove(); trofeusPede = null; erro(new Error(porque)); };
     const relogio = setTimeout(() => falha('a internet demorou demais'), 20000);
     sc.src = 'arte/trofeus.js?v=' + v;
-    sc.onload = () => { if (!window.FORMA_TROFEU) return falha('o arquivo veio com defeito'); clearTimeout(relogio); ok(); };
+    sc.onload = () => { if (!window.FORMA_TROFEU) return falha('o arquivo veio com defeito'); clearTimeout(relogio); desenhaTrofeusEspera(); ok(); };   // vale também se chegar depois dos 20 s
     sc.onerror = () => falha(navigator.onLine === false ? 'o aparelho está sem internet' : 'o arquivo não chegou');
     document.head.append(sc);
   }));
 }
+function desenhaTrofeusEspera() {
+  document.querySelector('.tr-falhou')?.remove();
+  trofeusEspera.splice(0).forEach(({ vazio, t }) => { if (vazio.parentNode) vazio.outerHTML = svgTrofeu(t); });
+}
 function carregaTrofeus() {
   if (trofeusPede) return;   // já vindo: quem pediu está na fila e é desenhado junto
   document.querySelector('.tr-falhou')?.remove();
-  pedeTrofeus().then(() => { trofeusEspera.splice(0).forEach(({ vazio, t }) => { if (vazio.parentNode) vazio.outerHTML = svgTrofeu(t); }); }, avisaSemTrofeus);
+  pedeTrofeus().catch(avisaSemTrofeus);
 }
 function avisaSemTrofeus(e) {
+  if (window.FORMA_TROFEU) return;   // um pedido antigo chegou atrasado: os troféus já estão na tela
   registraErro('desenhos dos troféus (arte/trofeus.js)', e);
   const cx = elD('div', 'tr-falhou'), bt = elD('button', 'tela-erro-bt', 'Tentar de novo'), fe = elD('button', 'tela-erro-bt', 'Fechar'); bt.type = fe.type = 'button'; cx.setAttribute('role', 'alert');
   cx.style.cssText = 'position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:2147483000;display:flex;flex-wrap:wrap;gap:10px;padding:16px;border-radius:16px;background:#1F2937;color:#F9FAFB;box-shadow:0 8px 30px rgba(0,0,0,.4)';
