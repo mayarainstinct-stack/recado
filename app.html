@@ -8723,6 +8723,7 @@ function abrePlanta(m) {   // planta com cara de AutoCAD (May 15:50); metade de 
       pt.append(ns('path', { d: 'M.5 0V1M0 .5H1', class: 'cad-g1' }), ns('path', { d: 'M0 0V1M1 0V1M0 0H1M0 1H1', class: 'cad-g2' })); df.append(pt); svg.append(df, ns('rect', { x: -3, y: -3, width: d.largura + 6, height: d.altura + 6, fill: 'url(#cad-grade)', class: 'cad-grade' })); }
     svg.append(ns('rect', { x: 0, y: 0, width: d.largura, height: d.altura, class: 'cad-terreno' }));
     const camadas = [ns('g', { class: 'cad-l1' }), ns('g', { class: 'cad-l2' }), ns('g', { class: 'cad-l3' })]; camadas.forEach(g => { g.style.display = 'none'; svg.append(g); });
+    const gCotas = ns('g', { class: 'cad-l1q' }); gCotas.style.display = 'none';   // #451 (29/12/2026): as cotas do cômodo ficam FORA do grupo recortado no terreno. A cota de comprimento do lado de fora da casa cai além da divisa (x 6,01 a 6,05 no lado direito, x abaixo de 0 no esquerdo) e o recorte de 0 a 6,00 apagava o número: sobravam só os tiques
     const linha = (g, x1, y1, x2, y2, cls) => { const l = ns('line', { x1, y1, x2, y2, class: cls, pathLength: 1 }); g.append(l); return l; };
     // desenho de cada coisa numa caixa de 0 a 1 (traço de planta baixa); [palavra, largura, comprimento em metros, traços]
     const TIPOS = [
@@ -8775,7 +8776,7 @@ function abrePlanta(m) {   // planta com cara de AutoCAD (May 15:50); metade de 
     };
     // v798 (Planta, 10/12/2026: "espaços vazios entre uma coisa e outra, tudo tem q se encaixar"): cômodo em L (pts) tinha a parede CENTRADA no contorno (metade pra dentro), enquanto o retângulo tem a parede toda por fora; entre os dois sobrava uma fresta de 2 cm e o piso do L ficava 7,5 cm menor. Agora o L também tem a parede só por fora (faixa de 0,15 = traço de 0,30 cortado pelo contorno), e o muro do fundo (d.muros) é desenhado
     let nClip = 0; const paredePts = k => { const id = 'cad-cp' + (nClip++), cp = ns('clipPath', { id }), pt = ns('path', { d: 'M-5 -5H11V30H-5Z M' + k.pts.map(q => q.join(' ')).join('L') + 'Z', 'clip-rule': 'evenodd' }); cp.append(pt); svg.append(cp); const pg = ns('polygon', { points: k.pts.map(q => q.join(',')).join(' '), class: 'cad-parede', pathLength: 1, 'clip-path': 'url(#' + id + ')' }); pg.style.strokeWidth = '.3'; return pg; };
-    { const cpT = ns('clipPath', { id: 'cad-terr' }); cpT.append(ns('rect', { x: 0, y: 0, width: d.largura, height: d.altura })); svg.append(cpT); camadas[0].setAttribute('clip-path', 'url(#cad-terr)'); }   // v798: parede que passa da divisa (faixa direita termina em 5,90 e o muro da direita tem 0,10) é cortada em 6,00: nada fica fora do terreno
+    { const cpT = ns('clipPath', { id: 'cad-terr' }); cpT.append(ns('rect', { x: 0, y: 0, width: d.largura, height: d.altura })); svg.append(cpT); camadas[0].setAttribute('clip-path', 'url(#cad-terr)'); camadas[0].after(gCotas); }   // v798: parede que passa da divisa (faixa direita termina em 5,90 e o muro da direita tem 0,10) é cortada em 6,00: nada fica fora do terreno
     (d.muros || []).forEach(m => camadas[0].append(ns('rect', { x: m.x, y: m.y, width: m.w, height: m.h, class: 'cad-paredinha' })));
     d.comodos.forEach(k => {
       const g = ns('g', { class: 'cad-c', 'data-nome': k.nome }); k.g = g;
@@ -8784,7 +8785,7 @@ function abrePlanta(m) {   // planta com cara de AutoCAD (May 15:50); metade de 
       camadas[0].append(g); g.addEventListener('click', () => toca(k));
       const kn = k.nome_xy ? { x: k.nome_xy[0] - (k.nome_w || k.w) / 2, y: k.nome_xy[1] - k.h / 2, w: k.nome_w || k.w, h: k.h } : k;   // cômodo de formato irregular: o dado diz onde cabe o nome (nome_xy e nome_w)
       const t = ns('text', { class: 'cad-nome' }), a = ns('text', { class: 'cad-area' }); a.textContent = num(areaDe(k)) + ' m²'; camadas[0].append(t, a); k.rot = [t, a]; k.rbox = { cx: kn.x + kn.w / 2, cy: kn.y + kn.h / 2, cx0: kn.x + kn.w / 2, cy0: kn.y + kn.h / 2, w: kn.w, h: kn.h };   // nome e área em tamanho fixo de tela: o texto (linhas, número, área) é refeito no ajusta() conforme o zoom (v767)
-      const gq = ns('g', { class: 'cad-cotas' }); camadas[0].append(gq); k.gq = gq;   // cotas do cômodo: só aparecem com o cômodo aberto ou com zoom alto (v767)
+      const gq = ns('g', { class: 'cad-cotas' }); gCotas.append(gq); k.gq = gq;   // cotas do cômodo: só aparecem com o cômodo aberto ou com zoom alto (v767)
       if (k.w > 0.8 && k.h > 0.8 && !k.pts) {   // cota por fora da parede (Sigma 23:48): o comprimento do lado de fora da casa, a largura embaixo só se embaixo for aberto
         const livreEm = x => !d.comodos.some(o => o !== k && !o.pts && x > o.x - .05 && x < o.x + o.w + .05 && o.y < k.y + k.h && o.y + o.h > k.y), lados = (k.x + k.w / 2 < d.largura / 2 ? [true, false] : [false, true]).filter(e => livreEm(e ? k.x - 0.11 : k.x + k.w + 0.11));
         const esq = lados[0], xr = esq ? k.x - 0.11 : k.x + k.w + 0.11, cf = Math.min(0.15, k.h / 9), dxt = esq ? -0.06 : 0.06;
@@ -8871,11 +8872,12 @@ function abrePlanta(m) {   // planta com cara de AutoCAD (May 15:50); metade de 
         if (t.dataset.l !== chave) { t.dataset.l = chave; t.replaceChildren(); (ls || []).forEach(tx => { const sp = ns('tspan'); sp.textContent = tx; t.append(sp); }); }
         [...t.children].forEach((sp, i) => { sp.setAttribute('x', px.toFixed(3)); sp.setAttribute('y', (py + (i - (todas - 1) / 2) * LH * u).toFixed(3)); });
         if (a) { a.style.display = comArea ? '' : 'none'; if (comArea) { a.setAttribute('x', px.toFixed(3)); a.setAttribute('y', (py + ((todas - 1) / 2) * LH * u).toFixed(3)); } }
+        { const tw = Math.max(0, ...(ls || []).map(x => x.length), comArea ? ar.length : 0) * CH * u / 2 + 2 * u, th = todas * LH * u / 2 + 2 * u, corta = !!sel && k !== sel && todas > 0 && (px - tw < vb[0] || px + tw > vb[0] + vb[2] || py - th < vb[1] || py + th > vb[1] + vb[3]); t.style.visibility = corta ? 'hidden' : ''; if (a) a.style.visibility = corta ? 'hidden' : ''; }   // #451 (29/12/2026): com um cômodo aberto, nome de vizinho que não cabe inteiro na caixa some em vez de aparecer cortado na borda ("LA" de SALA, "DERIA" de LAVANDERIA); volta sozinho quando cabe ou quando fecha o cômodo
       });
       corpo.querySelectorAll('[data-k]').forEach(li => { const kk = d.comodos[+li.dataset.k]; if (kk) li.dataset.num = kk.numerado ? String(+li.dataset.k + 1) : ''; });   // cômodo que virou número no desenho ganha o número na lista
     };
     const liga = n => {   // liga as camadas até n; a nova vai sendo traçada (as linhas correm) e o texto aparece (fade liberado só aqui, May 12:49)
-      camadas.forEach((g, k) => { g.style.display = k < n ? '' : 'none'; });
+      gCotas.style.display = n > 0 ? '' : 'none'; camadas.forEach((g, k) => { g.style.display = k < n ? '' : 'none'; });
       const nova = camadas[n - 1]; if (!semMov && n > nivel) { nova.classList.remove('desenhando'); void nova.getBBox(); nova.classList.add('desenhando'); }
       nivel = n; niveis.forEach((b, k) => { b.classList.toggle('on', k < n); b.classList.toggle('atual', k === n - 1); b.setAttribute('aria-pressed', k === n - 1 ? 'true' : 'false'); });
     };
