@@ -8941,7 +8941,9 @@ function finLista(S, M, hoje, meses) {
   // saiu neste mês pra quitar mês anterior: a atrasada paga sai da lista, mas o dinheiro saiu agora
   // o que já é o "pago" de um cartão deste mês (conta adiada marcada no mês antigo) já está no Pago: não desconta de novo
   const noMes = new Set(its.map(x => x.pago).filter(Boolean));
-  resumo.atrasoPago = [...S.pessoas.filter(p => p.lado === 'pagar').flatMap(p => p.pagamentos), ...S.fixas.filter(f => f.tipo === 'fixa').flatMap(f => f.pagos)].filter(y => !noMes.has(y) && y.chave < chave && finChaveDe(y.data) === chave && ja(y)).reduce((n, y) => n + finNum(y.valor), 0);
+  const deAntes = (lado, tipo, fora) => [...S.pessoas.filter(p => p.lado === lado).flatMap(p => p.pagamentos), ...S.fixas.filter(f => f.tipo === tipo).flatMap(f => f.pagos)].filter(y => !fora.has(y) && y.chave < chave && finChaveDe(y.data) === chave && ja(y)).reduce((n, y) => n + finNum(y.valor), 0);
+  resumo.atrasoPago = deAntes('pagar', 'fixa', noMes);
+  resumo.atrasoRecebido = deAntes('receber', 'entrada', new Set());   // atrasada recebida neste mês: o "entrou" conta só a chave do mês, então aqui não há o que descontar
   return { its, resumo };
 }
 // pergunta o valor (já preenchido, dá pra mudar) e a forma (opcional) ao marcar pago
@@ -9283,7 +9285,7 @@ function abreFinancas(m) {
       requestAnimationFrame(() => { const on = abas.querySelector('.on'); if (on) abas.scrollLeft = Math.max(0, abas.scrollLeft + on.getBoundingClientRect().left - abas.getBoundingClientRect().left - 16); });
       // ---- Receber (fase 3): o que entra no mês e quem te deve
       const rec = I.its.filter(x => x.lado === 'receber'), recP = rec.filter(x => x.tipo === 'p').sort((x, y) => !!x.pago - !!y.pago || x.quando - y.quando), recF = rec.filter(x => x.tipo === 'f'), rh = elD('div', 'fu-heroi fn-rec-heroi');
-      rh.append(elD('span', '', I.aRec.length ? 'Pra receber no mês' : 'Tudo recebido este mês'), elD('b', '', '+ ' + reaisFin(I.resumo.aReceber)), elD('small', '', 'Já entrou ' + reaisFin(I.resumo.entrou) + ' este mês'));
+      rh.append(elD('span', '', I.aRec.length ? 'Pra receber no mês' : 'Tudo recebido este mês'), elD('b', '', '+ ' + reaisFin(I.resumo.aReceber)), elD('small', '', 'Já entrou ' + reaisFin(I.resumo.entrou + I.resumo.atrasoRecebido) + ' este mês'));
       const lr = recP.length ? tabela(recP.map(x => cartao(x))) : elD('p', 'fu-vazio', 'Ninguém te paga este mês.');
       pag.receber.append(rh, lr);
       const s2 = secao('Te devem', reaisFin(sr), null, devem.length ? porPessoa(devem, 'receber') : [elD('p', 'fu-vazio', 'Ninguém te deve.')]); s2.classList.add('fu-sec-devem'); pag.receber.append(s2);
