@@ -2653,7 +2653,7 @@ function trocaBandeja(arq) {
   if (bandejaArq !== null) bandejasGuardadas.set(bandejaArq, anexos);
   anexos = bandejasGuardadas.get(arq) || []; bandejasGuardadas.delete(arq); bandejaArq = arq;
 }
-const emPreparoAqui = () => [...emPreparo].filter(f => !f.de || f.de === FILE).length;
+const emPreparoAqui = (arq = FILE) => [...emPreparo].filter(f => !f.de || f.de === arq).length;
 let anexos = [];   // { b64, url }; vídeo: { arq, url, video, nome, tam }, com espera (preparando) ou recusa (não coube) não vai no envio (#445)
 const b64DeBlob = b => new Promise((ok, erro) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1] || ''); fr.onerror = erro; fr.readAsDataURL(b); });
 const anexoPronto = a => !a.espera && !a.recusa && !a.tirado;
@@ -3698,11 +3698,11 @@ form.addEventListener('submit', async e => {
   if (typeof emPreparo !== 'undefined' && (emPreparoAqui() || cobraFaltou || faltasDaqui().length) && !ocupado) {   // M7: espera o lote inteiro, o álbum não sai pela metade
     const de = FILE; esperandoFotos = true; syncBtn();
     if (emPreparoAqui()) showNote('Preparando ' + qt(emPreparoAqui(), 'foto ou arquivo', 'fotos ou arquivos') + '. Envio assim que ficar pronto.');
-    const andou = () => emPreparo.size + anexos.map(a => a.espera || '').join();   // M7: o % do vídeo que diminui na frente das fotos também é andar
+    const andou = () => emPreparo.size + bandejaDe(de).map(a => a.espera || '').join();   // M7: o % do vídeo que diminui na frente das fotos também é andar
     let restam = andou(), parado = Date.now();
-    while (FILE === de && emPreparoAqui() && Date.now() - parado < 60000) { await new Promise(r => setTimeout(r, 100)); if (andou() !== restam) { restam = andou(); parado = Date.now(); } }
-    esperandoFotos = false; syncBtn(); cobraFaltou = !!emPreparoAqui() || FILE !== de;
-    if (FILE === de && emPreparoAqui()) { showNote('As fotos ainda estão sendo preparadas e nada foi enviado. Toque em enviar de novo quando elas aparecerem na bandeja.', true); return; }
+    while (emPreparoAqui(de) && Date.now() - parado < 60000) { await new Promise(r => setTimeout(r, 100)); if (andou() !== restam) { restam = andou(); parado = Date.now(); } }
+    esperandoFotos = false; syncBtn(); cobraFaltou = !!emPreparoAqui(de) || FILE !== de;
+    if (emPreparoAqui(de)) { showNote('As fotos ainda estão sendo preparadas e nada foi enviado. Toque em enviar de novo quando elas aparecerem na bandeja.', true); return; }
     if (FILE !== de) { showNote('Nada foi enviado porque a conversa mudou enquanto as fotos ficavam prontas. Volte nela e toque em enviar.', true); return; }
     const daqui = faltasDaqui(), naTela = x => x.dito && !note.hidden && note.textContent === x.dito;
     if (daqui.some(x => !naTela(x) && !x.visto)) {   // M1: faltou algum = nada sai; texto e o que entrou ficam
