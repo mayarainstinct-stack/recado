@@ -9411,11 +9411,17 @@ const guardaMarcados = (v, l, s, semHist) => {   // semHist: a marca mudou porqu
     const chM = id => v._arq + '|' + pre + id;
     mud.forEach(([id]) => { const b = gravouMarca[chM(id)] = gravouMarca[chM(id)] || { n: 0, era: v._feitos[pre + id], tinha: antes.has(id) }; b.n++; });   // o que está GRAVADO de cada caixinha enquanto há toque na fila: é pra isso que a tela volta se falhar (e não pro toque anterior, que pode nem ter gravado)
     mud.forEach(([id, q]) => { if (q) v._feitos[pre + id] = q; else delete v._feitos[pre + id]; });
-    const telaM = pilha[pilha.length - 1], arqM = v._arq, vez = ++nMarca; mud.forEach(([id]) => { vezMarca[arqM + '|' + pre + id] = vez; });   // P5-21c: uma gravação por vez em cada arquivo (dois toques rápidos gravavam juntos e a ordem de chegada decidia o que ficava)
-    filaMarcas[arqM] = (filaMarcas[arqM] || Promise.resolve()).then(() => gravaJson(arqM, d => { d.feitos = d.feitos || {}; mud.forEach(([id, q]) => { if (q) d.feitos[pre + id] = q; else delete d.feitos[pre + id]; }); if (fecha !== null) trFechaDia(d.historico = d.historico || [], l, dia, fecha); }, 'Marcado pelo app', null)).catch(e => { registraErro('viagens: marcar ' + arqM, e); ultimaFalhaGrava = e; return null; }).then(ok => {   // gravação que lança também é falha: volta e avisa
-      if (ok) { mud.forEach(([id, q]) => { const b = gravouMarca[chM(id)]; b.era = q || undefined; b.tinha = !!q; }); if (fecha !== null && trD) trFechaDia(trD.historico = trD.historico || [], l, dia, fecha); return; }
+    const telaM = pilha[pilha.length - 1], arqM = v._arq, vez = ++nMarca; mud.forEach(([id]) => { vezMarca[arqM + '|' + pre + id] = vez; });
+    const treino = arqM === 'menu/treino.json', chF = fecha === null ? '' : 'F|' + dia + '|' + l.id; let lote = [];
+    if (treino) { mud.forEach(([id, q]) => { trMarc()[pre + id] = { q }; }); if (chF) trMarc()[chF] = { dia, l: { id: l.id, nome: l.nome }, fecha }; trMarcGrava(); }   // P5-21c: uma gravação por vez em cada arquivo (dois toques rápidos gravavam juntos e a ordem de chegada decidia o que ficava)
+    filaMarcas[arqM] = (filaMarcas[arqM] || Promise.resolve()).then(() => { if (treino) lote = trMarcLote(); return gravaJson(arqM, d => { if (treino) return trMarcAplica(d, lote);   // leva junto as marcas que faltaram antes
+      d.feitos = d.feitos || {}; mud.forEach(([id, q]) => { if (q) d.feitos[pre + id] = q; else delete d.feitos[pre + id]; }); if (fecha !== null) trFechaDia(d.historico = d.historico || [], l, dia, fecha); }, 'Marcado pelo app', null); }).catch(e => { registraErro('viagens: marcar ' + arqM, e); ultimaFalhaGrava = e; return null; }).then(ok => {   // gravação que lança também é falha: volta e avisa
+      if (ok) { trMarcFoi(lote); mud.forEach(([id, q]) => { const b = gravouMarca[chM(id)]; b.era = q || undefined; b.tinha = !!q; }); if (fecha !== null && trD) trFechaDia(trD.historico = trD.historico || [], l, dia, fecha); return; }
+      // R16: no treino, o que o aparelho guardou não volta atrás nem redesenha a tela (descanso, "Deixar pra depois" e o que ela digitou ficam)
+      if (treino && trMarcGrava()) { if (fecha !== null && trD) trFechaDia(trD.historico = trD.historico || [], l, dia, fecha); showNote('A marca ainda não foi pro arquivo. ' + msgGrava('guardar') + ' Ela fica neste aparelho e vai junto na próxima gravação ou quando você abrir o Treino.', true); return; }
       const volta = mud.filter(([id]) => vezMarca[arqM + '|' + pre + id] === vez);   // só volta a caixinha que ainda está como ESTE toque deixou; a que ela já tocou de novo fica com o toque mais novo (que grava em seguida)
       volta.forEach(([id]) => { const b = gravouMarca[chM(id)]; if (b.era) v._feitos[pre + id] = b.era; else delete v._feitos[pre + id]; if (b.tinha) s.add(id); else s.delete(id); });   // falhou: a tela volta como estava (Sigma #151), igual o Planos
+      if (treino) { volta.forEach(([id]) => delete trMarc()[pre + id]); if (volta.length) delete trMarc()[chF]; }   // o aparelho não guardou: a marca volta e não fica na fila
       if (!volta.length) return;   // ela já tocou de novo: nada voltou, quem avisa é o toque mais novo
       showNote(msgGrava('guardar') + ' Voltou como estava.', true); if (pilha.length && pilha[pilha.length - 1] === telaM) desenhaTela();   // só redesenha a tela onde o toque foi dado (antes redesenhava a que estivesse aberta)
     }).catch(e => { registraErro('viagens: marcar ' + arqM, e); }).then(() => { mud.forEach(([id]) => { if (!--gravouMarca[chM(id)].n) delete gravouMarca[chM(id)]; }); });
@@ -9462,6 +9468,13 @@ let trD = null;   // treino.json lido pela tela Treino (o modo treino lê o hist
 let trPendM = null;
 const trPend = () => trPendM || (trPendM = trJson('treino-pend', {}));
 const trPendGrava = () => store.set('treino-pend', Object.keys(trPend()).length ? JSON.stringify(trPend()) : '');
+// R16: a marca do treino (e o "ficha fechada/reaberta" do dia) faz como a série: fica no aparelho (treino-marc) até o arquivo confirmar. Chave = viagem:lista:item -> { q: quando | null }, ou F|dia|lista -> { dia, l, fecha }
+let trMarcM = null;
+const trMarc = () => trMarcM || (trMarcM = trJson('treino-marc', {}));
+const trMarcGrava = () => store.set('treino-marc', Object.keys(trMarc()).length ? JSON.stringify(trMarc()) : '');
+const trMarcLote = () => Object.entries(trMarc()).map(([k, p]) => [k, JSON.stringify(p)]);
+function trMarcAplica(d, lote) { d.feitos = d.feitos || {}; lote.forEach(([k, j]) => { const p = JSON.parse(j); if (p.dia) trFechaDia(d.historico = d.historico || [], p.l, p.dia, p.fecha); else if (p.q) d.feitos[k] = p.q; else delete d.feitos[k]; }); }
+function trMarcFoi(lote) { lote.forEach(([k, j]) => { if (JSON.stringify(trMarc()[k]) === j) delete trMarc()[k]; }); trMarcGrava(); }
 let trUlt = null, trTrava = 0;   // M2: última série concluída (pra desfazer) e trava curta do Concluir
 let trEvEx = '';   // exercício aberto na aba Evolução
 const trNorm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/^[^a-z0-9]+/, '').replace(/\s+/g, ' ').trim();
@@ -9532,12 +9545,13 @@ function trProvaFeito(h, viagens, feitos) {
 function trEnvia(msg) {
   const arq = 'menu/treino.json';
   return filaMarcas[arq] = (filaMarcas[arq] || Promise.resolve()).then(async () => {
-    const lote = Object.entries(trPend()).map(([k, p]) => [k, JSON.stringify(p)]);
-    if (!lote.length) return;
-    if (!(await gravaJson(arq, d => { d.historico = d.historico || []; lote.forEach(([, j]) => trAplica(d.historico, JSON.parse(j))); }, msg, null))) {
+    const lote = Object.entries(trPend()).map(([k, p]) => [k, JSON.stringify(p)]), marcas = trMarcLote();
+    if (!lote.length && !marcas.length) return;
+    if (!(await gravaJson(arq, d => { d.historico = d.historico || []; lote.forEach(([, j]) => trAplica(d.historico, JSON.parse(j))); trMarcAplica(d, marcas); }, msg, null))) {
+      if (!lote.length) { showNote('A marca ainda não foi pro arquivo. ' + msgGrava('guardar') + ' Ela fica neste aparelho.', true); return; }
       showNote('Série ainda não foi pro arquivo. ' + msgGrava('guardar a série') + (trPendGrava() ? ' Ela fica neste aparelho e vai junto na próxima série ou quando você abrir o Treino.' : ' O aparelho também não deixou guardar: não feche o app e conclua mais uma série com sinal.'), true); return;
     }
-    lote.forEach(([k, j]) => { if (JSON.stringify(trPend()[k]) === j) delete trPend()[k]; }); trPendGrava();
+    lote.forEach(([k, j]) => { if (JSON.stringify(trPend()[k]) === j) delete trPend()[k]; }); trPendGrava(); trMarcFoi(marcas);
   }).catch(e => { registraErro('treino: guardar série', e); showNote('Série ainda não foi pro arquivo. Abra o Treino de novo com sinal pra ela ir.', true); });
 }
 function trLancaSerie(l, nome, serDia, completo) {
@@ -10339,8 +10353,8 @@ function montaTreino(c, d) {
   c.classList.add('treino-tela');   // cara das artes da Corpus (May 08/11 13:00 e 13:15, Sigma 16:27, layout do Hermes)
   const cab = elD('div', 'tr-cab'); cab.append(elD('span', 'tr-x'), elD('b', '', 'Treino'), elD('i', '', 'Bora pra cima'), elD('small', '', 'A semana de treino da May')); c.append(cab);
   zeraSemanaTreino(d.viagens); trD = d;   // v794: o modo treino lê e atualiza o histórico daqui
-  d.historico = d.historico || []; Object.values(trPend()).forEach(p => trAplica(d.historico, p)); d.historico.forEach(h => { if (trProvaFeito(h, d.viagens, d.feitos || {})) delete h.parcial; });
-  if (Object.keys(trPend()).length) trEnvia('Séries que faltavam, lançadas pelo app');
+  d.historico = d.historico || []; Object.values(trPend()).forEach(p => trAplica(d.historico, p)); trMarcAplica(d, trMarcLote()); d.historico.forEach(h => { if (trProvaFeito(h, d.viagens, d.feitos || {})) delete h.parcial; });
+  if (Object.keys(trPend()).length || Object.keys(trMarc()).length) trEnvia('Séries e marcas que faltavam, lançadas pelo app');
   const abas = elD('div', 'tr-abas'), corpo = elD('div', 'tr-corpo'); abas.setAttribute('role', 'tablist'); c.append(abas, corpo);
   const pinta = () => {
     abas.replaceChildren(); corpo.replaceChildren();
@@ -13754,7 +13768,7 @@ async function abreTreinoSeHora() {
   d.viagens = d.viagens.filter(x => x && typeof x === 'object'); d.viagens.forEach(x => { x._arq = 'menu/treino.json'; if (!Array.isArray(x.listas)) x.listas = []; });
   zeraSemanaTreino(d.viagens);
   trLigaArquivo(d);   // R16: a ficha que abre sozinha marca no arquivo, como a aberta pelo Menu (quem grava as marcas só do aparelho é o abreViagens, logo atrás)
-  d.historico = d.historico || []; Object.values(trPend()).forEach(p => trAplica(d.historico, p)); if (!trD) trD = d;   // R16: o Modo treino aberto antes de a tela Treino terminar de ler já sabe as séries de hoje
+  d.historico = d.historico || []; Object.values(trPend()).forEach(p => trAplica(d.historico, p)); trMarcAplica(d, trMarcLote()); if (!trD) trD = d;   // R16: o Modo treino aberto antes de a tela Treino terminar de ler já sabe as séries de hoje
   const hoje = diaLocal();
   // Folga (May, 03/11/2026: "nao vou na academia hj, nao precisa abrir automatico, criar uma variavel pra salvar isso"):
   // dia de folga = o treino nao abre sozinho. Botao "Hoje nao vou" (neste aparelho) ou "folgas" no menu/treino.json (todo aparelho).
