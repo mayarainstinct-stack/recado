@@ -9467,9 +9467,11 @@ function abreFinancas(m) {
       rh.append(elD('span', '', I.aRec.length ? 'Pra receber no mês' : 'Tudo recebido este mês'), elD('b', '', '+ ' + reaisFin(I.resumo.aReceber)), elD('small', '', 'Já entrou ' + reaisFin(I.resumo.entrou + I.resumo.atrasoRecebido) + ' este mês'));
       const lr = recP.length ? tabela(recP.map(x => cartao(x))) : elD('p', 'fu-vazio', 'Ninguém te paga este mês.');
       pag.receber.append(rh, lr);
-      // #435 (May 23/11: "sem repetir dado"): quem já está na lista do mês com o valor inteiro e nada recebido ainda não ganha 2ª linha igual aqui; o total do cartão soma só quem ele lista (o total geral está em "Pra receber no mês"), e sem ninguém para listar o cartão não aparece vazio
-      const jaDitos = new Set(recP.filter(x => !x.pago && x.ent && !x.ent.pago && Math.abs(finNum(x.valor) - x.ent.falta) < 0.005).map(x => x.ent.id)), devemM = devem.filter(x => !jaDitos.has(x.id));
-      if (devemM.length || !devem.length) { const s2 = secao('Te devem', reaisFin(devemM.reduce((n, x) => n + x.falta, 0)), null, devemM.length ? porPessoa(devemM, 'receber') : [elD('p', 'fu-vazio', 'Ninguém te deve.')]); s2.classList.add('fu-sec-devem'); pag.receber.append(s2); }
+      // #435 (May 23/11: "sem repetir dado"): quem já está na lista do mês com o valor inteiro e nada recebido não ganha 2ª linha igual aqui e entra somado numa linha só; o total do cartão é o geral, o mesmo da pílula do Início. 2 dívidas da mesma pessoa continuam juntas, com o total dela (May 24/11)
+      const jaDitos = new Set(recP.filter(x => !x.pago && x.ent && !x.ent.pago && Math.abs(finNum(x.valor) - x.ent.falta) < 0.005).map(x => x.ent.id)), devemM = devem.filter(x => !jaDitos.has(x.id) || (x.pessoa && devem.filter(y => y.pessoa === x.pessoa).length > 1));
+      const noMes = devem.reduce((n, x) => n + (devemM.includes(x) ? 0 : x.falta), 0), linhasDevem = devem.length ? porPessoa(devemM, 'receber') : [elD('p', 'fu-vazio', 'Ninguém te deve.')];
+      if (noMes > 0) linhasDevem.push(elD('p', 'fu-ja', 'Já na lista do mês · ' + reaisFin(noMes)));
+      const s2 = secao('Te devem', reaisFin(sr), null, linhasDevem); s2.classList.add('fu-sec-devem'); pag.receber.append(s2);
       const oe = recF.length ? tabela(recF.map(x => cartao(x)), { solta: true }) : elD('p', 'fu-vazio', 'Nenhuma outra entrada neste mês.');
       const addR = elD('button', 'fn-add rec'); addR.type = 'button'; addR.append(elD('i', '', '+'), elD('span', '', 'Adicionar recebimento')); addR.onclick = () => novaConta(['receber', 'entrada'], 'O que vai entrar?');
       pag.receber.append(secao('Outras entradas', recF.length ? '+ ' + reaisFin(recF.reduce((n, x) => n + finNum(x.pago && x.pago.valor !== '' ? x.pago.valor : x.valor), 0)) : null, null, [oe]), addR);
