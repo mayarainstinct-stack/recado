@@ -11529,6 +11529,13 @@ function abreFicha({ titulo, foto, corpo, contexto, fotos }) {
 // ---- Texto em cartões (Comida e água…): cada "## " vira um cartão; "### " subtítulo; "- " item. Tocar abre a ficha com anotação.
 // ---- Exames (May, 10/11/2026 11:29: "odeio textão, tem que ser mais visual"): saude/exames.json = { aviso, abas, exames: [{ nome, unidade, min, max, faixa, pontos: [{ data, v, lab, nota }], tendencia, aba }], umavez, remedio, perguntas, duvidas }
 // Cartão por exame: último valor grande, selo dentro/acima/abaixo da faixa e a evolução em barras (a faixa fica marcada atrás). Toque abre a tabela com data, valor e laboratório.
+// MÉDIO 1 (prints, 28/12): caminho de pasta do repositório que veio no dado não vai pra tela (só na exibição; o arquivo fica como está). Caminho = pasta terminada em "/" ou arquivo com extensão; "13/11", "/mm³" e "e/ou" não entram.
+function semCaminho(t) {
+  return String(t).replace(/(?:(?<![\p{L}\p{N}])(em|no|na|de|da|do)\s+)?(?:(?<!\p{L})(?:a|o)\s+)?(?:(?<!\p{L})(?:pasta|arquivo)\s+)?`?(?<![\p{L}\p{N}_.\/-])(?:(?:[\p{L}\p{N}_-]+\/){2,}(?![\p{L}\p{N}_])|(?:[\p{L}\p{N}_-]+\/)+[\p{L}\p{N}_.-]*\.(?:json|md|pdf|jpe?g|png|html|txt|csv|xlsx?)(?![\p{L}\p{N}]))`?/giu, (m, prep, i, todo) => {
+    const r = (!prep ? 'os' : /^[en]/i.test(prep) ? 'nos' : 'dos') + ' documentos guardados';
+    return /(^|[.!?]\s+)$/.test(todo.slice(0, i)) ? r.charAt(0).toUpperCase() + r.slice(1) : r;
+  });
+}
 function abreExames(m) {
   tela(m.nome, async c => {
     c.classList.add('sl-tela', 'ex-tela');
@@ -11626,7 +11633,7 @@ function abreExames(m) {
             apagarForte: 'Apagar pergunta', aoApagar: async () => { const quando = edAgora(); if (await gravaPg(ps => { const k = acha(ps, pg); if (k < 0) return achou(ps.some(p => p[2] && p[2].apagado === quando)); ps[k] = [ps[k][0], ps[k][1], Object.assign({}, ps[k][2], { apagado: quando })]; }, 'Exames: pergunta apagada pelo app (fica guardada)')) edFaixaDesfazer('Pergunta apagada', () => gravaPg(ps => { delete achou(ps.find(z => z[2] && z[2].apagado === quando && z[1] === q))[2].apagado; }, 'Apagado desfeito pelo app')); } }); }));
           w.append(s); });
         const nova = elD('button', 'gostei check-limpa tr-novo', '+ Pergunta'); nova.type = 'button'; nova.onclick = () => { const criado = edAgora(), cid = cidNovo(); edFormulario({ titulo: 'Nova pergunta', campos: camposPg, aoSalvar: async f => { if (!(await gravaPg(ps => { const k = ps.findIndex(p => p[2] && p[2].cid === cid), linha = [f.t.trim(), f.q.trim(), { criado, cid }]; if (k < 0) ps.push(linha); else ps[k] = linha; }, 'Exames: pergunta nova pelo app'))) throw naoGravou(); } }); }; w.append(nova);
-        if (d.duvidas) { const s = elD('section', 'sl-card'); s.append(elD('h3', '', 'Conferir no papel')); const ul = elD('ul'); d.duvidas.forEach(t => ul.append(elD('li', '', t))); s.append(ul); w.append(s); }
+        if (d.duvidas) { const s = elD('section', 'sl-card'); s.append(elD('h3', '', 'Conferir no papel')); const ul = elD('ul'); d.duvidas.forEach(t => ul.append(elD('li', '', semCaminho(t)))); s.append(ul); w.append(s); }
       }
     };
     deslizaAbas(w, () => d.abas.findIndex(a => a.id === aba), i => { if (i < 0 || i >= d.abas.length) return; aba = d.abas[i].id; store.set('ex-aba', aba); pinta(); });
