@@ -9097,8 +9097,11 @@ function abreFinancas(m) {
     const pop = (titulo, corpo) => { const p = abrePopup({ titulo, corpo, tema: 'fin-pop', xDireto: true, teclado: false, sujo: m => m === 'voltar' && !!textoEscrito(p.card) }); p.card.classList.add('fin-card'); p.card.addEventListener('click', e => { if (p.ov.classList.contains('saindo')) { e.stopPropagation(); e.preventDefault(); } }, true); return () => p.fecha(); };   // toque duplo (ou Enter de novo) enquanto o popup sai não repete a ação
     const repinta = () => { monta(); pinta(); };
     // ---- ações (tudo grava no contas/financas.json com dia e hora)
-    const marcaRapido = async it => {   // 1 toque no círculo: paga com o valor da conta; dá pra desfazer
-      if (Date.now() - (marcaRapido.t || 0) < 700) return; marcaRapido.t = Date.now();   // toque duplo: a conta paga sai da lista e a de baixo sobe pro mesmo lugar
+    const marcaRapido = async (it, e) => {   // 1 toque no círculo: paga com o valor da conta; dá pra desfazer
+      // toque duplo: a conta paga sai da lista e a de baixo sobe pro mesmo lugar. v867: por 700 ms fica preso o MESMO lugar do dedo (menos de 48 px)
+      // e a MESMA conta no mesmo mês (parcela em dobro); outra conta tocada em outro lugar é marcada
+      const agora = Date.now(), x = (e && e.clientX) || 0, y = (e && e.clientY) || 0, chave = it.id + '|' + (it.mes || finChave(mesAt)), recentes = (marcaRapido.r || []).filter(r => agora - r.t < 700);
+      if (recentes.some(r => r.chave === chave || Math.hypot(r.x - x, r.y - y) < 48)) return; marcaRapido.r = [...recentes, { t: agora, chave, x, y }];
       if (it.pago && it.pago.varios) return detalhe(it.ent, it);   // 2 ou mais pagamentos no mês: ela escolhe qual apagar no histórico
       if (it.pago) { const id = it.pago.appId; if (!(await Ep.apaga(id, true))) return; repinta(); edFaixaDesfazer('Desmarcado', async () => { await Ep.apaga(id, false); repinta(); }); return; }
       const g = await Ep.lanca({ conta: it.id, mes: it.mes || finChave(mesAt), ...(it.venc ? { data: it.venc } : {}), feito: edAgora(), valor_feito: it.valor, forma: (Ec.itens.find(y => y.id === it.id) || {}).forma_padrao || '' }, 'Pagamento marcado pelo app');
@@ -9188,7 +9191,7 @@ function abreFinancas(m) {
     const ddmm = d => pad(d.getDate()) + '/' + pad(d.getMonth() + 1);
     const cartao = (it, carne) => {   // carne = aba Contas (#318 5/5): cada conta é um canhoto com o vencimento em destaque
       const l = elD('div', 'fn-lin' + (it.lado === 'receber' ? ' rec' : '')), ck = elD('button', 'fu-ck' + (it.pago ? ' on' : '')), meio = elD('div', 'fn-cmeio'), [sc, st] = selo(it), ent = it.ent, rec = it.lado === 'receber';
-      ck.type = 'button'; ck.setAttribute('aria-label', it.pago ? 'Desmarcar' : rec ? 'Marcar recebido' : 'Marcar pago'); ck.innerHTML = '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 6.5"/></svg>'; ck.onclick = e => { e.stopPropagation(); marcaRapido(it); };
+      ck.type = 'button'; ck.setAttribute('aria-label', it.pago ? 'Desmarcar' : rec ? 'Marcar recebido' : 'Marcar pago'); ck.innerHTML = '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 6.5"/></svg>'; ck.onclick = e => { e.stopPropagation(); marcaRapido(it, e); };
       const parc = ent.parcelas && ent.vp ? ' · ' + Math.min(ent.parcelas, Math.round(ent.pago / ent.vp) + (it.pago ? 0 : 1 + (it.antes || 0))) + '\u00a0de\u00a0' + ent.parcelas : '';
       const situ = elD('small', ''), pd = it.pago && finData(it.pago.data), w = elD('span', 'fn-st s-' + sc, it.pago ? (finFuturo(it.pago) ? (rec ? 'Vai receber ' : 'Vai pagar ') : rec ? 'Recebido ' : 'Pago ') + (pd ? ddmm(pd) : '') + (it.pago.forma ? ' · ' + it.pago.forma : '') : st);
       situ.append(w, (it.semDia ? (it.pago ? ' · falta o dia' : ' · toca pra informar') : it.pago ? '' : ' · ' + (it.de ? 'era ' + ddmm(it.de) + ', agora ' : '') + ddmm(it.quando)) + (it.estado === 'semreg' ? ' · sem registro' : '') + parc + (it.cat === 'fixa' && ent.metade ? ' · sua metade' : ''));
