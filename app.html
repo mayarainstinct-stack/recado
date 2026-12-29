@@ -9397,10 +9397,10 @@ const marcados = (v, l) => { if (v._json) { const s = new Set(), pre = v.id + ':
   try { return new Set(JSON.parse(store.get('viagem:' + v.id + ':' + l.id) || '[]')); } catch (e) { return new Set(); } };
 const diaLocal = () => new Date().toLocaleDateString('sv');   // AAAA-MM-DD no fuso dela (toISOString virava o dia às 21h)
 const filaMarcas = {}, vezMarca = {}, gravouMarca = {}; let nMarca = 0;
-const guardaMarcados = (v, l, s, semHist) => {   // semHist: a marca mudou porque o exercício foi apagado/devolvido, não porque ela fez ou desfez o treino
+const guardaMarcados = (v, l, s, semHist, quando = {}) => {   // semHist: a marca mudou porque o exercício foi apagado/devolvido, não porque ela fez ou desfez o treino · quando: data original de cada marca que o desfazer devolve
   if (v._json) {
     const pre = v.id + ':' + l.id + ':', antes = marcados(v, l), agora = edAgora(), mud = [];
-    l.grupos.forEach(g => g.itens.filter(itemVivo).forEach(([id]) => { const t = s.has(id), era = antes.has(id); if (t && !era) mud.push([id, agora]); else if (!t && era) mud.push([id, null]); }));
+    l.grupos.forEach(g => g.itens.filter(itemVivo).forEach(([id]) => { const t = s.has(id), era = antes.has(id); if (t && !era) mud.push([id, quando[id] || agora]); else if (!t && era) mud.push([id, null]); }));
     if (!mud.length) return;
     // v866: ficha fechada = o dia deixa de ser "parcial" (os exercícios sem série, no fim da ficha, não passam pelo trLancaSerie); desmarcou um exercício da ficha fechada = volta a parcial. "Desmarcar tudo" não tira treino já feito
     let dia = '', fecha = null;
@@ -10581,7 +10581,7 @@ function abreChecklist(v, l) {
     const novoEx = g => { const k = Date.now().toString(36); edFormulario({ titulo: 'Novo ' + NOME_IT, campos: camposEx, aoSalvar: async f => { if (!(await muda(g, gg => { if (!gg.itens.some(it => it[0] === 'u-' + k)) gg.itens.push(['u-' + k, f.texto, { criado: edAgora() }]); }, NOME_IT_M + ' novo pelo app'))) throw { avisa: msgGrava('guardar') + ' O que você escreveu continua aqui.' }; } }); };
     const editaEx = (g, it) => edFormulario({ titulo: 'Editar ' + NOME_IT, campos: camposEx, v: { texto: it[1] }, aoSalvar: async f => { if (!(await muda(g, gg => { achou(gg.itens.find(y => y[0] === it[0]))[1] = f.texto; }, NOME_IT_M + ' editado pelo app'))) throw { avisa: msgGrava('guardar') + ' O que você escreveu continua aqui.' }; }, apagarForte: 'Apagar “' + curto(it[1]) + '”', aoApagar: () => apagaEx(g, it) });
     const apagaEx = async (g, it) => {
-      const estava = feitos.has(it[0]), remarca = () => { if (estava) { feitos.add(it[0]); guardaMarcados(v, l, feitos, true); conta(); desenha(); } };   // v866: desfazer (ou falha) devolve o item marcado como estava
+      const estava = feitos.has(it[0]), quando = { [it[0]]: (v._feitos || {})[v.id + ':' + l.id + ':' + it[0]] }, remarca = () => { if (estava) { feitos.add(it[0]); guardaMarcados(v, l, feitos, true, quando); conta(); desenha(); } };   // v866: desfazer (ou falha) devolve o item marcado como estava
       feitos.delete(it[0]); guardaMarcados(v, l, feitos, true);
       if (!(await muda(g, gg => { const x = gg.itens.find(y => y[0] === it[0]); if (x) x[2] = Object.assign({}, x[2], { apagado: edAgora() }); }, NOME_IT_M + ' apagado pelo app (fica guardado)'))) { remarca(); return; }
       edFaixaDesfazer('“' + curto(it[1]) + '” apagado', async () => { if (await muda(g, gg => { const x = gg.itens.find(y => y[0] === it[0]); if (x && x[2]) { delete x[2].apagado; } }, 'Apagado desfeito pelo app')) remarca(); });
@@ -10618,7 +10618,7 @@ function abreChecklist(v, l) {
       cab.append(elD('span', 'tr-sec-nome', 'Legenda do post'), ed, cp); lg.append(cab, tx); c.append(lg);
     }
     const limpa = document.createElement('button'); limpa.type = 'button'; limpa.className = 'gostei check-limpa tr-limpa'; limpa.textContent = 'Desmarcar tudo';
-    limpa.onclick = () => { if (!feitos.size) { showNote('Nada marcado pra desmarcar.'); return; } const antes = new Set(feitos); feitos.clear(); guardaMarcados(v, l, feitos); c.querySelectorAll('.check input').forEach(x => { x.checked = false; }); conta(); desenha(); edFaixaDesfazer('Lista desmarcada', () => { antes.forEach(k => feitos.add(k)); guardaMarcados(v, l, feitos); conta(); desenha(); }); };
+    limpa.onclick = () => { if (!feitos.size) { showNote('Nada marcado pra desmarcar.'); return; } const antes = new Set(feitos), quando = {}; antes.forEach(k => { quando[k] = (v._feitos || {})[v.id + ':' + l.id + ':' + k]; }); feitos.clear(); guardaMarcados(v, l, feitos); c.querySelectorAll('.check input').forEach(x => { x.checked = false; }); conta(); desenha(); edFaixaDesfazer('Lista desmarcada', () => { antes.forEach(k => feitos.add(k)); guardaMarcados(v, l, feitos, false, quando); conta(); desenha(); }); };
     c.append(limpa);
   });
 }
