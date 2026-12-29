@@ -734,7 +734,7 @@ const DEFS_INSIG = '<defs><linearGradient id="insPrata" x1="0" y1="0" x2=".3" y2
 // troféu de jogo zerado = a mesma insígnia do jogos.html: a silhueta do jogo, borda de ouro em alto relevo, miolo afundado (May 07/11 13:52 e 14:31)
 // D6 (29/12): os desenhos dos troféus (145 KB) moram em arte/trofeus.js e são lidos na primeira vez que um troféu vai aparecer; o sw guarda o arquivo na instalação (abre sem internet)
 const GOTA_TROFEU = 'M32 4c9 12 20 24 20 36a20 20 0 0 1-40 0C12 28 23 16 32 4z';
-let trofeusPede = null, trofeusFalhou = 0; const trofeusEspera = [];
+let trofeusPede = null, trofeusFalhou = 0, trofeusRetentou = false; const trofeusEspera = [];
 function pedeTrofeus() {
   if (trofeusPede) return trofeusPede;
   const este = trofeusPede = new Promise((ok, erro) => {
@@ -749,7 +749,7 @@ function pedeTrofeus() {
   return este;
 }
 const trofeuNaTela = () => trofeusEspera.some(({ vazio }) => vazio.isConnected);   // tem quadro vazio à vista esperando desenho?
-addEventListener('online', () => setTimeout(() => { if (trofeusFalhou && !window.FORMA_TROFEU && trofeuNaTela()) carregaTrofeus(true); }, 1500));   // a internet voltou: tenta sozinho, sem esperar os 90 s
+addEventListener('online', () => setTimeout(() => { if (!trofeusFalhou || window.FORMA_TROFEU) return; if (trofeuNaTela()) carregaTrofeus(true); else trofeusFalhou = 0; }, 1500));   // a internet voltou: tenta sozinho; sem quadro à vista, só libera a trava pro próximo troféu pedir na hora
 function desenhaTrofeusEspera() {
   document.querySelector('.tr-falhou')?.remove();
   trofeusEspera.splice(0).forEach(({ vazio, t }) => { if (vazio.parentNode) vazio.outerHTML = svgTrofeu(t); });
@@ -764,6 +764,7 @@ function avisaSemTrofeus(e) {
   if (window.FORMA_TROFEU) return;   // um pedido antigo chegou atrasado: os troféus já estão na tela
   trofeusFalhou = Date.now();
   registraErro('desenhos dos troféus (arte/trofeus.js)', e);
+  if (!trofeusRetentou && navigator.onLine !== false) { trofeusRetentou = true; setTimeout(() => { if (!window.FORMA_TROFEU && trofeuNaTela()) carregaTrofeus(); }, 90500); }   // com rede o 'online' não dispara: UMA nova tentativa quando vencer a trava, e só com quadro à vista
   if (!trofeuNaTela()) return;   // ela já saiu de onde o troféu ia aparecer: fica só o registro
   document.querySelector('.tr-falhou')?.remove();
   const cx = elD('div', 'tr-falhou'), bt = elD('button', 'tela-erro-bt', 'Tentar de novo'), fe = elD('button', 'tela-erro-bt', 'Fechar'); bt.type = fe.type = 'button'; cx.setAttribute('role', 'alert');
