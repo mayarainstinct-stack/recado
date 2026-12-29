@@ -6846,7 +6846,7 @@ function apagaNome(t) { t = String(t || '').replace(/\*\*/g, '').trim().split('\
 function edFormulario({ titulo, campos, v = {}, aoSalvar, aoApagar, rodape, apagarForte }) {   // apagarForte: texto do botão vermelho separado no fim (Finanças, Sigma 25/11); sem ele fica o link Apagar
   // v866: abre pelo abrePopup (X, Esc, voltar, puxar pra baixo e a saída animada vêm de lá); o recado de "não guardado" continua dentro do formulário
   const ED_SOLTA_MS = 15000, ED_ESPERA = 'A internet está lenta, mas continuo guardando. Pode fechar: se não der, eu aviso e o que você escreveu volta.';
-  let p, ov, card, aberta = false, pendente = false, solto = false, apagou = false, contou = false, minhaColhe = null;   // gravando há mais de ED_SOLTA_MS = solto: dá pra fechar (Guardar continua travado) e, se falhar, o formulário volta preenchido
+  let avisoFalha = ''; let p, ov, card, aberta = false, pendente = false, solto = false, apagou = false, contou = false, minhaColhe = null;   // gravando há mais de ED_SOLTA_MS = solto: dá pra fechar (Guardar continua travado) e, se falhar, o formulário volta preenchido
   const esperando = () => { erro.textContent = ED_ESPERA; erro.style.color = 'var(--fg)'; erro.hidden = false; erro.scrollIntoView({ block: 'center' }); };
   const limpa = () => Object.values(els).forEach(e => { if (e && e.previa) URL.revokeObjectURL(e.previa); });
   const avisa = motivo => { if (solto) return esperando(); erro.textContent = motivo === 'fora' ? 'Pra sair sem guardar, toca no X.' : 'O que você escreveu não foi guardado. Toca no X de novo pra descartar.'; erro.hidden = false; erro.scrollIntoView({ block: 'center' }); };
@@ -6940,9 +6940,10 @@ function edFormulario({ titulo, campos, v = {}, aoSalvar, aoApagar, rodape, apag
     for (const c of fotosDepois) { const l = els[c.nome].lista(), nov = l.filter(f => f.rd); try { ok.disabled = true; for (let k = 0; k < nov.length; k++) { ok.textContent = 'Subindo foto ' + (k + 1) + ' de ' + nov.length + '…'; nov[k].arq = await edSobeFoto(nov[k].file, nov[k].rd); delete nov[k].rd; } } catch (er) { return falhou(msgCatch('fotos do formulário', er, 'subir uma das fotos') + ' As que já subiram ficam.'); } ok.textContent = 'Guardar'; const arqs = l.map(f => f.arq); if (c.capa) { out[c.capa] = arqs[0] || ''; out[c.nome] = arqs.slice(1); } else out[c.nome] = arqs; }   // as fotos sobem só depois de tudo validado (4a)
     ok.disabled = true; ok.textContent = 'Guardando…'; erro.hidden = !solto;
     const antes = edFormulario.vez; let passa; const minha = edFormulario.vez = new Promise(r => { passa = r; }); if (antes) await antes;   // um aoSalvar por vez: com o 1º fechado e ainda indo, o 2º não toma o lugar dele no edColhe
-    const colhe = edColhe = minhaColhe = [];
+    const colhe = edColhe = minhaColhe = [], iniG = Date.now();
     try { try { await aoSalvar(out); } finally { if (edColhe === colhe) edColhe = null; passa(); if (edFormulario.vez === minha) edFormulario.vez = null; } if (colhe.length && !(await Promise.all(colhe)).every(Boolean)) throw { avisa: msgGrava('guardar') + ' O que você escreveu continua aqui.' }; }   // A3: espera a gravação de verdade (antes fechava na hora e, se falhasse, o texto sumia)
-    catch (er) { return falhou(er && er.avisa ? er.avisa : msgErro(er || {}, 'guardar'), er && er.campo); }   // v811: falha de gravação fica no formulário, com o motivo (sem internet, chave vencida...), e os dados digitados não se perdem
+    catch (er) { falhou(er && er.avisa ? er.avisa : msgErro(er || {}, 'guardar'), er && er.campo); if (!note.hidden && note.em >= iniG && /\berr\b/.test(note.className)) avisoFalha = note.textContent; return; }   // v811: falha de gravação fica no formulário, com o motivo (sem internet, chave vencida...), e os dados digitados não se perdem
+    if (avisoFalha && !note.hidden && note.textContent === avisoFalha) showNote(''); avisoFalha = '';   // v876: gravou na 2ª vez: o "Não foi possível guardar" da 1ª tentativa sai junto (ficava na tela dizendo que não gravou)
     acabou(); devolveConta(); if (aberta) fecha(); else limpa();
   };
   card.append(form); aberto = retrato();   // M5: como o formulário abriu (depois de preencher os campos)
