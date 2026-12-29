@@ -734,7 +734,7 @@ const DEFS_INSIG = '<defs><linearGradient id="insPrata" x1="0" y1="0" x2=".3" y2
 // troféu de jogo zerado = a mesma insígnia do jogos.html: a silhueta do jogo, borda de ouro em alto relevo, miolo afundado (May 07/11 13:52 e 14:31)
 // D6 (29/12): os desenhos dos troféus (145 KB) moram em arte/trofeus.js e são lidos na primeira vez que um troféu vai aparecer; o sw guarda o arquivo na instalação (abre sem internet)
 const GOTA_TROFEU = 'M32 4c9 12 20 24 20 36a20 20 0 0 1-40 0C12 28 23 16 32 4z';
-let trofeusPede = null; const trofeusEspera = [];
+let trofeusPede = null, trofeusFalhou = 0; const trofeusEspera = [];
 function pedeTrofeus() {
   return trofeusPede || (trofeusPede = new Promise((ok, erro) => {
     const sc = document.createElement('script'), v = (document.querySelector('meta[name="app-versao"]') || {}).content || '';
@@ -750,18 +750,20 @@ function desenhaTrofeusEspera() {
   document.querySelector('.tr-falhou')?.remove();
   trofeusEspera.splice(0).forEach(({ vazio, t }) => { if (vazio.parentNode) vazio.outerHTML = svgTrofeu(t); });
 }
-function carregaTrofeus() {
+function carregaTrofeus(tocou) {
   if (trofeusPede) return;   // já vindo: quem pediu está na fila e é desenhado junto
+  if (!tocou && Date.now() - trofeusFalhou < 90000) return;   // falhou há pouco: não repete sozinho; o quadro fica na fila
   document.querySelector('.tr-falhou')?.remove();
   pedeTrofeus().catch(avisaSemTrofeus);
 }
 function avisaSemTrofeus(e) {
   if (window.FORMA_TROFEU) return;   // um pedido antigo chegou atrasado: os troféus já estão na tela
+  trofeusFalhou = Date.now();
   registraErro('desenhos dos troféus (arte/trofeus.js)', e);
   const cx = elD('div', 'tr-falhou'), bt = elD('button', 'tela-erro-bt', 'Tentar de novo'), fe = elD('button', 'tela-erro-bt', 'Fechar'); bt.type = fe.type = 'button'; cx.setAttribute('role', 'alert');
   cx.style.cssText = 'position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:2147483000;display:flex;flex-wrap:wrap;gap:10px;padding:16px;border-radius:16px;background:#1F2937;color:#F9FAFB;box-shadow:0 8px 30px rgba(0,0,0,.4)';
   const tx = elD('p', 'tela-erro-txt', 'Os desenhos dos troféus não apareceram: ' + e.message + '. Confira a internet e toque em Tentar de novo.'); tx.style.flexBasis = '100%'; fe.style.background = '#4B5563';
-  bt.onclick = ev => { ev.stopPropagation(); carregaTrofeus(); }; fe.onclick = ev => { ev.stopPropagation(); cx.remove(); };
+  bt.onclick = ev => { ev.stopPropagation(); carregaTrofeus(true); }; fe.onclick = ev => { ev.stopPropagation(); cx.remove(); };
   cx.append(tx, bt, fe); document.body.append(cx);
 }
 // desenha o troféu dentro de el; sem os desenhos ainda, fica o quadro vazio do mesmo tamanho e ele é preenchido quando chegarem
@@ -4283,6 +4285,7 @@ function desenhaTela() {
     const st = pCorpo.scrollTop; document.body.append(g); g.scrollTop = st; setTimeout(() => g.remove(), 300);
   }
   if (pilha.length !== nAnt && nAnt) { void pCorpo.offsetWidth; pCorpo.classList.add(pilha.length > nAnt ? 'tela-dir' : 'tela-esq'); }
+  if (desenhaTela.de !== pilha[pilha.length - 1]) { desenhaTela.de = pilha[pilha.length - 1]; document.querySelector('.tr-falhou')?.remove(); }   // o aviso dos troféus sai na troca de tela
   const entrada = pilha[pilha.length - 1], [titulo, montar, rolou] = entrada, mae = pilha.length > 1 ? pilha[pilha.length - 2][3] : null; painel.classList.remove('tema-claro', 'tema-cupom', 'tema-planilha', 'tema-folhinha', 'tema-rosa', 'tema-saude', 'tema-contraste', 'tema-planos', 'tema-musica', 'tema-maq', 'tema-diag');
   if (mae) mae.temas.forEach(c => painel.classList.add(c));   // tela filha herda o tema da mãe (May, 09/11/2026: "senão fica cagado"); a filha que quiser outro tema troca no montar   // o tema claro é só da tela que pedir (a Agenda, May 08/11 12:56)
   pTit.textContent = titulo; pTit.classList.toggle('longo', String(titulo).length > 20); pCorpo.scrollTop = 0; pExtra.hidden = true;   /* só na raiz do Menu, também quando a tela abre direto pela notificação */ cabecalhoGenerico(); if (pilha.length === 1) iconeTela = iconeTelaHtml = ''; else if (iconeTela || iconeTelaHtml) { const ic = elD('span', 'p-ic'); ic.innerHTML = iconeTelaHtml || icone(iconeTela); pTits.before(ic); }   // toda tela com o quadrado do ícone do Menu (#348)
@@ -4302,7 +4305,7 @@ function desenhaTela() {
   if (rolou) Promise.resolve(r).then(() => { if (t.isConnected) pCorpo.scrollTop = rolou; }).catch(() => {});   // voltando: devolve a rolagem de onde ela estava
 }
 // Nada some do nada (#110, Sigma 12/11/2026): o painel que fecha desce como um cartão (cópia por cima, 0,2 s); o painel em si some na hora, então quem confere painel.hidden não muda
-function painelDesce() { if (painel.hidden || !painel.getClientRects().length || telaPesada(painel)) return; const g = painel.cloneNode(true); g.removeAttribute('id'); g.classList.add('p-fantasma'); const r = painel.getBoundingClientRect(), bg = getComputedStyle(painel).backgroundColor; Object.assign(g.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px', margin: '0', background: bg && bg !== 'rgba(0, 0, 0, 0)' ? bg : 'var(--bg)' }); g.setAttribute('aria-hidden', 'true'); g.inert = true; document.body.append(g); setTimeout(() => g.remove(), 320); }
+function painelDesce() { document.querySelector('.tr-falhou')?.remove(); if (painel.hidden || !painel.getClientRects().length || telaPesada(painel)) return; const g = painel.cloneNode(true); g.removeAttribute('id'); g.classList.add('p-fantasma'); const r = painel.getBoundingClientRect(), bg = getComputedStyle(painel).backgroundColor; Object.assign(g.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px', margin: '0', background: bg && bg !== 'rgba(0, 0, 0, 0)' ? bg : 'var(--bg)' }); g.setAttribute('aria-hidden', 'true'); g.inert = true; document.body.append(g); setTimeout(() => g.remove(), 320); }
 function fechaPainel() { const n = pilha.length; painelDesce(); painel.hidden = true; painel.classList.remove('tema-diag'); saiDiagLink(); pilha = []; if (n && history.state && history.state.painel) { fechandoPainel = true; try { history.go(-history.state.painel); } catch (e) { fechandoPainel = false; } } }
 let fechandoPainel = false, ultimoPop = 0, voltaParaOrigem = false;   // voltaParaOrigem: Diagnóstico aberto por link de outra página; ao fechar volta pra ela (18/11/2026)
 let diagDeLink = location.hash === '#diagnostico';   // #469 (true já na carga: start() chama abrir() antes do bloco do hash): Diagnóstico aberto pelo link da Máquinas: a conversa carrega por baixo, mas o body não troca de modo (Trabalho/Geral) enquanto ele estiver aberto
