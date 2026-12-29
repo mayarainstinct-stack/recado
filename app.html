@@ -9498,13 +9498,16 @@ function trSelos(antes, hojeS, nova, ultima) {
   return sel;
 }
 // põe no histórico as séries de um exercício num dia; idempotente: sempre a lista inteira. Lista vazia = desfeito (sai o exercício e, se sobrar um dia parcial vazio, o dia)
+// R16: posição vazia ([null, null]) = "não sei" e não apaga a série já gravada (tela aberta antes de o arquivo chegar); quem tira série é o tamanho da lista
+const trSemValor = s => !s || (s[0] == null && s[1] == null);
 function trAplica(hist, p) {
   const ch = trNorm(p.ex); let h = hist.find(x => x.dia === p.dia && x.lista === p.lista);
-  if (!h) { if (!p.series.length) return; h = { dia: p.dia, grupo: p.nomeLista, nome: p.nomeLista, lista: p.lista, parcial: true, ex: [] }; hist.push(h); }
+  if (!h) { if (p.series.every(trSemValor)) return; h = { dia: p.dia, grupo: p.nomeLista, nome: p.nomeLista, lista: p.lista, parcial: true, ex: [] }; hist.push(h); }
   let e = (h.ex || (h.ex = [])).find(x => trNorm(x.n) === ch);
-  if (!p.series.length) { if (e) h.ex.splice(h.ex.indexOf(e), 1); if (h.parcial && !h.ex.length) hist.splice(hist.indexOf(h), 1); return; }
+  const series = p.series.map((s, i) => trSemValor(s) && e && e.series && !trSemValor(e.series[i]) ? e.series[i] : [s[0], s[1]]);
+  if (series.every(trSemValor)) { if (e) h.ex.splice(h.ex.indexOf(e), 1); if (h.parcial && !h.ex.length) hist.splice(hist.indexOf(h), 1); return; }
   if (!e) { e = { n: p.ex }; h.ex.push(e); }
-  e.series = p.series.map(s => [s[0], s[1]]);
+  e.series = series;
   const ks = e.series.map(s => s[0]).filter(k => k > 0); if (ks.length) e.kg = Math.max(...ks); else delete e.kg;
   if (p.completo) delete h.parcial;
 }
@@ -9538,8 +9541,9 @@ function trEnvia(msg) {
   }).catch(e => { registraErro('treino: guardar série', e); showNote('Série ainda não foi pro arquivo. Abra o Treino de novo com sinal pra ela ir.', true); });
 }
 function trLancaSerie(l, nome, serDia, completo) {
-  const dia = diaLocal(), p = { dia, lista: l.id, nomeLista: semHojeFalso(l.nome), ex: nome, completo: !!completo, series: serDia.map(s => [s ? s[0] : null, s ? s[1] : null]) };
-  trPend()[dia + '|' + l.id + '|' + trNorm(nome)] = p; trPendGrava();
+  const dia = diaLocal(), ch = dia + '|' + l.id + '|' + trNorm(nome), ja = trPend()[ch];
+  const p = { dia, lista: l.id, nomeLista: semHojeFalso(l.nome), ex: nome, completo: !!completo, series: serDia.map((s, i) => trSemValor(s) && ja && !trSemValor(ja.series[i]) ? ja.series[i] : [s ? s[0] : null, s ? s[1] : null]) };
+  trPend()[ch] = p; trPendGrava();
   if (trD) { trD.historico = trD.historico || []; trAplica(trD.historico, p); }
   trEnvia('Série lançada pelo app: ' + nome);
 }
@@ -9655,7 +9659,13 @@ function abreModoTreino(v, l) {
     let serM = trJson('treino-series', {}); if (serM.dia !== diaLocal()) serM = { dia: diaLocal(), s: {} }; const ser = () => serM;   // estado na memória da tela; o aparelho só guarda (se o armazenamento falhar, a tela continua)
     const obsM = trJson('treino-obs', {});   // observação por exercício, guardada só neste aparelho
     const histT = () => (trD && trD.historico) || [], hojeSer = {};   // v794: séries de hoje por exercício [[kg, reps], ...]; vêm do histórico (reabrir a tela não perde nada)
-    { const hh = histT().find(x => x.dia === diaLocal() && x.lista === l.id); exs.forEach(e => { const q = hh && (hh.ex || []).find(y => trNorm(y.n) === trNorm(trNomeEx(e.p.nome))); hojeSer[e.id] = q && Array.isArray(q.series) ? q.series.map(z => [trKg(z && z[0]), trRp(z && z[1])]) : []; }); }
+    // R16: o arquivo pode chegar depois de a tela abrir (e sem ele só o aparelho sabe das séries que faltam ir); serve ao abrir e de novo no Concluir
+    const serHoje = e => {
+      const ch = trNorm(trNomeEx(e.p.nome)), hh = histT().find(x => x.dia === diaLocal() && x.lista === l.id), q = hh && (hh.ex || []).find(y => trNorm(y.n) === ch), fila = trPend()[diaLocal() + '|' + l.id + '|' + ch];
+      const de = !trD && fila ? fila.series : q && Array.isArray(q.series) ? q.series : [];
+      return de.map(z => [trKg(z && z[0]), trRp(z && z[1])]);
+    };
+    exs.forEach(e => { hojeSer[e.id] = serHoje(e); });
     const topo = elD('div', 'tr-fh'), quadro = elD('div', 'tr-mod-ex'), desc = elD('div', 'tr-desc'); c.append(topo, desc, quadro); desc.classList.add('cp');   // descanso em cima: ±15 s e Pular ficam acima da dobra
     let fim = 0, base = +store.get('treino-desc') || 60, iv = 0, flash = '', selosF = [];
     const tempoEl = elD('b', 'tr-desc-t', mmssC(base)), rotEl = elD('small', 'tr-desc-r', 'Descanso');
@@ -9709,11 +9719,12 @@ function abreModoTreino(v, l) {
         const kgT = temReg ? cKg.valor() : '', rpT = temReg ? cRp.valor() : '', kgV = trKg(kgT), rpV = trRp(rpT);
         const ruim = t => t && !isFinite(Number(String(t).replace(',', '.')));
         if (ruim(kgT) || ruim(rpT)) { showNote('Carga e repetições precisam ser números (ex.: 12,5 e 10). Confere o campo.', true); return; }
+        { const h = serHoje(vez); if (temReg && h.length > (hojeSer[vez.id] || []).length) { hojeSer[vez.id] = h; if (Math.min(h.length, nSer - 1) > cur) { desenha(); showNote('Chegaram as séries que você já tinha feito hoje. Confira e toque em Concluir.'); return; } } }
         trTrava = Date.now() + 600;
         const o = ser(); o.s[vez.id] = cur + 1; trGrava('treino-series', o);
         const acabou0 = cur + 1 >= nSer; let selos = [], arrAntes = null;
         if (temReg && (kgV != null || rpV != null)) {
-          const arr = hojeSer[vez.id]; arrAntes = arr.map(z => z.slice()); while (arr.length < cur) arr.push([null, null]); const antes = trSeries(histT().filter(h => h.dia !== diaLocal()), chEx).concat(arr.slice(0, cur).map((z, i) => ({ dia: diaLocal(), kg: z[0], reps: z[1], ord: i }))); arr[cur] = [kgV, rpV];
+          const arr = hojeSer[vez.id]; while (arr.length < cur) arr.push([null, null]); arrAntes = arr.map(z => z.slice()); const antes = trSeries(histT().filter(h => h.dia !== diaLocal()), chEx).concat(arr.slice(0, cur).map((z, i) => ({ dia: diaLocal(), kg: z[0], reps: z[1], ord: i }))); arr[cur] = [kgV, rpV];
           selos = trSelos(antes, arr.slice(0, cur + 1).map(z => ({ kg: z[0], reps: z[1] })), { dia: diaLocal(), kg: kgV, reps: rpV }, acabou0);
           trLancaSerie(l, nomeEx, arr, acabou0 && exs.every(e => e.id === vez.id || feitos.has(e.id)));
         }
