@@ -604,7 +604,9 @@ function observacoes(v, depois) {   // #248 (May 13/11 22:37): observação solt
     bt.onclick = async () => { const id = idLista('observacoes', x), q = hoje(), item = { id: 'man-' + Date.now().toString(36), item: x.texto, estado: 'a fazer', desde: q, criado: stamp(new Date()) };
       const ok = await gravaJson(ARQ_GAR, d => { const vv = achou((d.veiculos || []).find(y => y.id === v.id)); poeItem(vv.manutencao = vv.manutencao || [], 'manutencao', Object.assign({}, item)); const o = achaG(vv.observacoes || [], 'observacoes', id); if (o) { o.id = id; o.virou = q; } }, 'Garagem: observação virou item de manutenção pelo app', null);
       if (!ok) { showNote(msgGrava('guardar'), true); return; }
-      poeItem(v.manutencao = v.manutencao || [], 'manutencao', item); const o = achaG(v.observacoes || [], 'observacoes', id); if (o) { o.id = id; o.virou = q; } showNote('Virou item de manutenção.'); depois(); };
+      const noArq = vivos(((ok.veiculos || []).find(y => y.id === v.id) || {}).manutencao).find(y => chaveItem(y.item) === chaveItem(item.item)), l = v.manutencao = v.manutencao || [], i = l.findIndex(y => !y.apagado && chaveItem(y.item) === chaveItem(item.item));
+      if (i < 0) l.push(Object.assign({}, noArq || item)); else l[i] = Object.assign({}, noArq || item);   // R24d: a tela fica com o item COMO ESTÁ no arquivo (mesmo id); com o id da linha, editar e Feito não gravavam
+      const o = achaG(v.observacoes || [], 'observacoes', id); if (o) { o.id = id; o.virou = q; } showNote('Virou item de manutenção.'); depois(); };
     li.append(elD('span', 'gr-peca', x.texto), elD('span', 'gr-man-dt', 'anotado em ' + dataBr(x.data || '')), bt, edMini('note', 'Editar', () => editaGar(v, 'observacoes', x, depois))); ul.append(li);
   });
   if (l.length) k.append(ul);
