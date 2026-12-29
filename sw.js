@@ -20,7 +20,7 @@ self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil((async (
   const html = await pega('app.html', true);
   const vHtml = versaoDe(html); if (vHtml && vHtml !== VERSAO) reg('versao do app.html (' + vHtml + ') difere da do sw', 'subir a VERSAO do sw.js junto');
   const usados = [...html.matchAll(/(?:src|href)="([^"#:]+\.(?:js|css)(?:\?[^"]*)?)"/gi)].map(x => x[1]);   // base.css?v=, socorro.js?v=, garagem.js?v= exatamente como a pagina pede
-  await Promise.all([...PAGINAS_BASE.filter(n => n !== 'app.html').map(n => pega(n, false)), ...usados.map(n => pega(n, true))]);   // ja guarda a pagina na instalacao: a 1a abertura sem rede funciona
+  await Promise.all([...PAGINAS_BASE.filter(n => n !== 'app.html').map(n => pega(n, false)), ...usados.map(n => pega(n, true)), pega('arte/trofeus.js?v=' + VERSAO, false)]);   // ja guarda a pagina na instalacao: a 1a abertura sem rede funciona
 })()); });
 self.addEventListener('activate', e => e.waitUntil((async () => {
   try { await Promise.all((await caches.keys()).filter(k => k.startsWith(PREFIXO_PAGINAS) && k !== CACHE_PAGINAS).map(k => caches.delete(k))); } catch (err) { reg('apagar cache velho', err); }
