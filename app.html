@@ -7229,7 +7229,10 @@ function voltaSo(atual, antes, depois) {
               try { stream = await pegaMic(); if (fechado) return soltaMicStream(); novoRec(); t0 = Date.now(); pausado = false; } catch (e) { if (fechado) return; soltaMicStream(); registraErro('música: continuar a gravação de ideia', ((e && (e.name || e.message)) || e) + ' · ' + segs.length + ' partes guardadas'); showNote('O microfone não voltou (' + ((e && e.name) || 'erro') + '). O que já gravou está guardado: toca em Parar e ouvir.', true); } }
           }
           desenhaGrav(); };
-        pr.onclick = async () => { pr.disabled = pa.disabled = true; clearInterval(relogio); if (!pausado) { acum += Date.now() - t0; pausado = true; } await fimSeg(); if (fechado) return; soltaMicStream(); const dur = Math.round(acum / 1000); let blob = segs[0];
+        pr.onclick = async () => { pr.disabled = pa.disabled = true; clearInterval(relogio); if (!pausado) { acum += Date.now() - t0; pausado = true; }
+          if (!rec.guardada && rec.state === 'inactive') registraErro('música: o gravador de ideia parou sem avisar', 'sem "stop" do gravador · microfone ' + (stream.getAudioTracks().map(t => t.readyState).join(',') || 'sem faixa') + ' · app ' + (document.visibilityState || '?') + ' · ' + Math.round(acum / 1000) + ' s · ' + segs.length + ' partes já guardadas');
+          rec.pedido = true; st.textContent = 'Guardando…';   // o pedido é dela mesmo com o gravador já parado: nada de redesenhar a tela por baixo
+          await fimSeg(); if (fechado) return; soltaMicStream(); const dur = Math.round(acum / 1000); let blob = segs[0];
           if (segs.length > 1) { st.textContent = 'Juntando as partes…'; try { blob = await juntaWav(segs); } catch (e) { blob = null; registraErro('música: juntar as partes da gravação', segs.length + ' partes (' + segs.map(s => tam(s.size) + ' ' + (s.type || 'sem tipo')).join(', ') + '): ' + ((e && (e.name || e.message)) || 'erro'), 'juntar'); } }
           if (!blob) { desenhaPartes(); return; } if (blob.size < 1500) { showNote('Áudio curto demais.', true); fecha(); return; } fim = { blob, dur }; desenhaOuvir(); };
         ops.append(pa, pr); miolo.replaceChildren(elD('div', 'pp-perg', 'Gravar ideia'), elD('i', 'tm-gp-ponto' + (pausado ? ' pausa' : '')), tm, st, ops);
