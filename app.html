@@ -748,21 +748,26 @@ function pedeTrofeus() {
   });
   return este;
 }
-const trofeuNaTela = () => trofeusEspera.some(({ vazio }) => vazio.isConnected);   // tem quadro vazio à vista esperando desenho?
-addEventListener('online', () => setTimeout(() => { if (!trofeusFalhou || window.FORMA_TROFEU) return; if (trofeuNaTela()) carregaTrofeus(true); else trofeusFalhou = 0; }, 1500));   // a internet voltou: tenta sozinho; sem quadro à vista, só libera a trava pro próximo troféu pedir na hora
+const trofeuNaTela = () => trofeusEspera.some(({ vazio }) => vazio.isConnected && vazio.getClientRects().length);   // tem quadro vazio à vista esperando desenho? (painel fechado só esconde o quadro)
+let trofeusSozinho = false;   // o pedido em andamento saiu sem toque nem tela nova (temporizador ou volta da internet): se falhar, não mexe na caixa de aviso
+addEventListener('online', () => setTimeout(() => { if (!trofeusFalhou || window.FORMA_TROFEU) return; trofeusFalhou = 0; if (trofeuNaTela()) carregaTrofeus(false, true); }, 1500));   // a internet voltou: libera a trava e, com quadro à vista, tenta sozinho
 function desenhaTrofeusEspera() {
   document.querySelector('.tr-falhou')?.remove();
   trofeusEspera.splice(0).forEach(({ vazio, t }) => { if (vazio.parentNode) vazio.outerHTML = svgTrofeu(t); });
 }
-// com rede o 'online' não dispara: um temporizador só, pra quando vencer a trava de 90 s; ele pede se houver quadro à vista (v871)
-function armaTrofeus() {
+// com rede o 'online' não dispara: um temporizador só, pra quando vencer a trava de 90 s; ele pede se houver quadro à vista e, com o quadro só escondido, olha de novo depois (v871)
+function armaTrofeus(ms = trofeusFalhou + 90500 - Date.now()) {
   if (trofeusVolta || navigator.onLine === false) return;
-  trofeusVolta = setTimeout(() => { trofeusVolta = 0; if (!window.FORMA_TROFEU && trofeuNaTela()) carregaTrofeus(); }, trofeusFalhou + 90500 - Date.now());
+  trofeusVolta = setTimeout(() => {
+    trofeusVolta = 0; if (window.FORMA_TROFEU) return;
+    if (trofeuNaTela()) carregaTrofeus(false, true); else if (trofeusEspera.some(({ vazio }) => vazio.isConnected)) armaTrofeus(90500);
+  }, ms);
 }
-function carregaTrofeus(tocou) {
+function carregaTrofeus(tocou, sozinho) {
+  if (tocou) { trofeusSozinho = false; document.querySelector('.tr-falhou')?.remove(); }   // toque dela: falhando, avisa, mesmo que o pedido em andamento tenha saído sozinho
   if (trofeusPede) return;   // já vindo: quem pediu está na fila e é desenhado junto
   if (!tocou && Date.now() - trofeusFalhou < 90000) return armaTrofeus();   // falhou há pouco: não repete já; o quadro fica na fila e é pedido quando a trava vencer
-  document.querySelector('.tr-falhou')?.remove();
+  trofeusSozinho = !!sozinho; if (!sozinho) document.querySelector('.tr-falhou')?.remove();
   pedeTrofeus().catch(avisaSemTrofeus);
 }
 function avisaSemTrofeus(e) {
@@ -770,7 +775,7 @@ function avisaSemTrofeus(e) {
   trofeusFalhou = Date.now();
   registraErro('desenhos dos troféus (arte/trofeus.js)', e);
   armaTrofeus();
-  if (!trofeuNaTela()) return;   // ela já saiu de onde o troféu ia aparecer: fica só o registro
+  if (trofeusSozinho || !trofeuNaTela()) return;   // tentativa automática, ou ela já saiu de onde o troféu ia aparecer: fica só o registro
   document.querySelector('.tr-falhou')?.remove();
   const cx = elD('div', 'tr-falhou'), bt = elD('button', 'tela-erro-bt', 'Tentar de novo'), fe = elD('button', 'tela-erro-bt', 'Fechar'); bt.type = fe.type = 'button'; cx.setAttribute('role', 'alert');
   cx.style.cssText = 'position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:2147483000;display:flex;flex-wrap:wrap;gap:10px;padding:16px;border-radius:16px;background:#1F2937;color:#F9FAFB;box-shadow:0 8px 30px rgba(0,0,0,.4)';
