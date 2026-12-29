@@ -994,8 +994,8 @@ function abreMenuMsg(btn, it) {
   }
   if (it._linha !== undefined) {
     const ex = document.createElement('button'); ex.type = 'button'; ex.innerHTML = SVG_EXCLUIR + '<span>Apagar</span>';
-    // segundo toque confirma: um toque sem querer no menu não apaga mensagem
-    ex.addEventListener('click', e => { e.stopPropagation(); if (ex.dataset.conf) { excluirMensagem(it); return; } ex.dataset.conf = '1'; ex.classList.add('confirma'); ex.innerHTML = SVG_EXCLUIR + '<span>Toca de novo pra apagar</span>'; });
+    // segundo toque confirma, 400 ms depois (hora do toque): um toque sem querer, ou toque duplo, não apaga mensagem
+    ex.addEventListener('click', e => { e.stopPropagation(); if (ex.dataset.conf) { if (e.detail > 0 && e.timeStamp - ex.dataset.conf < 400) return; excluirMensagem(it); return; } ex.dataset.conf = e.timeStamp; ex.classList.add('confirma'); ex.innerHTML = SVG_EXCLUIR + '<span>Toca de novo pra apagar</span>'; });
     msgMenuPop.append(ex);
   }
   const r = btn.getBoundingClientRect();
@@ -1929,12 +1929,12 @@ async function reenviar(id) {   // tocou numa que não foi: reenvia TODAS as que
 }
 function abreMenuPend(btn, p) {
   msgMenuPop.replaceChildren();
-  const op = (svg, txt, fn) => { const b = document.createElement('button'); b.type = 'button'; b.innerHTML = svg + '<span>' + txt + '</span>'; b.addEventListener('click', e => { e.stopPropagation(); fn(b); }); msgMenuPop.append(b); };
+  const op = (svg, txt, fn) => { const b = document.createElement('button'); b.type = 'button'; b.innerHTML = svg + '<span>' + txt + '</span>'; b.addEventListener('click', e => { e.stopPropagation(); fn(b, e); }); msgMenuPop.append(b); };
   op(icone('retry'), 'Reenviar', () => { fechaMenuMsg(); reenviar(p.id); });
   if (p.falha && p.falha.faltam) op(icone('retry'), 'Enviar sem o que faltou', () => { fechaMenuMsg(); p.perdidas = 0; p.fotos = p.fotos.filter(x => x.nome || x.b64 || x.arq || x.guardou); p.falha = null; guardaPendente(p); reenviar(p.id); });   // quem decide mandar pela metade é ela
   if (p.text && !/^🎤 /.test(p.text)) op(SVG_COPIAR, 'Copiar', () => { fechaMenuMsg(); copiaTexto(p.text); });
   // segundo toque confirma, igual ao Excluir
-  op(SVG_EXCLUIR, 'Descartar', b => { if (b.dataset.conf) { fechaMenuMsg(); largaPendente(p.id); return; } b.dataset.conf = '1'; b.classList.add('confirma'); b.innerHTML = SVG_EXCLUIR + '<span>Toca de novo pra descartar</span>'; });
+  op(SVG_EXCLUIR, 'Descartar', (b, e) => { if (b.dataset.conf) { if (e.detail > 0 && e.timeStamp - b.dataset.conf < 400) return; fechaMenuMsg(); largaPendente(p.id); return; } b.dataset.conf = e.timeStamp; b.classList.add('confirma'); b.innerHTML = SVG_EXCLUIR + '<span>Toca de novo pra descartar</span>'; });
   const r = btn.getBoundingClientRect();
   msgMenuPop.style.top = (r.bottom + 4) + 'px'; msgMenuPop.style.right = (window.innerWidth - r.right) + 'px'; msgMenuPop.hidden = false;
 }
