@@ -3957,6 +3957,12 @@ async function lerArquivo(arq) {
 }
 // v835 (X2 em todo leitor): leitura que falhou (rede, 404/5xx, tempo, JSON inválido) ou veio VAZIA por falha nunca vira tela vazia nem sobrescreve a cópia boa:
 // devolve a última cópia boa, marca o selo com a hora dela e registra a causa real (arquivo + tela). 404 de arquivo que nunca foi guardado = ainda não existe: sem ruído.
+// v871: o que o Menu não consegue desenhar. menu.json assim nunca vira a cópia do aparelho; havendo cópia boa, é ela que vale. '' = serve
+function defeitoMenu(t) {
+  let d; try { d = JSON.parse(t); } catch (e) { return 'não é JSON'; }
+  const itens = d && d.itens; if (!Array.isArray(itens)) return '';
+  const i = itens.findIndex(m => !m || typeof m.nome !== 'string'); return i < 0 ? '' : 'o item ' + (i + 1) + ' da lista não é um botão com nome';
+}
 const DADOS_PACIENCIA = /^(saude\/|menu\/(agenda|pos-cirurgia)\.json$)/i, PACIENCIA_MS = 3000;
 async function lerArquivoCacheavel(arq, tela) {   // tela: quem está esperando é ela (a cópia de fundo espera a rede o tempo todo)
   let t = null, erro = null;
@@ -3980,6 +3986,13 @@ async function lerArquivoCacheavel(arq, tela) {   // tela: quem está esperando 
   }
   await busca;
   const depoisG = gravou(); if (!erro && depoisG !== antesG) { delete dadosAntigos[arq]; return depoisG.t; }   // gravaram enquanto a resposta vinha: ela é velha, não vira cópia; vale o que foi gravado
+  const defeito = !erro && arq === 'menu/menu.json' && String(t).trim() ? defeitoMenu(t) : '';
+  if (defeito) {   // v871: não grava; devolve a cópia boa (sem selo de "sem conexão": a rede respondeu) ou, sem ela, o que veio, pra tela dizer o que houve
+    delete dadosAntigos[arq];
+    const velho = await dadoLe(arq), boa = velho !== null && String(velho.t).trim() !== '' && !defeitoMenu(velho.t);
+    registraErro('ler ' + arq + ' (tela ' + telaNome() + '): ' + (boa ? 'mantida a cópia de ' + horaDe(velho.q > 1 ? velho.q : Date.now()) : 'sem cópia boa guardada'), new Error('menu.json com defeito: ' + defeito));
+    return boa ? velho.t : t;
+  }
   if (!erro && String(t).trim()) { delete dadosAntigos[arq]; const grava = dadoGuarda(arq, t); if (!tela) await grava; return t; }   // só o que veio mesmo da rede ganha hora nova; a cópia de fundo espera gravar porque confere logo em seguida
   const velho = await dadoLe(arq), temBoa = velho !== null && String(velho.t).trim() !== '';
   if (!erro) { if (!temBoa) return t; erro = Object.assign(new Error('leitura vazia (corpo sem texto)'), { vazio: true }); }   // vazio sem cópia boa: arquivo novo de verdade, devolve como veio
