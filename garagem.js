@@ -721,6 +721,7 @@ function folhaLancar(raiz, v, tipo0, item0, grava, depois) {   // o formulário 
       muda = (arr, doArquivo) => { const y = noArquivo(arr, lista, era, id, so); if (doArquivo) achou(y); if (!y) return; const { id: _, criado, desde, ...nv } = obj; Object.assign(y, nv, { desde: y.desde || desde, atualizado: criado }); };
     }
     if (await gravaGar(v, lista, muda, 'Garagem: lançado pelo app', true)) { if (alvo) SO_TELA.delete(alvo); fecha(); depois(t); }
+    else if (!fo.isConnected || fo.classList.contains('saindo')) showNote(msgGrava('lançar') + ' Não foi lançado.', true);   // R24d: folha fechada no X com o envio indo
     else { ok.disabled = false; ok.textContent = 'Lançar'; erro.textContent = msgGrava('lançar') + ' O que você escreveu continua aqui.'; }
   };
   f.append(h, tipos, campos, erro, ok); fo.append(f);
