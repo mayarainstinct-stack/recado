@@ -3,6 +3,7 @@
 Saiu do sw.js em 28/12/2026 para o navegador não baixar o histórico a cada conferência de versão. A cada publicação, a linha nova entra no TOPO do bloco abaixo.
 
 ```js
+// v871 menu.json com defeito (item inválido, sem itens) não grava por cima da cópia boa nem troca o Menu; troféus: tentativa automática a cada 90 s enquanto o quadro está à vista; app 2026-12-29.871, 29/12/2026.
 // v870 Troféus: internet que volta fora da tela libera o pedido na hora, e falha com rede ligada ganha uma nova tentativa; menu.json novo com defeito mantém o Menu que estava na tela; app 2026-12-29.870, 29/12/2026.
 // v869 App mais leve: o Menu pinta na hora com a cópia do aparelho; desenhos dos troféus em arte/trofeus.js (lidos quando um troféu vai aparecer); Geral sem o desfoque atrás da caixa; troca de telas sem copiar tela pesada; app 2026-12-29.869, 29/12/2026.
 // v865 Procurar na conversa (lupa no topo); agenda e datas com seletor de dia; Responder no menu do balão; campos sem zoom no iPhone; app abre mais leve; avisos com a causa; app 2026-12-28.865, 28/12/2026.
