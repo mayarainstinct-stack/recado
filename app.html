@@ -8448,7 +8448,8 @@ function abreIdeias(m) {
     busca.addEventListener('input', () => pinta());
     const papel = p => { const g = GRUPO[p.dono]; return g ? 'color-mix(in srgb, ' + g.cor + ' 52%, #FFF8E7)' : '#FFFDF5'; };
     const prio = p => p.prioridade || 3, quandoNum = q => { const m = String(q || '').match(/(\d\d)\/(\d\d)\/(\d{4}) (\d\d):(\d\d)/); return m ? +(m[3] + m[2] + m[1] + m[4] + m[5]) : 0; };
-    const daTela = t => d.postits.filter(p => !p.apagado && TELAS[t].some(([e]) => e === p.estado)).sort((a, b) => prio(a) - prio(b) || a.ordem - b.ordem);   // prioridade primeiro, depois a ordem dela (May 16:18)
+    const foraConta = p => p.estado === 'esperando' ? ({ 'UM DIA': 'Um dia', ROTINA: 'Rotina' })[(String(p.texto || '').match(/^\s*(UM DIA|ROTINA)(?!\p{L})/u) || [])[1]] || '' : '', conta = l => l.filter(p => !foraConta(p)).length;   // v875: texto que começa com UM DIA ou ROTINA não é pendência: aparece no fim de Esperando, com o nome no selo, e não entra na conta
+    const daTela = t => d.postits.filter(p => !p.apagado && TELAS[t].some(([e]) => e === p.estado)).sort((a, b) => !!foraConta(a) - !!foraConta(b) || prio(a) - prio(b) || a.ordem - b.ordem);   // prioridade primeiro, depois a ordem dela (May 16:18)
     const abertos = () => daTela('quadro'), telaDe = p => Object.keys(TELAS).find(t => TELAS[t].some(([e]) => e === p.estado)) || 'feitos';
     const feitos = () => d.postits.filter(p => !p.apagado && p.estado === 'concluido').sort((a, b) => quandoNum(b.feito) - quandoNum(a.feito) || b.ordem - a.ordem);   // o que terminou por último em cima (May 16:20)
     const PRIO = { 1: ['altíssima', '#DC2626'], 2: ['alta', '#F97316'], 4: ['baixa', '#64748B'], 5: ['sem pressa', '#94A3B8'] };
@@ -8459,7 +8460,7 @@ function abreIdeias(m) {
       if (p.estado !== 'concluido') { const pr = elD('span', 'ie-prio', String(prio(p))); pr.title = 'Prioridade ' + prio(p) + ' (1 mais urgente, 5 sem pressa)'; el.append(pr); }   // prioridade = só o número preto no canto, o papel fica de uma cor só (May 16:56)
       const pe = elD('div', 'ie-pe');
       if (g) { const av = fotoRobo(g); av.className = 'ie-av'; pe.append(av, elD('b', '', g.nome.replace(/\s*\(.*\)$/, ''))); } else pe.append(elD('b', 'ie-sem', 'Sem dono'));
-      pe.append(elD('span', 'ie-est ie-' + p.estado, maiusc(NOME_EST[p.estado] || p.estado)));
+      pe.append(elD('span', 'ie-est ie-' + p.estado, foraConta(p) || maiusc(NOME_EST[p.estado] || p.estado)));
       if (p.estado === 'concluido') el.append(elD('small', 'ie-datas', 'Pedido ' + String(p.quando || '').slice(0, 16) + (p.feito ? ' · feito ' + String(p.feito).slice(0, 16) : '') + (p.aprovadoSigma ? ' · Sigma ok ' + String(p.aprovadoSigma).slice(0, 16) : '')));   // a hora que pediu e a que terminou (May 16:20)
       const cat = p.categoria || p.tela || '', sub = p.assunto || cat; el.append(elD('small', 'ie-num', (cat && cat !== sub ? cat + ' · ' : '') + '#' + p.id)); if (sub) el.append(elD('b', 'ie-sub', sub)); el.append(elD('p', 'ie-txt', p.texto), pe);   // subtítulo em negrito = a tela onde se faz (May 13:19)
       return el;
@@ -8544,17 +8545,17 @@ function abreIdeias(m) {
       if (!c.isConnected) return;   // gravação que responde depois que ela saiu não mexe no topo da tela onde ela está
       if (tr.querySelector('.ie-post.pegando')) { pintaDepois = true; return; }   // com um cartão na mão o quadro não é redesenhado; redesenha ao soltar
       pintaDepois = false;
-      cabecalho({ icone: 'lampada', sub: qt(abertos().length, 'planejada', 'planejadas') + ' · ' + daTela('revisao').length + ' na revisão', });
+      cabecalho({ icone: 'lampada', sub: qt(conta(abertos()), 'planejada', 'planejadas') + ' · ' + daTela('revisao').length + ' na revisão', });
       nav.replaceChildren(); tr.replaceChildren();
-      abas.forEach(([id, rot]) => { const n = TELAS[id] ? daTela(id).length : feitos().length, b = elD('button', aba === id ? 'on' : '', rot + ' · ' + n); b.type = 'button'; b.onclick = () => { if (aba === id) return; const dir = abas.findIndex(a => a[0] === id) > abas.findIndex(a => a[0] === aba) ? 1 : -1; aba = id; pinta(); entraDoLado(tr, dir); }; nav.append(b); });
+      abas.forEach(([id, rot]) => { const n = TELAS[id] ? conta(daTela(id)) : feitos().length, b = elD('button', aba === id ? 'on' : '', rot + ' · ' + n); b.type = 'button'; b.onclick = () => { if (aba === id) return; const dir = abas.findIndex(a => a[0] === id) > abas.findIndex(a => a[0] === aba) ? 1 : -1; aba = id; pinta(); entraDoLado(tr, dir); }; nav.append(b); });
       const termo = busca.value.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
       filtro.replaceChildren(); filtro.hidden = !!termo;
       const donoDe = p => GRUPO[p.dono] ? p.dono : '_', baseAba = TELAS[aba] ? daTela(aba) : feitos();   // v843: chips de dono com a conta da aba aberta; tocar filtra, tocar de novo volta a tudo
       if (!termo && baseAba.length >= 8) {
-        const cont = {}; baseAba.forEach(p => { cont[donoDe(p)] = (cont[donoDe(p)] || 0) + 1; });
-        if (filtroIe !== 'todos' && !cont[filtroIe]) filtroIe = 'todos';
+        const cont = {}; baseAba.forEach(p => { cont[donoDe(p)] = (cont[donoDe(p)] || 0) + (foraConta(p) ? 0 : 1); });
+        if (filtroIe !== 'todos' && cont[filtroIe] === undefined) filtroIe = 'todos';
         const nomeDe = k => k === '_' ? 'Sem dono' : GRUPO[k].nome.replace(/\s*\(.*\)$/, '');
-        [['todos', 'Todos', baseAba.length], ...Object.keys(cont).sort((a, b) => cont[b] - cont[a] || (a === '_') - (b === '_')).map(k => [k, nomeDe(k), cont[k]])].forEach(([id, rot, n]) => { const b = elD('button', id === filtroIe ? 'on' : ''); b.type = 'button'; b.append(elD('span', '', rot), elD('b', '', String(n))); b.onclick = () => { filtroIe = filtroIe === id ? 'todos' : id; pinta(); }; filtro.append(b); });
+        [['todos', 'Todos', conta(baseAba)], ...Object.keys(cont).sort((a, b) => cont[b] - cont[a] || (a === '_') - (b === '_')).map(k => [k, nomeDe(k), cont[k]])].forEach(([id, rot, n]) => { const b = elD('button', id === filtroIe ? 'on' : ''); b.type = 'button'; b.append(elD('span', '', rot), elD('b', '', String(n))); b.onclick = () => { filtroIe = filtroIe === id ? 'todos' : id; pinta(); }; filtro.append(b); });
       } else filtroIe = 'todos';
       const dele = p => filtroIe === 'todos' || donoDe(p) === filtroIe;
       if (termo) {   // procurando: uma lista só com tudo que bate, aberto ou concluído
@@ -8568,7 +8569,7 @@ function abreIdeias(m) {
       const q = elD('div', 'ie-quadro' + (TELAS[aba] ? ' ie-colunas' : ''));
       if (TELAS[aba]) TELAS[aba].forEach(([e, rot]) => {   // duas colunas lado a lado: Esperando e Fazendo (May 15:26); na Revisão, Aguardando e Revisando (May 16:48)
         const col = elD('div', 'ie-col'), lst = elD('div', 'ie-lista'), ps = daTela(aba).filter(x => x.estado === e && dele(x)); col.dataset.estado = e;
-        const h = elD('h4'); h.append(elD('span', '', rot), elD('span', 'ie-conta', String(ps.length))); col.append(h, lst);
+        const h = elD('h4'); h.append(elD('span', '', rot), elD('span', 'ie-conta', String(conta(ps)))); col.append(h, lst);
         ps.forEach((p, k) => lst.append(postit(p, k))); q.append(col);
       });
       else { const lista = feitos().filter(dele); if (!lista.length) q.append(elD('p', 'p-nota', 'Nada concluído ainda: tudo passa pela revisão do Sigma antes.')); lista.forEach((p, k) => q.append(postit(p, k))); }
