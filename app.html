@@ -12572,21 +12572,25 @@ function blocoAnotacoes(b, tit, tx) {
       };
       const escondeu = () => { if (document.hidden && g.state === 'recording') { try { g.requestData(); } catch (e) { registraErro('consulta: pedir a parte gravada', e); } } };   // tela bloqueou ou saiu do app: guarda já
       g.ondataavailable = e => { if (!e.data.size) return; pedacos.push(e.data); if (g.state === 'recording' && (document.hidden || Date.now() - ultima >= (Date.now() - t0 < 60000 ? 4000 : 20000))) guardaParte(); };
+      g.onerror = ev => registraErro('consulta: gravador interrompido', ((ev && ev.error && ev.error.name) || 'sem nome') + ' · ' + Math.round((Date.now() - t0) / 1000) + ' s · ' + pedacos.length + ' pedaços');
       g.onstop = async () => {
         document.removeEventListener('visibilitychange', escondeu); soltaMicStream(); const dur = Math.round((Date.now() - t0) / 1000), some = cancel; rec = null; clearInterval(timer); pintaBt();
+        const sozinha = !g.pediu; if (sozinha) registraErro('consulta: gravação parou sozinha', dur + ' s · ' + pedacos.length + ' pedaços · ' + junta().size + ' B · faixa ' + stream.getAudioTracks().map(t => t.readyState).join(',') + ' · escondida=' + document.hidden);
         try {
           await escrita;
+          if (sozinha) showNote('A gravação parou sozinha: o microfone foi cortado. ' + (junta().size < 1500 ? 'Não deu tempo de guardar som. ' : 'O que gravou até ali fica guardado. ') + 'Toca em gravar pra continuar.', true);
           if (some) { consTiraMarca(id); tiraAudio('cons-' + id); } else await guardaGravacao(junta(), dur, { id, nome, criado });
         } finally { CONS_GRAVANDO.delete(id); }
       };
       CONS_GRAVANDO.add(id); t0 = Date.now(); g.start(3000); document.addEventListener('visibilitychange', escondeu);
-      tempo.textContent = '0:00'; clearInterval(timer); timer = setInterval(() => { if (!w.isConnected && rec && rec.state !== 'inactive') { clearInterval(timer); try { rec.stop(); avisoCurto('Gravação da consulta guardada'); } catch (e) { soltaMicStream(); } return; } const sg = Math.floor((Date.now() - t0) / 1000); tempo.textContent = Math.floor(sg / 60) + ':' + pad(sg % 60); }, 250);   // S2: saiu da tela gravando = para, guarda e solta o microfone
+      tempo.textContent = '0:00'; clearInterval(timer); timer = setInterval(() => { if (!w.isConnected && rec && rec.state !== 'inactive') { clearInterval(timer); try { rec.pediu = true; rec.stop(); avisoCurto('Gravação da consulta guardada'); } catch (e) { soltaMicStream(); } return; } const sg = Math.floor((Date.now() - t0) / 1000); tempo.textContent = Math.floor(sg / 60) + ':' + pad(sg % 60); }, 250);   // S2: saiu da tela gravando = para, guarda e solta o microfone
       pintaBt(); st.textContent = 'Gravando. Toca de novo pra parar e guardar.'; if (CFG.vibracao !== false && navigator.vibrate) navigator.vibrate(20);
     } catch (e) { rec = null; soltaMicStream(); pintaBt(); showNote(e && e.name === 'NotAllowedError' ? 'Sem acesso ao microfone. Libera em Ajustes → Apps → Safari → Microfone (Permitir).' : 'Microfone não abriu (' + ((e && e.name) || 'erro') + ').', true); }
     finally { abrindo = false; }
   };
-  bt.onclick = () => { if (rec) rec.stop(); else comeca(); };
-  cancela.onclick = () => { if (rec) { cancel = true; rec.stop(); st.textContent = 'Gravação descartada.'; } };
+  const para = () => { if (rec.state !== 'inactive') rec.pediu = true; rec.stop(); };   // parada pedida por ela; a que vem sem isto avisa
+  bt.onclick = () => { if (rec) para(); else comeca(); };
+  cancela.onclick = () => { if (rec) { cancel = true; para(); st.textContent = 'Gravação descartada.'; } };
   gt.onclick = () => { const v = ta.value.trim(); if (!v) { showNote('Escreva a anotação primeiro.'); return; } ta.value = ''; entra({ id: novoId(), tipo: 'texto', texto: v, criado: edAgora() }); };
   const volta = () => { if (!w.isConnected) { removeEventListener('online', volta); return; } sincroniza(); };
   addEventListener('online', volta);
