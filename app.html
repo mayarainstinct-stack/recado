@@ -8532,7 +8532,7 @@ function abreIdeias(m) {
     };
     // Aba Semana (post-it #206, Sigma 12/11/2026: a May tirou o relatório da Agenda na .267): cartão por robô com a barra de entregou x errou, o último erro e o que muda, lido do casa/reavaliacao.json
     let soltasD = { lista: [], vazio: 'Sem ideias ainda' }; lerArquivo('menu/ideias-soltas.json').then(t => JSON.parse(t)).then(x => { soltasD = x; if (aba === 'quadro' && !busca.value.trim()) pinta(); }, e => { soltasD = { lista: [], naoAbriu: true, vazio: msgCatch('tarefas: ideias soltas', e, 'abrir as ideias soltas') }; if (aba === 'quadro' && !busca.value.trim()) pinta(); }).catch(e => registraErro('tarefas: desenhar as ideias soltas', e));   // P5-16: leitura que falha diz a causa no lugar de "sem ideias ainda"
-    let pintaDepois = false;
+    let vistaIe = '';   // aba + dono desenhados: redesenhar a mesma vista guarda a rolagem de cada coluna
     const soltas = () => {
       const s = elD('section', 'ie-soltas'), l = (soltasD.lista || []).filter(x => x && x.texto && !x.apagado);
       s.append(elD('h4', '', 'Ideias soltas'));
@@ -8543,8 +8543,8 @@ function abreIdeias(m) {
     };
     const pinta = () => {
       if (!c.isConnected) return;   // gravação que responde depois que ela saiu não mexe no topo da tela onde ela está
-      if (tr.querySelector('.ie-post.pegando')) { pintaDepois = true; return; }   // com um cartão na mão o quadro não é redesenhado; redesenha ao soltar
-      pintaDepois = false;
+      if (tr.querySelector('.ie-post.pegando')) return;   // com um cartão na mão o quadro não é redesenhado; toda soltura redesenha
+      const rolou = {}, topoIe = tr.scrollTop, vistaAntes = vistaIe; tr.querySelectorAll('.ie-col').forEach(x => { rolou[x.dataset.estado] = x.querySelector('.ie-lista').scrollTop; });
       cabecalho({ icone: 'lampada', sub: qt(conta(abertos()), 'planejada', 'planejadas') + ' · ' + daTela('revisao').length + ' na revisão', });
       nav.replaceChildren(); tr.replaceChildren();
       abas.forEach(([id, rot]) => { const n = TELAS[id] ? conta(daTela(id)) : feitos().length, b = elD('button', aba === id ? 'on' : '', rot + ' · ' + n); b.type = 'button'; b.onclick = () => { if (aba === id) return; const dir = abas.findIndex(a => a[0] === id) > abas.findIndex(a => a[0] === aba) ? 1 : -1; aba = id; pinta(); entraDoLado(tr, dir); }; nav.append(b); });
@@ -8562,7 +8562,7 @@ function abreIdeias(m) {
         const q = elD('div', 'ie-quadro'), sem = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
         const achou = d.postits.filter(p => !p.apagado).filter(p => [p.texto, p.assunto, p.categoria, p.tela, p.nota, '#' + p.id].some(t => sem(t).includes(termo))).sort((a, b) => abas.findIndex(z => z[0] === telaDe(a)) - abas.findIndex(z => z[0] === telaDe(b)) || prio(a) - prio(b) || a.ordem - b.ordem);
         q.append(elD('p', 'p-nota', achou.length ? achou.length + ' tarefa' + (achou.length > 1 ? 's' : '') + ' com "' + busca.value.trim() + '"' : 'Nada com "' + busca.value.trim() + '".'));
-        achou.forEach((p, k) => q.append(postit(p, k))); tr.append(q);
+        achou.forEach((p, k) => q.append(postit(p, k))); tr.append(q); vistaIe = '';
         q.addEventListener('click', e => { const el = e.target.closest('.ie-post'); if (!el) return; const p = d.postits.find(x => x.id === el.dataset.id); if (p) detalhe(p); });
         return;
       }
@@ -8574,6 +8574,7 @@ function abreIdeias(m) {
       });
       else { const lista = feitos().filter(dele); if (!lista.length) q.append(elD('p', 'p-nota', 'Nada concluído ainda: tudo passa pela revisão do Sigma antes.')); lista.forEach((p, k) => q.append(postit(p, k))); }
       tr.append(q); if (aba === 'quadro') tr.append(soltas());
+      vistaIe = aba + '|' + filtroIe; if (vistaIe === vistaAntes) { q.querySelectorAll('.ie-col').forEach(x => { x.querySelector('.ie-lista').scrollTop = rolou[x.dataset.estado] || 0; }); tr.scrollTop = topoIe; }   // v875: soltar um cartão não joga a lista pro topo
       q.addEventListener('click', e => { const el = e.target.closest('.ie-post'); if (!el || q.dataset.arrastou) return; const p = d.postits.find(x => x.id === el.dataset.id); if (p) detalhe(p); });
       if (TELAS[aba] && filtroIe === 'todos') arrastaPostits(q, (cols, movido) => { salvaOrdem(cols, movido); }, () => { setTimeout(pinta, 270); });   // v875: soltou = redesenha depois da animação (conta, selo e lugar de UM DIA/ROTINA certos; antes o número da coluna contava todos) · v843: com filtro ligado não arrasta (a ordem gravada seria só a dos que aparecem)
     };
