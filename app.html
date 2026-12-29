@@ -4083,10 +4083,11 @@ function feriadoNacional(d) {
 const PASTA_TRAB = 'Trabalho';
 // v821: o menu do trabalho (menu/menu-trabalho.json, que a Lyra continua mantendo) vira a pasta "Trabalho" do Menu, montada na hora; menu.json que já tenha uma pasta com esse nome vence.
 function pastaTrabalho(itens) { return { tipo: 'grupo', icone: 'work', nome: PASTA_TRAB, sub: 'Agenda, checklist, projetos e horas', donos: ['lyra'], itens: itens || [], __trab: true }; }
-async function menuComTrabalho() {
-  const itens = objetoDe(JSON.parse(await lerArquivo('menu/menu.json'))).itens;
-  if (!Array.isArray(itens)) { registraErro('menu.json', 'o menu veio sem a lista itens', 'formato'); return []; }   // v822
+async function menuComTrabalho(comTexto) {   // comTexto(texto, itens): o Menu também precisa do texto, pra saber se mudou
+  const t = await lerArquivo('menu/menu.json'); let itens = objetoDe(JSON.parse(t)).itens;
+  if (!Array.isArray(itens)) { registraErro('menu.json', 'o menu veio sem a lista itens', 'formato'); itens = []; }   // v822
   // v847 (May, 15/12/2026: "pode tirar o ícone de trabalho do menu, eu não usarei mais"): a pasta Trabalho não é mais montada; menu-trabalho.json e caixas/trabalho.md ficam no repo, sem uso no app.
+  if (comTexto) comTexto(t, itens);
   return itens;
 }
 function sincTrab() { document.body.classList.toggle('modo-trab', !painel.hidden && pilha.some(p => p[0] === PASTA_TRAB)); }
@@ -4553,20 +4554,36 @@ const abreMenuGrade = () => {
     const conta = n => { uso[n] = (uso[n] || 0) + 1; try { store.set('menu-uso', JSON.stringify(uso)); } catch (e) {} };
     for (let k = 0; k < (FILE === TRAB.arq ? 6 : 15); k++) { const b = botaoGrade('', '\u00a0', '', () => {}); b.classList.add('sk-bt'); b.disabled = true; lista.append(b); }   // esqueleto do Menu: o mesmo número de azulejos no mesmo lugar, até o menu.json chegar
     // #524 (Sigma 23:09): menu que não carrega cai no reserva; no Trabalho o reserva é vazio com aviso (nada da casa no Trabalho)
-    menuComTrabalho().catch(e => {   // C5 (revisão 28/12): menu que não carrega (sem cópia guardada) diz o motivo e deixa abrir de novo, em vez de virar um Menu só com "Catálogo"; a engrenagem de cima continua (Trocar chave)
-        registraErro('Menu: menu.json', e, e && e.status); if (!lista.isConnected) return null;
+    // D5 (29/12): a cópia do aparelho pinta o Menu na hora; a rede só redesenha se o texto do menu.json mudou, e espera ela soltar o dedo e fechar o que abriu
+    let pintado = null, chegou = false, dedo = false, arrumavel = false;
+    lista.addEventListener('pointerdown', () => { dedo = true; }); for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) lista.addEventListener(ev, () => { dedo = false; });
+    const ocupado = () => dedo || lista.querySelector('.arrastando') || !menu.hidden || popupDeCima() || document.querySelector('.pop:not([hidden]), .fixa-pop, .zoom, .rv-tela');
+    const quandoLivre = f => { if (!lista.isConnected) return; if (ocupado()) { setTimeout(() => quandoLivre(f), 400); return; } f(); };
+    const pinta = itens => {
+      if (!itens.length) { lista.replaceChildren(elD('p', 'p-menu-falha', 'O menu veio sem itens (arquivo com defeito); já ficou registrado. Abre de novo; se continuar, o menu precisa ser regravado.')); return; }
+      let ordem = []; try { ordem = JSON.parse(store.get(FILE === TRAB.arq ? 'menu-ordem-trab' : 'menu-ordem') || '[]').map(n => n === 'Ideias' ? 'Tarefas' : n); } catch (e) {}   // Ideias virou Tarefas (May 16:16): a ordem que ela arrumou continua valendo (sem ordem guardada, a do menu.json: mão direita)
+      const pos = n => { const i = ordem.indexOf(n); return i < 0 ? 999 : i; };
+      const azulejos = itens.filter(m => !m.apagado).map((m, i) => [m, i]).sort((a, b) => pos(a[0].nome) - pos(b[0].nome) || a[1] - b[1]).map(([m]) => { const b = botaoGrade(m.icone, m.nome, m.sub, () => { if (navigator.onLine === false && !semRedeOk(m)) { showNote(avisoSemRede(itens)); return; } conta(m.nome); abreItemMenu(m); }); b.dataset.nome = m.nome; if (navigator.onLine === false && !semRedeOk(m)) b.classList.add('sem-rede'); if (FILE !== TRAB.arq) vesteBotao(b, m.nome); else { if (ICONE_TRAB[m.icone]) b.querySelector('.ic').innerHTML = '<svg class="lp" viewBox="0 0 24 24" aria-hidden="true">' + ICONE_TRAB[m.icone] + '</svg>'; if (m.sub) b.append(elD('small', 'p-sub-az', maiusc(m.sub))); }   // Trabalho: só ícone limpo, sem número do dia nem enfeite (May 09/11)
+        return b; });
+      const rola = pCorpo.scrollTop, foco = lista.contains(document.activeElement) && document.activeElement.dataset.nome;
+      lista.replaceChildren(...azulejos); pCorpo.scrollTop = rola;   // troca tudo de uma vez: a rolagem e o foco ficam onde estavam
+      if (foco) { const f = azulejos.find(b => b.dataset.nome === foco); if (f) f.focus({ preventScroll: true }); }
+      if (!arrumavel) { arrumavel = true; arrumaArrastando(lista); }   // uma vez só: redesenhar não pode dobrar o arrasto
+    };
+    const falha = e => {   // C5 (revisão 28/12): menu que não carrega (sem cópia guardada) diz o motivo e deixa abrir de novo, em vez de virar um Menu só com "Catálogo"; a engrenagem de cima continua (Trocar chave)
+        chegou = true; registraErro('Menu: menu.json', e, e && e.status); if (!lista.isConnected) return null;
         const cx = elD('div', 'p-menu-falha'), bt = elD('button', 'tela-erro-bt', 'Abrir de novo'); bt.type = 'button'; bt.style.marginTop = '14px'; bt.onclick = () => { if (pilha.length === 1 && pilha[0][0] === 'Menu') desenhaTela(); };
-        cx.append(elD('div', '', 'O Menu não carregou: ' + (e instanceof SyntaxError ? 'o arquivo do menu veio com defeito' : motivoCurto(e)) + '.' + (e && e.status === 401 ? ' Troca a chave na engrenagem aqui em cima.' : '')), bt); lista.replaceChildren(cx); return null; })
-      .then(itens => {
-        if (!itens) return;   // ordem: a que ela arrumou arrastando (fica neste aparelho); sem isso, a do menu.json (mão direita)
-        if (!itens.length) { lista.replaceChildren(elD('p', 'p-menu-falha', 'O menu veio sem itens (arquivo com defeito); já ficou registrado. Abre de novo; se continuar, o menu precisa ser regravado.')); return; }
-        let ordem = []; try { ordem = JSON.parse(store.get(FILE === TRAB.arq ? 'menu-ordem-trab' : 'menu-ordem') || '[]').map(n => n === 'Ideias' ? 'Tarefas' : n); } catch (e) {}   // Ideias virou Tarefas (May 16:16): a ordem que ela arrumou continua valendo
-        lista.querySelectorAll('.sk-bt').forEach(x => x.remove());
-        const pos = n => { const i = ordem.indexOf(n); return i < 0 ? 999 : i; };
-        itens.filter(m => !m.apagado).map((m, i) => [m, i]).sort((a, b) => pos(a[0].nome) - pos(b[0].nome) || a[1] - b[1]).forEach(([m]) => { const b = botaoGrade(m.icone, m.nome, m.sub, () => { if (navigator.onLine === false && !semRedeOk(m)) { showNote(avisoSemRede(itens)); return; } conta(m.nome); abreItemMenu(m); }); b.dataset.nome = m.nome; if (navigator.onLine === false && !semRedeOk(m)) b.classList.add('sem-rede'); if (FILE !== TRAB.arq) vesteBotao(b, m.nome); else { if (ICONE_TRAB[m.icone]) b.querySelector('.ic').innerHTML = '<svg class="lp" viewBox="0 0 24 24" aria-hidden="true">' + ICONE_TRAB[m.icone] + '</svg>'; if (m.sub) b.append(elD('small', 'p-sub-az', maiusc(m.sub))); }   // Trabalho: só ícone limpo, sem número do dia nem enfeite (May 09/11)
- lista.append(b); });
-        arrumaArrastando(lista);
-      });
+        cx.append(elD('div', '', 'O Menu não carregou: ' + (e instanceof SyntaxError ? 'o arquivo do menu veio com defeito' : motivoCurto(e)) + '.' + (e && e.status === 401 ? ' Troca a chave na engrenagem aqui em cima.' : '')), bt); lista.replaceChildren(cx); };
+    menuComTrabalho((t, itens) => {
+      chegou = true;
+      if (pintado === null) pinta(itens); else if (t !== pintado) quandoLivre(() => pinta(itens));
+    }).catch(falha);
+    dadoLe('menu/menu.json').then(copia => {
+      if (chegou || !copia || !lista.isConnected) return;
+      let itens; try { itens = JSON.parse(copia.t).itens; } catch (e) { return; }   // cópia estragada: espera a rede, como antes
+      if (!Array.isArray(itens) || !itens.length) return;
+      pintado = copia.t; pinta(itens);
+    }).catch(e => registraErro('Menu: pintar a cópia do menu.json', e));
   });
 };
 // Diagnóstico (05/11/2026): só leitura, pra "tá lento / não chega" virar dado
