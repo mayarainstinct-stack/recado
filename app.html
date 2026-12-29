@@ -2923,16 +2923,19 @@ function paraGravador() {
 // comecaGravar.abrindo = hora do pedido de microfone em voo (0 = nenhum): sem isso, 2 toques rápidos criavam 2 gravadores
 async function comecaGravar() {
   if (gravador || ocupado) return;
-  if (comecaGravar.abrindo && Date.now() - comecaGravar.abrindo < 30000) { pararAoIniciar = false; return; }   // ela voltou a segurar enquanto o microfone abre: vale o toque de agora
+  if (comecaGravar.abrindo && Date.now() - comecaGravar.abrindo < 30000) { pararAoIniciar = false; comecaGravar.arq = FILE; return; }   // ela voltou a segurar enquanto o microfone abre: vale o toque de agora
   pararAoIniciar = false;
   if (!navigator.mediaDevices || !window.MediaRecorder) { showNote('Este navegador não grava áudio. Abre pelo ícone da tela de início.', true); return; }
   const vez = comecaGravar.vez = (comecaGravar.vez || 0) + 1; comecaGravar.abrindo = Date.now();
+  comecaGravar.arq = FILE;   // conversa do toque, lida antes de o microfone abrir
   try {
     const stream = await pegaMic();
     if (vez !== comecaGravar.vez) { if (!gravador && !comecaGravar.abrindo) soltaMicStream(); return; }   // pedido velho (passou de 30 s e ela tocou de novo)
+    const arqGrav = comecaGravar.arq;
+    if (FILE !== arqGrav) { if (!gravador) soltaMicStream(); return; }   // mudou de tela enquanto o microfone abria: não grava (o finally libera o botão)
     const tipo = tipoAudio();
     gravador = new MediaRecorder(stream, tipo ? { mimeType: tipo } : undefined);
-    pedacos = []; cancelado = false; const arqGrav = FILE;   // revisão 28/12 C8: o áudio é da conversa onde a gravação começou
+    pedacos = []; cancelado = false;   // revisão 28/12 C8: o áudio é da conversa onde a gravação começou (arqGrav)
     const g = gravador, meus = pedacos; let acabou = false, causa = '';
     g.ondataavailable = e => { if (e.data && e.data.size) meus.push(e.data); };
     g.onstop = () => {
