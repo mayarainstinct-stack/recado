@@ -2091,9 +2091,11 @@ lerPendentes().forEach(r => {
 // v828: o que ficou guardado no aparelho (foto, vídeo, arquivo) sobe sozinho ao reabrir o app e quando a internet volta, pela mesma fila do envio, na ordem em que foi escrito
 function retomaGuardados() {
   if (!token || navigator.onLine === false) return;
+  trRetoma();   // R19: marcas e séries do treino que faltaram
   Object.values(pendentes).filter(x => !x.p.naFila && (x.p.fotos.some(f => !f.nome && f.guardou) || (x.p.retoma && !x.p.falha))).sort((a, b) => a.p.em - b.p.em).forEach(x => { enfileira(x.p, x.el).catch(e => registraErro('retomar envio guardado', e)); });
 }
 addEventListener('online', () => setTimeout(retomaGuardados, 1500));
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') trRetoma(); });   // R19: no iPhone o app volta do bolso sem disparar "online"
 // Status fora do load() (05/11/2026): antes ia junto de cada busca de 4 s. online.txt a cada 45 s; na Geral (grupo) quem diz é o heartbeat de cada um (60 s).
 let ultimoOnline = 0;
 function checaStatus(forcar) {
@@ -9544,17 +9546,28 @@ function trProvaFeito(h, viagens, feitos) {
   }));
 }
 // manda ao arquivo tudo que está pendente, na mesma fila das marcas (antes eram duas filas no mesmo arquivo)
-function trEnvia(msg) {
+// R19: pedido que chega com um envio ainda na fila se junta a ele (o envio lê a fila do aparelho só quando começa). calado = tentativa automática, sem aviso se falhar
+let trNaFila = null;
+function trEnvia(msg, calado) {
   const arq = 'menu/treino.json';
-  return filaMarcas[arq] = (filaMarcas[arq] || Promise.resolve()).then(async () => {
+  if (trNaFila) { if (!calado) trNaFila.calado = false; return trNaFila.p; }
+  const eu = trNaFila = { calado: !!calado };
+  return eu.p = filaMarcas[arq] = (filaMarcas[arq] || Promise.resolve()).then(async () => {
+    trNaFila = null;
     const lote = Object.entries(trPend()).map(([k, p]) => [k, JSON.stringify(p)]), marcas = trMarcLote();
     if (!lote.length && !marcas.length) return;
     if (!(await gravaJson(arq, d => { d.historico = d.historico || []; lote.forEach(([, j]) => trAplica(d.historico, JSON.parse(j))); trMarcAplica(d, marcas); }, msg, null))) {
+      if (eu.calado) return;
       if (!lote.length) { showNote('A marca ainda não foi pro arquivo. ' + msgGrava('guardar') + ' Ela fica neste aparelho.', true); return; }
       showNote('Série ainda não foi pro arquivo. ' + msgGrava('guardar a série') + (trPendGrava() ? ' Ela fica neste aparelho e vai junto na próxima série ou quando você abrir o Treino.' : ' O aparelho também não deixou guardar: não feche o app e conclua mais uma série com sinal.'), true); return;
     }
     lote.forEach(([k, j]) => { if (JSON.stringify(trPend()[k]) === j) delete trPend()[k]; }); trPendGrava(); trMarcFoi(marcas);
   }).catch(e => { registraErro('treino: guardar série', e); showNote('Série ainda não foi pro arquivo. Abra o Treino de novo com sinal pra ela ir.', true); });
+}
+// R19: o que ficou no aparelho sobe na abertura do app e na volta do sinal, sem abrir a tela Treino (chamada por retomaGuardados). Só com a chave; quem falha aqui já foi avisado no toque
+function trRetoma() {
+  if (!token || chaveVencida || navigator.onLine === false) return;
+  if (Object.keys(trPend()).length || Object.keys(trMarc()).length) trEnvia('Séries e marcas que faltavam, lançadas pelo app', true);
 }
 function trLancaSerie(l, nome, serDia, completo) {
   const dia = diaLocal(), ch = dia + '|' + l.id + '|' + trNorm(nome), ja = trPend()[ch];
