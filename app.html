@@ -3969,6 +3969,7 @@ async function lerArquivo(arq) {
 // devolve a última cópia boa, marca o selo com a hora dela e registra a causa real (arquivo + tela). 404 de arquivo que nunca foi guardado = ainda não existe: sem ruído.
 const DADOS_PACIENCIA = /^(saude\/|menu\/(agenda|pos-cirurgia)\.json$)/i, PACIENCIA_MS = 3000;
 // v871: o que o Menu não consegue desenhar. menu.json assim nunca vira a cópia do aparelho; havendo cópia boa, é ela que vale. '' = serve
+const menuRecusado = new Set();   // cada arquivo recusado entra no registro uma vez por abertura do app (a cópia de fundo relê a cada 15 min)
 function defeitoMenu(t) {
   let d; try { d = JSON.parse(t); } catch (e) { return 'não é JSON'; }
   const itens = d && d.itens; if (!Array.isArray(itens)) return 'veio sem a lista itens';
@@ -4001,7 +4002,8 @@ async function lerArquivoCacheavel(arq, tela) {   // tela: quem está esperando 
   if (defeito) {   // v871: não grava; devolve a cópia boa (sem selo de "sem conexão": a rede respondeu) ou, sem ela, o que veio, pra tela dizer o que houve
     delete dadosAntigos[arq];
     const velho = await dadoLe(arq), boa = velho !== null && String(velho.t).trim() !== '' && !defeitoMenu(velho.t);
-    registraErro('ler ' + arq + ' (tela ' + telaNome() + '): ' + (boa ? 'mantida a cópia de ' + horaDe(velho.q > 1 ? velho.q : Date.now()) : 'sem cópia boa guardada'), new Error('menu.json com defeito: ' + defeito));
+    if (!menuRecusado.has(t)) registraErro('ler ' + arq + ' (tela ' + telaNome() + '): ' + (boa ? 'mantida a cópia de ' + horaDe(velho.q > 1 ? velho.q : Date.now()) : 'sem cópia boa guardada'), new Error('menu.json com defeito: ' + defeito));
+    menuRecusado.add(t);
     return boa ? velho.t : t;
   }
   if (!erro && String(t).trim()) { delete dadosAntigos[arq]; const grava = dadoGuarda(arq, t); if (!tela) await grava; return t; }   // só o que veio mesmo da rede ganha hora nova; a cópia de fundo espera gravar porque confere logo em seguida
