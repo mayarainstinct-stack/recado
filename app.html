@@ -3329,7 +3329,14 @@ function responderUltima() {
 function convPorArq(arq) { return arq === TRAB.arq || arq === GERAL.arq ? GERAL : (conversas.find(x => x.arq === arq) || GERAL); }   // a Geral é sempre o GERAL (o item da lista não tem participantes)
 function abreRespondendo(arq, foto) {
   const vai = (c, responde) => {
-    const fim = () => { if (foto) { fotoUrl(foto).then(u => abreZoom(u, foto)).catch(() => showNote('Essa foto foi apagada ou mudou de lugar.', true)); irProFim(); } else if (responde) responderUltima(); };
+    // R24c M1: fim roda quando a carga termina; o que ela escolheu ou começou nesse meio tempo (ou antes) não é trocado
+    const fim = () => {
+      if (FILE !== c.arq) return;   // já está em outra conversa
+      if (foto) { fotoUrl(foto).then(u => { if (FILE === c.arq) abreZoom(u, foto); }).catch(() => showNote('Essa foto foi apagada ou mudou de lugar.', true)); irProFim(); }
+      else if (!responde) return;
+      else if (!respondendo && !box.value.trim() && !anexos.length && !emPreparo.size && !gravador && !comecaGravar.abrindo && !conversaCoberta()) responderUltima();
+      else if (document.activeElement !== box && !conversaCoberta()) irProFim();   // mostra o que chegou sem mexer no que ela está fazendo
+    };
     return (FILE === c.arq ? load() : abrir(c)).then(fim).catch(fim);
   };
   const c = convPorArq(arq || GERAL.arq);
