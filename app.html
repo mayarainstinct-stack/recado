@@ -3865,6 +3865,7 @@ async function lerArquivo(arq) {
 const DADOS_PACIENCIA = /^(saude\/|menu\/(agenda|pos-cirurgia)\.json$)/i, PACIENCIA_MS = 3000;
 async function lerArquivoCacheavel(arq, tela) {   // tela: quem está esperando é ela (a cópia de fundo espera a rede o tempo todo)
   let t = null, erro = null;
+  const gravou = () => typeof gravaJson === 'function' && gravaJson.gravou ? gravaJson.gravou.get(arq) : undefined, antesG = gravou();
   const busca = (async () => { try { t = await (await apiOk(apiDe(arq), RAW)).text(); if (/\.json$/i.test(arq)) JSON.parse(t); } catch (e) { erro = e; } })();
   // M2 (28/12): sinal fraco não segura a tela 20 s: com cópia boa no aparelho, 3 s sem resposta já mostram a cópia (com o selo); a rede continua e renova a cópia
   if (tela && DADOS_PACIENCIA.test(arq)) {
@@ -3883,6 +3884,7 @@ async function lerArquivoCacheavel(arq, tela) {   // tela: quem está esperando 
     }
   }
   await busca;
+  const depoisG = gravou(); if (!erro && depoisG !== antesG) { delete dadosAntigos[arq]; return depoisG.t; }   // gravaram enquanto a resposta vinha: ela é velha, não vira cópia; vale o que foi gravado
   if (!erro && String(t).trim()) { delete dadosAntigos[arq]; const grava = dadoGuarda(arq, t); if (!tela) await grava; return t; }   // só o que veio mesmo da rede ganha hora nova; a cópia de fundo espera gravar porque confere logo em seguida
   const velho = await dadoLe(arq), temBoa = velho !== null && String(velho.t).trim() !== '';
   if (!erro) { if (!temBoa) return t; erro = Object.assign(new Error('leitura vazia (corpo sem texto)'), { vazio: true }); }   // vazio sem cópia boa: arquivo novo de verdade, devolve como veio
@@ -6489,7 +6491,7 @@ async function gravaJson(arq, muda, msg, inicial) {   // lê o JSON mais novo co
   if (anterior) await new Promise(r => { const t = setTimeout(r, gravaJson.espera || 15000); anterior.then(() => { clearTimeout(t); setTimeout(r, 0); }); });
   ultimaFalhaGrava = null;
   let mandado = null;   // S5/MU3 (28/12): o conteúdo do último PUT desta chamada que ficou sem resposta boa
-  const copia = d => { if (DADOS_OK.test(arq)) dadoGuarda(arq, JSON.stringify(d, null, 1) + '\n'); return d; };   // C2 (28/12): o que acabou de ser gravado vira a cópia deste aparelho na hora (antes só na leitura seguinte: sem internet logo depois, a tela abria sem a última anotação). Falha ao guardar a cópia não desfaz a gravação: o dadoGuarda registra no Diagnóstico
+  const copia = d => { if (DADOS_OK.test(arq)) { const t = JSON.stringify(d, null, 1) + '\n'; (gravaJson.gravou || (gravaJson.gravou = new Map())).set(arq, { t }); dadoGuarda(arq, t); } return d; };   // C2 (28/12): o que acabou de ser gravado vira a cópia deste aparelho na hora (antes só na leitura seguinte: sem internet logo depois, a tela abria sem a última anotação). Falha ao guardar a cópia não desfaz a gravação: o dadoGuarda registra no Diagnóstico
   for (let t = 0; t < TENTATIVAS; t++) {
     try {
       const r = await api(apiDe(arq)); let j = {}, d; if (r.ok) { j = await r.json(); d = JSON.parse(b64decode(j.content)); } else if (r.status === 404 && inicial) d = JSON.parse(JSON.stringify(inicial)); else throw erroDe(r.status, { gh: r.gh }); const antes = j.sha ? JSON.stringify(d) : null;   // arquivo ainda não existe e veio um molde: cria
