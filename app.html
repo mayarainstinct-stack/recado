@@ -736,16 +736,20 @@ const DEFS_INSIG = '<defs><linearGradient id="insPrata" x1="0" y1="0" x2=".3" y2
 const GOTA_TROFEU = 'M32 4c9 12 20 24 20 36a20 20 0 0 1-40 0C12 28 23 16 32 4z';
 let trofeusPede = null, trofeusFalhou = 0; const trofeusEspera = [];
 function pedeTrofeus() {
-  return trofeusPede || (trofeusPede = new Promise((ok, erro) => {
+  if (trofeusPede) return trofeusPede;
+  const este = trofeusPede = new Promise((ok, erro) => {
     const sc = document.createElement('script'), v = (document.querySelector('meta[name="app-versao"]') || {}).content || '';
-    const falha = porque => { clearTimeout(relogio); sc.remove(); trofeusPede = null; erro(new Error(porque)); };
+    const falha = porque => { clearTimeout(relogio); sc.remove(); if (trofeusPede === este) trofeusPede = null; erro(new Error(porque)); };   // pedido antigo que falha atrasado não derruba o novo
     const relogio = setTimeout(() => falha('a internet demorou demais'), 20000);
     sc.src = 'arte/trofeus.js?v=' + v;
     sc.onload = () => { if (!window.FORMA_TROFEU) return falha('o arquivo veio com defeito'); clearTimeout(relogio); desenhaTrofeusEspera(); ok(); };   // vale também se chegar depois dos 20 s
     sc.onerror = () => falha(navigator.onLine === false ? 'o aparelho está sem internet' : 'o arquivo não chegou');
     document.head.append(sc);
-  }));
+  });
+  return este;
 }
+const trofeuNaTela = () => trofeusEspera.some(({ vazio }) => vazio.isConnected);   // tem quadro vazio à vista esperando desenho?
+addEventListener('online', () => setTimeout(() => { if (trofeusFalhou && !window.FORMA_TROFEU && trofeuNaTela()) carregaTrofeus(true); }, 1500));   // a internet voltou: tenta sozinho, sem esperar os 90 s
 function desenhaTrofeusEspera() {
   document.querySelector('.tr-falhou')?.remove();
   trofeusEspera.splice(0).forEach(({ vazio, t }) => { if (vazio.parentNode) vazio.outerHTML = svgTrofeu(t); });
@@ -760,6 +764,8 @@ function avisaSemTrofeus(e) {
   if (window.FORMA_TROFEU) return;   // um pedido antigo chegou atrasado: os troféus já estão na tela
   trofeusFalhou = Date.now();
   registraErro('desenhos dos troféus (arte/trofeus.js)', e);
+  if (!trofeuNaTela()) return;   // ela já saiu de onde o troféu ia aparecer: fica só o registro
+  document.querySelector('.tr-falhou')?.remove();
   const cx = elD('div', 'tr-falhou'), bt = elD('button', 'tela-erro-bt', 'Tentar de novo'), fe = elD('button', 'tela-erro-bt', 'Fechar'); bt.type = fe.type = 'button'; cx.setAttribute('role', 'alert');
   cx.style.cssText = 'position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:2147483000;display:flex;flex-wrap:wrap;gap:10px;padding:16px;border-radius:16px;background:#1F2937;color:#F9FAFB;box-shadow:0 8px 30px rgba(0,0,0,.4)';
   const tx = elD('p', 'tela-erro-txt', 'Os desenhos dos troféus não apareceram: ' + e.message + '. Confira a internet e toque em Tentar de novo.'); tx.style.flexBasis = '100%'; fe.style.background = '#4B5563';
@@ -4612,7 +4618,7 @@ const abreMenuGrade = () => {
         cx.append(elD('div', '', 'O Menu não carregou: ' + (e instanceof SyntaxError ? 'o arquivo do menu veio com defeito' : motivoCurto(e)) + '.' + (e && e.status === 401 ? ' Troca a chave na engrenagem aqui em cima.' : '')), bt); lista.replaceChildren(cx); };
     menuComTrabalho((t, itens) => {
       chegou = true;
-      if (pintado === null) pinta(itens); else if (t !== pintado) quandoLivre(() => pinta(itens));
+      if (pintado === null) { try { pinta(itens); } catch (x) { throw new SyntaxError('menu.json não desenha: ' + x.message); } } else if (t !== pintado) quandoLivre(() => pinta(itens));
     }).catch(falha);
     dadoLe('menu/menu.json').then(copia => {
       if (chegou || !copia || !lista.isConnected) return;
