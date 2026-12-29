@@ -9437,6 +9437,12 @@ function zeraSemanaTreino(viagens) {
   viagens.forEach(v => v.listas.forEach(l => store.set('viagem:' + v.id + ':' + l.id, '')));
   store.set('treino-ativo', ''); store.set('treino-feito', ''); store.set('treino-semana', seg);
 }
+// R16: liga cada treino ao menu/treino.json (quem marca lê e grava o arquivo, seja qual for o caminho que abriu a tela) e põe as marcas desta semana que só estavam no aparelho; devolve essas pra quem for gravar
+function trLigaArquivo(d) {
+  const novos = {}; d.feitos = d.feitos || {};
+  d.viagens.forEach(v => { v._arq = 'menu/treino.json'; v._json = true; v._semana = true; v._feitos = d.feitos; if (!Array.isArray(v.listas)) v.listas = []; v.listas.forEach(l => { const ant = store.get('viagem:' + v.id + ':' + l.id); if (!ant) return; try { JSON.parse(ant).forEach(id => { const k = v.id + ':' + l.id + ':' + id; if (dataFeito(d.feitos[k]) < segundaDe()) { d.feitos[k] = edAgora(); novos[k] = d.feitos[k]; } }); } catch (e) { registraErro('treino e viagens: marcas antigas do aparelho em viagem:' + v.id + ':' + l.id, e); } }); });
+  return novos;
+}
 // Dia treinado = marcou item no checklist do dia (guardado só neste aparelho; o histórico com cargas continua sendo o menu/treino.json).
 const diasMarcados = () => { try { return JSON.parse(store.get('treino-dias') || '{}'); } catch (e) { return {}; } };
 
@@ -9539,7 +9545,9 @@ function trLancaSerie(l, nome, serDia, completo) {
 }
 // valor que já vem preenchido: a série anterior de hoje; senão a mesma série da última vez (ou a última); senão a repetição da ficha
 function trSugere(hist, ch, hojeSer, cur, serieTxt, det) {
-  if (cur > 0 && hojeSer[cur - 1]) { const a = hojeSer[cur - 1]; return { kg: a[0], reps: a[1], de: 'a série anterior' }; }
+  const cheia = s => !!s && (s[0] != null || s[1] != null);
+  if (cheia(hojeSer[cur])) return { kg: hojeSer[cur][0], reps: hojeSer[cur][1], de: 'o que você já lançou hoje' };   // R16: concluir de novo não regrava a série com o valor da anterior
+  if (cur > 0 && cheia(hojeSer[cur - 1])) { const a = hojeSer[cur - 1]; return { kg: a[0], reps: a[1], de: 'a série anterior' }; }
   const ant = trSeries((hist || []).filter(h => h.dia !== diaLocal()), ch);
   const fk = trKg((/(\d+(?:[.,]\d+)?)\s?kg/i.exec(det || '') || [])[1]);   // carga escrita na ficha
   if (ant.length && !(fk != null && ant[ant.length - 1].velho)) {   // registro antigo (só carga, sem séries) não passa por cima da carga que a ficha manda hoje
@@ -10223,8 +10231,7 @@ function abreViagens(m) {
     if (faltaLista(d, m.arq, ['viagens'], c)) return;   // v822: sem a lista de treinos/viagens a tela mostra o aviso em vez de ficar branca
     d.viagens = soObjetos(d.viagens); d.viagens.forEach(v => { if (!Array.isArray(v.listas)) v.listas = []; });
     if (m.arq === 'menu/treino.json') {   // feito do treino no JSON (Sigma #151, 12/11/2026): passa as marcas desta semana guardadas no aparelho uma vez
-      d.feitos = d.feitos || {}; const novos = {};
-      d.viagens.forEach(v => { v._arq = m.arq; v._json = true; v._semana = true; v._feitos = d.feitos; v.listas.forEach(l => { const ant = store.get('viagem:' + v.id + ':' + l.id); if (!ant) return; try { JSON.parse(ant).forEach(id => { const k = v.id + ':' + l.id + ':' + id; if (dataFeito(d.feitos[k]) < segundaDe()) { d.feitos[k] = edAgora(); novos[k] = d.feitos[k]; } }); } catch (e) { registraErro('treino e viagens: marcas antigas do aparelho em viagem:' + v.id + ':' + l.id, e); } }); });
+      const novos = trLigaArquivo(d);
       if (Object.keys(novos).length) gravaJson(m.arq, dd => { dd.feitos = dd.feitos || {}; Object.assign(dd.feitos, novos); }, 'Marcas do treino passadas pro arquivo', null).then(ok => { if (ok) d.viagens.forEach(v => v.listas.forEach(l => store.set('viagem:' + v.id + ':' + l.id, ''))); });
       return montaTreino(c, d);
     }
@@ -13735,6 +13742,7 @@ async function abreTreinoSeHora() {
   if (!d || typeof d !== 'object' || !Array.isArray(d.viagens)) { registraErro('treino.json', 'o arquivo do treino veio sem a lista de treinos (viagens); o treino não abre sozinho agora', 'formato'); return; }   // v820: sem a lista o app segue com a conversa e o caso fica no anel (antes: forEach de undefined derrubava no carregamento)
   d.viagens = d.viagens.filter(x => x && typeof x === 'object'); d.viagens.forEach(x => { x._arq = 'menu/treino.json'; if (!Array.isArray(x.listas)) x.listas = []; });
   zeraSemanaTreino(d.viagens);
+  trLigaArquivo(d);   // R16: a ficha que abre sozinha marca no arquivo, como a aberta pelo Menu (quem grava as marcas só do aparelho é o abreViagens, logo atrás)
   const hoje = diaLocal();
   // Folga (May, 03/11/2026: "nao vou na academia hj, nao precisa abrir automatico, criar uma variavel pra salvar isso"):
   // dia de folga = o treino nao abre sozinho. Botao "Hoje nao vou" (neste aparelho) ou "folgas" no menu/treino.json (todo aparelho).
