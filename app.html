@@ -764,23 +764,30 @@ function armaTrofeus(ms = trofeusFalhou + 90500 - Date.now()) {
     if (trofeuNaTela()) carregaTrofeus(false, true); else if (trofeusEspera.some(({ vazio }) => vazio.isConnected)) armaTrofeus(90500);
   }, ms);
 }
+let trofeusErro = null;   // por que o último pedido falhou: dentro da trava de 90 s, tela nova mostra o mesmo aviso
 function carregaTrofeus(tocou, sozinho) {
   if (!sozinho) trofeusSozinho = false; if (tocou) document.querySelector('.tr-falhou')?.remove();   // toque dela ou tela nova: falhando, avisa, mesmo que o pedido em andamento tenha saído sozinho
   if (trofeusPede) return;   // já vindo: quem pediu está na fila e é desenhado junto
-  if (!tocou && Date.now() - trofeusFalhou < 90000) return armaTrofeus();   // falhou há pouco: não repete já; o quadro fica na fila e é pedido quando a trava vencer
+  if (!tocou && Date.now() - trofeusFalhou < 90000) {   // falhou há pouco: não repete já; o quadro fica na fila e é pedido quando a trava vencer
+    if (!sozinho) setTimeout(() => { if (!window.FORMA_TROFEU && trofeuNaTela()) mostraSemTrofeus(); }, 0);   // o quadro só entra na tela depois do poeTrofeu
+    return armaTrofeus();
+  }
   trofeusSozinho = !!sozinho; if (!sozinho) document.querySelector('.tr-falhou')?.remove();
   pedeTrofeus().catch(avisaSemTrofeus);
 }
 function avisaSemTrofeus(e) {
   if (window.FORMA_TROFEU) return;   // um pedido antigo chegou atrasado: os troféus já estão na tela
-  trofeusFalhou = Date.now();
+  trofeusFalhou = Date.now(); trofeusErro = e;
   registraErro('desenhos dos troféus (arte/trofeus.js)', e);
   armaTrofeus();
   if (trofeusSozinho || !trofeuNaTela()) return;   // tentativa automática, ou ela já saiu de onde o troféu ia aparecer: fica só o registro
+  mostraSemTrofeus();
+}
+function mostraSemTrofeus() {
   document.querySelector('.tr-falhou')?.remove();
   const cx = elD('div', 'tr-falhou'), bt = elD('button', 'tela-erro-bt', 'Tentar de novo'), fe = elD('button', 'tela-erro-bt', 'Fechar'); bt.type = fe.type = 'button'; cx.setAttribute('role', 'alert');
   cx.style.cssText = 'position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:2147483000;display:flex;flex-wrap:wrap;gap:10px;padding:16px;border-radius:16px;background:#1F2937;color:#F9FAFB;box-shadow:0 8px 30px rgba(0,0,0,.4)';
-  const tx = elD('p', 'tela-erro-txt', 'Os desenhos dos troféus não apareceram: ' + e.message + '. Confira a internet e toque em Tentar de novo.'); tx.style.flexBasis = '100%'; fe.style.background = '#4B5563';
+  const tx = elD('p', 'tela-erro-txt', 'Os desenhos dos troféus não apareceram: ' + trofeusErro.message + '. Confira a internet e toque em Tentar de novo.'); tx.style.flexBasis = '100%'; fe.style.background = '#4B5563';
   bt.onclick = ev => { ev.stopPropagation(); carregaTrofeus(true); }; fe.onclick = ev => { ev.stopPropagation(); cx.remove(); };
   cx.append(tx, bt, fe); document.body.append(cx); document.trofeusAviso = cx;   // a troca de tela tira por aqui
 }
@@ -9474,7 +9481,11 @@ function abreFinancas(m) {
       rh.append(elD('span', '', I.aRec.length ? 'Pra receber no mês' : 'Tudo recebido este mês'), elD('b', '', '+ ' + reaisFin(I.resumo.aReceber)), elD('small', '', 'Já entrou ' + reaisFin(I.resumo.entrou + I.resumo.atrasoRecebido) + ' este mês'));
       const lr = recP.length ? tabela(recP.map(x => cartao(x))) : elD('p', 'fu-vazio', 'Ninguém te paga este mês.');
       pag.receber.append(rh, lr);
-      const s2 = secao('Te devem', reaisFin(sr), null, devem.length ? porPessoa(devem, 'receber') : [elD('p', 'fu-vazio', 'Ninguém te deve.')]); s2.classList.add('fu-sec-devem'); pag.receber.append(s2);
+      // #435 (May 23/11: "sem repetir dado"): quem já está na lista do mês com o valor inteiro e nada recebido não ganha 2ª linha igual aqui e entra somado numa linha só; o total do cartão é o geral, o mesmo da pílula do Início. 2 dívidas da mesma pessoa continuam juntas, com o total dela (May 24/11)
+      const jaDitos = new Set(recP.filter(x => !x.pago && x.ent && !x.ent.pago && Math.abs(finNum(x.valor) - x.ent.falta) < 0.005).map(x => x.ent.id)), devemM = devem.filter(x => !jaDitos.has(x.id) || (x.pessoa && devem.filter(y => y.pessoa === x.pessoa).length > 1));
+      const noMes = devem.reduce((n, x) => n + (devemM.includes(x) ? 0 : x.falta), 0), linhasDevem = devem.length ? porPessoa(devemM, 'receber') : [elD('p', 'fu-vazio', 'Ninguém te deve.')];
+      if (noMes > 0) linhasDevem.push(elD('p', 'fu-ja', 'Já na lista do mês · ' + reaisFin(noMes)));
+      const s2 = secao('Te devem', reaisFin(sr), null, linhasDevem); s2.classList.add('fu-sec-devem'); pag.receber.append(s2);
       const oe = recF.length ? tabela(recF.map(x => cartao(x)), { solta: true }) : elD('p', 'fu-vazio', 'Nenhuma outra entrada neste mês.');
       const addR = elD('button', 'fn-add rec'); addR.type = 'button'; addR.append(elD('i', '', '+'), elD('span', '', 'Adicionar recebimento')); addR.onclick = () => novaConta(['receber', 'entrada'], 'O que vai entrar?');
       pag.receber.append(secao('Outras entradas', recF.length ? '+ ' + reaisFin(recF.reduce((n, x) => n + finNum(x.pago && x.pago.valor !== '' ? x.pago.valor : x.valor), 0)) : null, null, [oe]), addR);
