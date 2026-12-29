@@ -3791,6 +3791,7 @@ btnNotif.onclick = async () => {
 };
 
 function askToken() {
+  syncEl.hidden = true;   // sem chave não há agente pra verificar
   form.hidden = true; mais.hidden = true; menu.hidden = true; lista.hidden = true; novaBtn.hidden = true; voltar.hidden = true; logoEl.hidden = false; tituloEl.textContent = nomeApp(); FILE = null; feed.hidden = false; sincLupa();
   feed.replaceChildren(document.getElementById('setup-tpl').content.cloneNode(true));
   document.getElementById('salvar-token').onclick = async () => {
@@ -7471,7 +7472,7 @@ function voltaSo(atual, antes, depois) {
           const barras = []; for (let k = 0; k < MUS_BARRAS; k++) { const r = elD('i', (k + 1) / MUS_BARRAS <= e / NE + 1e-9 ? (e === NE ? 'on pico' : 'on') : ''); barras.push(r); fd.append(r); }
           if (x.audio) ondaDe(x.audio).then(pk => { if (pk) barras.forEach((r, k) => { r.style.height = Math.max(8, Math.round(pk[k] * 100)) + '%'; }); });
           const bt = elD('b', 'tm-botao'); bt.style.left = (e / NE * 100) + '%'; fd.append(bt);
-          if (!x.audio) fd.append(elD('small', 'tm-onda-sem', 'Sem áudio ainda'));
+          if (!x.audio) fd.append(elD('small', 'tm-onda-sem' + (e / NE > .5 ? ' esq' : ''), 'Sem áudio ainda'));   // do lado oposto à agulha, que não atravessa o aviso
           fd.onclick = async () => { const nova = e >= NE ? 1 : e + 1, q = edAgora(); if (await grava(ll => { const y = ll.find(z => z.id === x.id); if (y) { y.etapa = nova; y.atualizado = q; (y.historico = y.historico || []).push({ etapa: nova, quando: q }); } }, 'Música: etapa de ' + x.nome + ' foi pra ' + ET[nova - 1] + ' pelo app')) edFaixaDesfazer('Etapa: ' + ET[nova - 1], () => grava(ll => { const y = ll.find(z => z.id === x.id); if (y) { y.etapa = e; const h = (y.historico || []).filter(z => z.quando === q && z.etapa === nova && !z.apagado).pop(); if (h) h.apagado = edAgora(); } }, 'Música: etapa de ' + x.nome + ' voltou pra ' + ET[e - 1] + ' (desfeito)'), 3000); };   // tocar no fader sobe uma etapa e grava no histórico; 3 s pra desfazer (Sigma 07:24); depois de Finalizada volta pra Ideia
           const et = elD('div', 'tm-etapas'); et.setAttribute('aria-label', 'Etapa ' + e + ' de ' + NE + ': ' + ET[e - 1]); ET.forEach((t, k) => { const s = elD('span', k + 1 === e ? 'atual' : k + 1 < e ? 'foi' : '', k + 1 === e ? e + '/' + NE + ' · ' + t : ''); s.title = t; et.append(s); }); a.append(fd, et);   // 8 etapas em 390 px: só a atual com nome, as outras são ponto
           const gv = (x.gravacoes || []).filter(g => !g.apagado); if (gv.length > 1) { const det = elD('details', 'tm-gravs'); det.open = gravAbertas.has(x.id); det.ontoggle = () => { if (det.open) gravAbertas.add(x.id); else gravAbertas.delete(x.id); }; det.append(elD('summary', '', 'Gravações (' + gv.length + ') · Toca pra ver'));   // com 1 gravação basta o Ouvir a ideia; a lista aparece a partir da 2ª (Sigma 12:06); 2c: cada gravação da música, com ouvir e apagar (confirma antes, fica guardada)
@@ -8063,7 +8064,7 @@ function abreObra(m) {
     { let cxO = null; avisaO = () => { if (cxO) cxO.remove(); cxO = null; if (O || !oErro) return; cxO = elD('div', 'tela-erro'); cxO.style.padding = '10px 16px'; const bt = elD('button', 'tela-erro-bt', 'Abrir de novo'); bt.type = 'button'; bt.onclick = async () => { bt.disabled = true; bt.textContent = 'Abrindo…'; if (await abreO()) pinta(0); }; cxO.append(elD('p', 'tela-erro-txt', 'As edições do mural não carregaram: ' + motivoCurto(oErro) + '. O que você mudou pelo app pode não aparecer agora.'), bt); c.insertBefore(cxO, nav); }; avisaO(); }   // P5-10: some sozinha quando o arquivo abre (pelo botão ou no próximo Guardar)
     const abas = d.abas || []; let aba = (abas[0] || {}).id; const gruposAbertos = new Set(); let filtroOb = 'tudo';
     const rs = v => 'R$ ' + Math.round(v).toLocaleString('pt-BR');
-    const fonte = f => elD('small', 'ob-fonte', f ? 'fonte: ' + f : '');
+    const fonte = f => elD('small', 'ob-fonte', f ? 'fonte: ' + String(f).replace(/(^|[\s(])(?:[\w-]+\/)+(?=[\w-])/g, '$1').replace(/\.(md|json)\b/gi, '') : '');   // v866: na tela, sem pasta nem extensão de arquivo (o dado não muda)
     const cartao = (x, k, fotos) => {
       const el = elD('div', 'ob-c ob-' + x.tipo + (x.destaque ? ' ob-destaque' : '')); const gr = x.tipo === 'maicon' ? 0 : GIRO[k % GIRO.length]; el.dataset.r = gr; if (x.comprado || x.criado) el.dataset.ref = x.comprado || x.criado; el.style.setProperty('--r', gr + 'deg');
       if (x.tipo === 'nota') { el.style.setProperty('--p', PAPEL[x.cor] || PAPEL.amarelo); const ul = elD('ul'); (x.linhas || []).forEach(l => ul.append(elD('li', '', l))); el.append(elD('b', 'ob-tit', x.titulo || ''), ul, fonte(x.fonte)); }
@@ -14015,7 +14016,7 @@ function pintaAvisoSaude() {
   el.replaceChildren(...linhas); el.hidden = !linhas.length;
 }
 function start() {
-  chaveVencida = false; aplicaLargura(); grupoTrabEm = 0;   // chave nova: tenta o grupo do Trabalho de novo na hora
+  syncEl.hidden = false; chaveVencida = false; aplicaLargura(); grupoTrabEm = 0;   // chave nova: tenta o grupo do Trabalho de novo na hora
   dbxVolta();   // #480: voltou do login do Dropbox (troca o código e abre a tela por cima)
   const veioDoPush = trataHashPush(); setTimeout(() => trataHashLembrete(), 400);   // veio da notificação: abre a conversa dela já respondendo
   cfgCarrega();
