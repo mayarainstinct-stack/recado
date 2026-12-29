@@ -6741,7 +6741,8 @@ function edCampoDia(p, comHora) {
   el.cru = () => d.value + ' ' + (h ? h.value : ''); el.soHora = () => !!(h && h.value && !d.value);   // hora sem dia vale '' no value: conta como mexido e não grava calado
   return el;
 }
-function apagaNome(t) { t = String(t || '').trim().split('\n')[0]; return t ? 'Apagar ' + (t.length > 26 ? t.slice(0, 25).trim() + '…' : t) : 'Apagar item'; }   // #471: o botão diz o que apaga pelo nome do item
+const campoNome = campos => (campos.find(c => c.nome !== 'id' && c.tipo !== 'oculto') || {}).nome || 'nome';   // o nome que ela vê no item; a chave (id) nunca vai pra tela
+function apagaNome(t) { t = String(t || '').replace(/\*\*/g, '').trim().split('\n')[0]; return t ? 'Apagar ' + (t.length > 26 ? t.slice(0, 25).trim() + '…' : t) : 'Apagar item'; }   // #471: o botão diz o que apaga pelo nome do item
 function edFormulario({ titulo, campos, v = {}, aoSalvar, aoApagar, rodape, apagarForte }) {   // apagarForte: texto do botão vermelho separado no fim (Finanças, Sigma 25/11); sem ele fica o link Apagar
   // v866: abre pelo abrePopup (X, Esc, voltar, puxar pra baixo e a saída animada vêm de lá); o recado de "não guardado" continua dentro do formulário
   const ED_SOLTA_MS = 15000, ED_ESPERA = 'A internet está lenta, mas continuo guardando. Pode fechar: se não der, eu aviso e o que você escreveu volta.';
@@ -6861,7 +6862,7 @@ function abreLista(m) {
     try { E = await edAbre({ arq: m.arq, edicoes: m.edicoes }); } catch (e) { nota.textContent = msgErro(e, 'abrir esta tela'); return; }
     E.aoMudar = () => pinta();
     nota.remove();
-    const campos = E.campos, tit = campos[0] ? campos[0].nome : 'nome', verbo = E.base.feitoRotulo || 'Feito', pedeValor = !!E.base.pedeValor;
+    const campos = E.campos, tit = campoNome(campos), verbo = E.base.feitoRotulo || 'Feito', pedeValor = !!E.base.pedeValor;
     const lanca = () => { const fn = {}; edFormulario({ titulo: 'Novo', campos, aoSalvar: async v => { await E.lanca(v, undefined, fn); pinta(); } }); };
     const edita = x => edFormulario({ titulo: 'Editar', campos, v: x, aoSalvar: async v => { await E.edita(x.id, v); pinta(); }, apagarForte: apagaNome(x[tit]), aoApagar: () => apaga(x) });
     const apaga = async x => { await E.apaga(x.id, true); pinta(); edFaixaDesfazer('Item apagado', async () => { await E.apaga(x.id, false); pinta(); }); };
@@ -6875,7 +6876,7 @@ function abreLista(m) {
       vis.slice().sort((a, b) => !!a.feito - !!b.feito).forEach(x => {
         const card = elD('div', 'li-card' + (x.feito ? ' feito' : '')), ck = elD('button', 'li-ck'); ck.type = 'button'; ck.setAttribute('aria-label', x.feito ? 'Desmarcar' : 'Marcar como feito'); ck.innerHTML = '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 6.5"/></svg>'; ck.onclick = () => marca(x);
         const tx = elD('div', 'li-tx'); tx.append(elD('b', '', x[tit] || '(sem título)'));
-        campos.slice(1).filter(f => f.tipo !== 'oculto' && f.tipo !== 'url_imagem' && x[f.nome] !== undefined && x[f.nome] !== '').forEach(f => { const l = elD('small'); l.append(elD('i', '', edRotulo(f) + ': '), document.createTextNode(f.tipo === 'data' ? edDataBr(x[f.nome]) : x[f.nome])); tx.append(l); });
+        campos.filter(f => f.nome !== 'id' && f.nome !== tit && f.tipo !== 'oculto' && f.tipo !== 'url_imagem' && x[f.nome] !== undefined && x[f.nome] !== '').forEach(f => { const l = elD('small'); l.append(elD('i', '', edRotulo(f) + ': '), document.createTextNode(f.tipo === 'data' ? edDataBr(x[f.nome]) : x[f.nome])); tx.append(l); });
         if (x.feito) tx.append(elD('small', 'li-feito', edRotuloFeito(x, verbo)));
         card.append(ck, tx, edMini('note', 'Editar', () => edita(x))); w.append(card);
       });
@@ -6914,7 +6915,7 @@ function abreSaudeLista(m, soGrupo) {   // soGrupo: tela filha com um grupo só 
     const abasEl = elD('div', 'sl-abas'); abasEl.setAttribute('role', 'tablist'); const w = elD('div', 'sl-corpo'); c.append(abasEl, w);
     const lanca = () => { const fn = {}; edFormulario({ titulo: 'Novo item', campos, v: { grupo: aba, tipo: 'item' }, aoSalvar: async v => { if (!v.tipo) v.tipo = 'item'; aba = v.grupo; await E.lanca(v, undefined, fn); pinta(); } }); };
     const apaga = async x => { await E.apaga(x.id, true); pinta(); edFaixaDesfazer('Item apagado', async () => { await E.apaga(x.id, false); pinta(); }); };
-    const edita = x => edFormulario({ titulo: 'Editar', campos, v: x, aoSalvar: async v => { if (!v.tipo) v.tipo = 'item'; await E.edita(x.id, v); pinta(); }, apagarForte: apagaNome(x[campos[0] ? campos[0].nome : 'nome']), aoApagar: () => apaga(x) });
+    const edita = x => edFormulario({ titulo: 'Editar', campos, v: x, aoSalvar: async v => { if (!v.tipo) v.tipo = 'item'; await E.edita(x.id, v); pinta(); }, apagarForte: apagaNome(x[campoNome(campos)]), aoApagar: () => apaga(x) });
     const pinta = () => {
       if (!c.isConnected) return;   // gravação que responde depois que ela saiu não mexe no topo da tela onde ela está
       // item com "zera" (Autocuidado, May 08/11: creme toda noite, cabelo 2x por semana): o feito vale só pro dia ou pra semana; depois volta a aparecer pra marcar
