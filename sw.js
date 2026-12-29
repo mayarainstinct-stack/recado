@@ -1,3 +1,4 @@
+// v731 botao vermelho de apagar leva o nome do que apaga em todo formulario (Apagar conta, Apagar treino...)
 // v730 caixa de resposta embaixo de cada mensagem com audio ou video anexado (Enter ou Enviar grava a resposta citando a mensagem)
 // v729 popup do robo vivo: "Deixa" (principal) a direita, mao direita
 // v728 popup do robo vivo: o destaque (verde) e o "Deixa", "Reiniciar mesmo assim" fica discreto
