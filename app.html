@@ -9515,6 +9515,14 @@ function trMarcAplica(d, lote, res = {}) {
 function trMarcFoi(lote, res) {
   lote.forEach(([k, j]) => { const at = trMarc()[k]; if (!at) return; trIdas.add(k + j); if (JSON.stringify(at) === j) delete trMarc()[k]; else if (at.era !== undefined && res.fim && k in res.fim) { at.era = res.fim[k]; delete at.meus; } });
   trMarcGrava(); (res.conflitos || []).forEach(t => registraErro('treino: marca pendente não aplicada', t, 'conflito'));
+  trTelaAcerta(res);
+}
+// R21 baixo 3: a ficha aberta mostra o que ficou no arquivo quando a marca do aparelho perdeu. Só com a ficha por cima (o Modo treino guarda as marcas dele: ali nada muda); toque mais novo ainda na fila não é mexido
+function trTelaAcerta(res) {
+  const t = pilha[pilha.length - 1], v = t && t.ficha; if (!v || !res.fora) return;
+  const muda = [...res.fora].filter(k => !trMarc()[k] && (v._feitos[k] || null) !== res.fim[k]); if (!muda.length) return;
+  muda.forEach(k => { if (res.fim[k]) v._feitos[k] = res.fim[k]; else delete v._feitos[k]; });
+  const y = pCorpo.scrollTop; desenhaTela(); pCorpo.scrollTop = y; avisoCurto('O treino mudou em outro aparelho: a ficha mostra o que está no arquivo', 'note');
 }
 // falhou: daqui em diante é pendência (só sobe se o arquivo não tiver mudado). res.fim existe quando chegou a montar o que ia ser gravado: esse valor pode ter chegado
 function trMarcFalhou(lote, res) {
@@ -10598,6 +10606,7 @@ function abreLugares(v) {
 }
 function abreChecklist(v, l) {
   tela(semHojeFalso(l.nome), c => {
+    if (v._arq === 'menu/treino.json' && pilha.length) pilha[pilha.length - 1].ficha = v;
     const feitos = marcados(v, l); let total = totalItens(l); const ehTreino = v._arq === 'menu/treino.json', editavel = ehTreino || v._arq === 'menu/pos-cirurgia.json' || !!l.do_app, NOME_IT = ehTreino ? 'exercício' : 'item', NOME_IT_M = ehTreino ? 'Exercício' : 'Item';   // Pós-cirurgia também lança, edita e apaga (Sigma #151, 12/11/2026)
     const prog = document.createElement('p'); prog.className = 'p-nota';
     let conta = () => { prog.innerHTML = ''; prog.append(document.createTextNode(feitos.size + ' de ' + total + ' feitos')); if (feitos.size === total) { const ok = document.createElement('span'); ok.innerHTML = ' ' + icone('check'); ok.style.color = 'var(--accent)'; prog.append(ok); } };
