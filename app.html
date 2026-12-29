@@ -553,6 +553,15 @@ const GRUPO = {
 // A May também aparece com robozinho no Geral, como "agente humana", nas duas cores dela (May, 05/11/2026)
 // Falantes do Trabalho (um por projeto, letra + cor) ficam no Inst privado, casa/grupo-trabalho.json: este repo é público (05/11/2026).
 // Lido antes da primeira leitura do Trabalho e somado ao GRUPO; falhou = rótulo neutro "Trabalho" e tenta de novo em 1 min.
+// Nome de quem fala sobre o balão escuro: clareia a cor dela no mesmo matiz até 4,5:1 sobre o fundo mais claro que o balão pode ter (16% da cor no cinza, com o véu da citação).
+function nomeNoEscuro(cor) {
+  const m = /^#([0-9a-f]{6})$/i.exec(cor || ''); if (!m) return cor;
+  const L = c => { const [r, g, b] = c.map(v => { v /= 255; return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * g + .0722 * b; };
+  let c = [0, 2, 4].map(i => parseInt(m[1].slice(i, i + 2), 16));
+  const fundo = L([34, 38, 46].map((v, i) => (c[i] * .16 + v * .84) * .94 + 255 * .06));
+  while ((L(c) + .05) / (fundo + .05) < 4.5) c = c.map(v => v + Math.ceil((255 - v) * .06));
+  return '#' + c.map(v => v.toString(16).padStart(2, '0')).join('').toUpperCase();
+}
 const TRAB_NEUTRO = { nome: 'Trabalho', cor: '#64748B', texto: '#FFFFFF' };
 const SEM_NOME = { nome: 'Sem nome', cor: '#64748B', texto: '#FFFFFF' };   // mídia em linha solta: não se sabe quem mandou
 let grupoTrabOk = false, grupoTrabP = null, grupoTrabEm = 0, GENTE_CASA = [];
@@ -1460,14 +1469,14 @@ function render(items, manterPosicao) {
     const g = it.semNome ? SEM_NOME : it.quem && GRUPO[it.quem] ? GRUPO[it.quem] : (it.from === 'may' && FILE === GERAL.arq ? EU : (it.quem && FILE === TRAB.arq ? TRAB_NEUTRO : null));
     if (g) {
       // Nome colorido em cima do balão, igual grupo de WhatsApp; o balão ganha um toque da cor de quem fala
-      el.style.setProperty('--quem', g.cor); el.style.setProperty('--quem-fg', g.texto); el.classList.add(g === EU ? 'eu' : 'grupo'); if (it.quem === 'sigma') el.classList.add('sigma'); if (g !== EU && Array.isArray(g.cores) && g.cores.length === 3) { el.classList.add('tres'); g.cores.forEach((c, i) => el.style.setProperty('--c' + (i + 1), c)); }   // balão em 3 cores, igual o da May e o do Sigma (May, 06/11/2026 15:32)
+      el.style.setProperty('--quem', g.cor); el.style.setProperty('--quem-nome', nomeNoEscuro(g.cor)); el.style.setProperty('--quem-fg', g.texto); el.classList.add(g === EU ? 'eu' : 'grupo'); if (it.quem === 'sigma') el.classList.add('sigma'); if (g !== EU && Array.isArray(g.cores) && g.cores.length === 3) { el.classList.add('tres'); g.cores.forEach((c, i) => el.style.setProperty('--c' + (i + 1), c)); }   // balão em 3 cores, igual o da May e o do Sigma (May, 06/11/2026 15:32)
       if (g.cor2) el.style.setProperty('--quem2', g.cor2);
       const nome = montaQuem(g, it.quem); el.append(nome);
     }
     const re = it.re || (it._solta && it._pai ? { nome: nomeCita(it._pai), trecho: trechoDe(it._pai) } : null);
     if (re) {
       const q = document.createElement('div'); q.className = 'cita';
-      q.style.setProperty('--quem', corDe(re.nome));
+      q.style.setProperty('--quem', corDe(re.nome)); q.style.setProperty('--quem-nome', nomeNoEscuro(corDe(re.nome)));
       const qn = document.createElement('b'), qg = grupoDeNome(re.nome);
       if (qg && qg.foto) { const qa = document.createElement('i'); qa.className = 'cita-av' + (qg === EU ? ' eu' : ''); qa.style.backgroundColor = qg === EU ? 'transparent' : qg.cor; fotoUrl(qg.foto).then(u => { qa.style.backgroundImage = 'url(' + u + ')'; }).catch(() => {}); qn.append(qa); }   // o robozinho de quem foi respondido (May, 05/11/2026)
       qn.append(String(re.nome).replace(/\s*\(PC\d\)\s*$/i, ''));   // sem o PC no nome (May, 05/11/2026)
