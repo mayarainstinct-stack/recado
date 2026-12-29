@@ -8574,9 +8574,9 @@ function abreIdeias(m) {
       });
       else { const lista = feitos().filter(dele); if (!lista.length) q.append(elD('p', 'p-nota', 'Nada concluído ainda: tudo passa pela revisão do Sigma antes.')); lista.forEach((p, k) => q.append(postit(p, k))); }
       tr.append(q); if (aba === 'quadro') tr.append(soltas());
-      vistaIe = aba + '|' + filtroIe; if (vistaIe === vistaAntes) { q.querySelectorAll('.ie-col').forEach(x => { x.querySelector('.ie-lista').scrollTop = rolou[x.dataset.estado] || 0; }); tr.scrollTop = topoIe; }   // v875: soltar um cartão não joga a lista pro topo
+      vistaIe = aba + '|' + filtroIe; if (vistaIe !== vistaAntes) tr.scrollTop = 0; else { q.querySelectorAll('.ie-col').forEach(x => { x.querySelector('.ie-lista').scrollTop = rolou[x.dataset.estado] || 0; }); tr.scrollTop = topoIe; }   // v875: soltar um cartão não joga a lista pro topo · v876: outra aba ou outro dono abre no topo
       q.addEventListener('click', e => { const el = e.target.closest('.ie-post'); if (!el || q.dataset.arrastou) return; const p = d.postits.find(x => x.id === el.dataset.id); if (p) detalhe(p); });
-      if (TELAS[aba] && filtroIe === 'todos') arrastaPostits(q, (cols, movido) => { salvaOrdem(cols, movido); }, () => { setTimeout(pinta, 270); });   // v875: soltou = redesenha depois da animação (conta, selo e lugar de UM DIA/ROTINA certos; antes o número da coluna contava todos) · v843: com filtro ligado não arrasta (a ordem gravada seria só a dos que aparecem)
+      if (TELAS[aba] && filtroIe === 'todos') arrastaPostits(q, (cols, movido) => { salvaOrdem(cols, movido); }, pinta);   // v875: soltou = redesenha depois da animação (conta, selo e lugar de UM DIA/ROTINA certos; antes o número da coluna contava todos) · v843: com filtro ligado não arrasta (a ordem gravada seria só a dos que aparecem)
     };
     pinta();
     arrastaAbas(tr, () => abas.findIndex(a => a[0] === aba), i => { aba = abas[i][0]; pinta(); }, abas.length);
@@ -8596,7 +8596,8 @@ function abreIdeias(m) {
 }
 // segurar o post-it (0,4 s) e arrastar: sobe, desce ou passa pra outra coluna (May 15:26); os outros abrem espaço deslizando; soltou = nova ordem e estado
 function arrastaPostits(q, salva, soltou) {
-  let el = null, timer = 0, x0 = 0, y0 = 0, gx = 0, gy = 0, inicio = null, mudou = false;
+  let el = null, timer = 0, x0 = 0, y0 = 0, gx = 0, gy = 0, inicio = null, mudou = false, refaz = 0, deve = false;
+  const redesenha = () => { deve = true; clearTimeout(refaz); refaz = setTimeout(() => { deve = false; soltou(); }, 270); };   // v876: outro cartão apertado logo depois de soltar segura o redesenho até ele ser solto (antes o quadro trocava debaixo do dedo e o cartão não pegava)
   const semMov = matchMedia('(prefers-reduced-motion: reduce)').matches, posts = () => [...q.querySelectorAll('.ie-post')];
   const segue = (px, py) => { el.style.transform = 'none'; const b = el.getBoundingClientRect(); el.style.transform = 'translate(' + (px - gx - b.left) + 'px,' + (py - gy - b.top) + 'px) rotate(0deg) scale(1.04)'; };
   const move = (lst, antes) => {   // muda de lugar no DOM e os outros deslizam até o lugar novo
@@ -8608,7 +8609,7 @@ function arrastaPostits(q, salva, soltou) {
     if (e.isPrimary === false) return;   // o segundo dedo não começa nem solta nada
     clearTimeout(timer); delete q.dataset.pegou;
     const alvo = e.target.closest('.ie-post'); if (!alvo || e.button > 0) return;
-    x0 = e.clientX; y0 = e.clientY; inicio = alvo; mudou = false;
+    x0 = e.clientX; y0 = e.clientY; inicio = alvo; mudou = false; clearTimeout(refaz); if (deve) { addEventListener('pointerup', solta, { once: true }); addEventListener('pointercancel', solta, { once: true }); }
     timer = setTimeout(() => { if (!inicio) return; el = inicio; q.dataset.pegou = '1'; addEventListener('pointerup', solta, { once: true }); addEventListener('pointercancel', solta, { once: true }); const b = el.getBoundingClientRect(); gx = x0 - b.left; gy = y0 - b.top; el.classList.add('pegando'); el.style.transition = 'box-shadow .2s'; segue(x0, y0); try { el.setPointerCapture(e.pointerId); } catch (er) {} if (navigator.vibrate) navigator.vibrate(15); }, 400);
   });
   q.addEventListener('pointermove', e => {
@@ -8624,13 +8625,13 @@ function arrastaPostits(q, salva, soltou) {
   });
   const solta = e => {
     if (e && e.isPrimary === false) return;
-    clearTimeout(timer); inicio = null; if (!el) return;
+    clearTimeout(timer); inicio = null; if (!el) { if (deve) redesenha(); return; }
     const e1 = el; el = null; q.querySelectorAll('.ie-col').forEach(c => c.classList.remove('alvo'));
     e1.classList.remove('pegando'); e1.style.transition = 'transform .25s cubic-bezier(.2,.8,.2,1), box-shadow .2s'; e1.style.transform = ''; setTimeout(() => { e1.style.transition = ''; }, 260);
     q.dataset.arrastou = '1'; setTimeout(() => { delete q.dataset.arrastou; }, 80);
     q.querySelectorAll('.ie-col').forEach(c => { const ps = c.querySelectorAll('.ie-post'); ps.forEach((x, k) => { const gi = [-1.2, .8, -.5, 1.1, -.9, .6][k % 6]; x.dataset.r = gi; x.style.setProperty('--r', gi + 'deg'); }); });
     if (mudou) { const cols = {}; q.querySelectorAll('.ie-col').forEach(c => { cols[c.dataset.estado] = [...c.querySelectorAll('.ie-post')].map(x => x.dataset.id); }); salva(cols, e1.dataset.id); }
-    if (soltou) soltou();
+    if (soltou) redesenha();
   };
   q.addEventListener('pointerup', solta); q.addEventListener('pointercancel', solta);
   q.addEventListener('touchmove', e => { if (el) e.preventDefault(); }, { passive: false });
