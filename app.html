@@ -3216,7 +3216,7 @@ function alternativasDe(txt) {   // "a) uma coisa b) outra" -> [['a','uma coisa'
   return achou.map((m, i) => [m[1].toLowerCase(), t.slice(m.index + m[0].length, i + 1 < achou.length ? achou[i + 1].index : undefined).replace(/[;,.]\s*$/, '').trim()]).filter(([, x]) => x);
 }
 function abrePergunta(it, g, alts, k, conta) {   // padrão aprovado no HOUSE-BRIDGE-PUSH.md: pergunta centrada, 2 a 4 botões redondos dividindo a largura, a recomendada (*) colorida, caixa redonda, sem rodapé
-  const ov = document.createElement('div'); ov.className = 'fixa-pop'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); Som.pergunta();
+  const ov = document.createElement('div'); ov.className = 'fixa-pop'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); Som.pergunta(); seguraToque(ov);
   const card = document.createElement('div'); card.className = 'pp-card'; card.style.setProperty('--quem', g.cor || 'var(--accent)');
   const av = document.createElement('span'); av.className = 'pp-av'; av.textContent = (g.nome || '?').charAt(0);
   if (g.foto) fotoUrl(g.foto).then(u => { av.style.backgroundImage = 'url(' + u + ')'; av.textContent = ''; }).catch(() => {});
@@ -3427,7 +3427,7 @@ function lemTelaLote(k, its, trab) {
     fecha.disabled = false; fecha.textContent = 'Pronto'; if (!okR) { registraErro('lote ' + k, 'não guardei o resumo pra Lyra: ' + lemMotivo()); showNote('Guardei as respostas, mas o resumo não foi (' + lemMotivo() + '). Toca em Pronto de novo.', true); return; }
     tl.remove(); if (n < its.length) lemLoteAdiado.add(k); setTimeout(mostraProximoLembrete, 400); };
   tl.voltar = async () => { if (fecha.disabled || voltando) return; voltando = true; const ok = await salvaTudo(); voltando = false; if (!ok || !tl.isConnected) return; tl.remove(); lemLoteAdiado.add(k); setTimeout(mostraProximoLembrete, 400); };   // voltar = depois: guarda o que ela tocou, sem mandar o resumo
-  topo.append(elD('b', '', lemLoteTitulo(its)), cont, fecha); tl.append(topo, grade); conta(); document.body.append(tl);
+  topo.append(elD('b', '', lemLoteTitulo(its)), cont, fecha); tl.append(topo, grade); conta(); document.body.append(tl); seguraToque(tl);
 }
 const lemMotivo = () => { const e = ultimaFalhaGrava || {}; return chaveVencida || e.status === 401 ? 'a chave venceu: menu, Trocar chave' : navigator.onLine === false ? 'sem internet' : e.status === 409 ? 'outra gravação aconteceu ao mesmo tempo; tentei ' + TENTATIVAS + ' vezes' : e.status === 403 ? 'a chave não tem permissão' : e.status === 404 ? 'o arquivo não foi encontrado' : e.status === 422 ? 'o GitHub não aceitou o pedido' : e.status >= 500 ? 'o GitHub está instável agora' : e.rede ? 'sem conexão com o GitHub' : 'o GitHub não respondeu agora'; };   // v819: motivo em português do que não gravou
 // M1 (F11): o que o popup do lembrete já gravou (pagamento, resposta) e ainda não saiu da fila, por lembrete, guardado no aparelho: tocar de novo não lança em dobro, nem depois de fechar o app
@@ -4235,6 +4235,12 @@ function popupDeCima() {   // tira da pilha quem já saiu da tela (fechado por q
   for (let i = pilhaPopups.length - 1; i >= 0; i--) if (!pilhaPopups[i].ov.isConnected) pilhaPopups.splice(i, 1);
   return pilhaPopups[pilhaPopups.length - 1] || null;
 }
+// Toque duplo: o 2º toque caía no botão que acabou de nascer embaixo do dedo e gravava, apagava ou enviava sem ela confirmar. Clique de dedo ou mouse (detail > 0)
+// logo que a tela abre é ignorado; Enter, teclado e el.click() têm detail 0 e passam.
+function seguraToque(el) {
+  const nasceu = Date.now();
+  el.addEventListener('click', e => { if (e.detail > 0 && Date.now() - nasceu < 400) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+}
 // forma: 'centro' | 'folha' | 'alto'. motivo do aoFechar: 'x' | 'fora' | 'esc' | 'voltar' | 'puxar' | 'codigo'. sujo() verdadeiro = tem texto que se perderia.
 function abrePopup({ titulo, corpo, forma = 'centro', tema = '', cor, x = true, fora = true, sujo = () => false, aoFechar, rotuloX = 'Fechar', foco, xDireto = false, puxar = true, aviso, teclado = true, trava, casca, em, sai } = {}) {   // xDireto: o X descarta na hora (voltar, Esc e puxar continuam protegendo o texto); aviso(motivo): o popup dá o próprio recado no lugar do aviso do app; teclado false: não muda de tamanho quando o teclado abre
   // casca { ov, card }: popup com desenho próprio já pronto, a base só dá o comportamento (não cria X, título nem muda o tamanho); em: onde pendurar; sai(fim, motivo): animação de saída própria
@@ -4265,7 +4271,7 @@ function abrePopup({ titulo, corpo, forma = 'centro', tema = '', cor, x = true, 
   if (!casca) { if (titulo) card.append(elD('div', 'pp-perg', titulo)); card.append(...[].concat(corpo || [])); }
   card.addEventListener('input', () => { certo = false; });
   ov.onclick = e => { if (e.target === ov && fora) pede('fora'); };
-  if (!casca) ov.append(card); (em || document.body).append(ov); popupDeCima(); pilhaPopups.push({ ov, voltar: () => pede('voltar') });
+  if (!casca) ov.append(card); (em || document.body).append(ov); seguraToque(ov); popupDeCima(); pilhaPopups.push({ ov, voltar: () => pede('voltar') });
   document.addEventListener('keydown', esc, true); if (vv) { cabe(); vv.addEventListener('resize', cabe); vv.addEventListener('scroll', cabe); }
   let rolado = false; card.addEventListener('touchstart', e => { rolado = !!e.target && e.target !== card && e.target.scrollTop > 0; }, { passive: true });   // arrastar dentro de um campo já rolado é rolar o texto, não fechar
   if (puxar) fechaPuxando(ov, () => { if (!pede('puxar')) { card.classList.remove('puxado'); card.style.transition = card.style.transform = card.style.opacity = ''; } }, () => sujo() || rolado ? { scrollTop: 1 } : card, () => card);
