@@ -544,7 +544,12 @@ function poeItem(arr, lista, obj) {   // lançar: manutenção com o mesmo nome 
 function noArquivo(arr, lista, x, id, soTela) {   // M3: acha o item; o que só existia na tela (LANCAMENTOS.md) entra no arquivo agora, com a marca da linha
   let t = achaG(arr, lista, id);
   if (!t && soTela) arr.push(t = Object.assign({}, x, { id }));
-  if (t) { t.id = id; if (x.linhas) t.linhas = [...new Set([...(t.linhas || []), ...x.linhas])]; }
+  if (!t) return t;
+  t.id = id;
+  if (x.linhas) {   // R24d: a marca da linha só entra junto com o que a linha trouxe (apagar + desfazer voltava o item ao estado antigo); mexeram no item depois que a tela abriu, vale o do arquivo
+    if (x.linhas.some(h => !(t.linhas || []).includes(h)) && ['feito', 'atualizado', 'criado'].every(k => t[k] === x[k])) ['item', 'estado', 'data', 'desde'].forEach(k => { if (x[k] !== undefined) t[k] = x[k]; });
+    t.linhas = [...new Set([...(t.linhas || []), ...x.linhas])];
+  }
   return t;
 }
 function mudaTela(l, fn) {   // B2 (28/12): aplica na cópia da tela e devolve como desfazer SÓ o que esta chamada mudou (outra gravação na mesma lista fica)
