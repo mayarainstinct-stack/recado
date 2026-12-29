@@ -392,7 +392,7 @@ function projeto(v) {
     const li = elD('li', 'gr-item ' + cl); li.style.setProperty('--e', cor); li.style.setProperty('--i', i);
     const cx = elD('span', 'gr-caixa'); if (p.estado === 'feito') cx.innerHTML = CHAVE;
     const tx = elD('span', 'gr-peca', p.peca); if (p.ideia) tx.append(elD('span', 'gr-ideia', p.ideia));
-    const op = (p.opcoes || []).map(o => typeof o === 'string' ? o : (o && (o.nome || o.peca || o.titulo)) || '').filter(Boolean); if (op.length) tx.append(elD('span', 'gr-opcoes', 'opções: ' + op.join(' · ')));
+    const op = (p.opcoes || []).map(o => typeof o === 'string' ? o : (o && (o.nome || o.peca || o.titulo)) || '').filter(Boolean); if (op.length) tx.append(elD('span', 'gr-opcoes', 'Opções: ' + op.join(' · ')));
     li.append(cx, tx, elD('span', 'gr-etq', p.estado)); ul.append(li);
   });
   k.append(ul); return k;
@@ -401,9 +401,9 @@ function datas(v) {
   const k = cartao('Datas'), g = elD('div', 'gr-datas');
   (v.datas || []).forEach((d, i) => {
     const t = elD('div', 'gr-tag'); t.style.setProperty('--i', i); t.append(elD('b', null, d.o));
-    if (d.feito) t.append(elD('span', 'gr-val ok', 'feito em ' + dataBr(d.feito)));
+    if (d.feito) t.append(elD('span', 'gr-val ok', 'Feito em ' + dataBr(d.feito)));
     else if (d.data) t.append(elD('span', 'gr-val', dataBr(d.data)));
-    else t.append(elD('span', 'gr-val falta', 'falta anotar'));
+    else t.append(elD('span', 'gr-val falta', 'Falta anotar'));
     if (d.nota && d.nota !== 'falta anotar') t.append(elD('small', null, d.nota));
     g.append(t);
   });
@@ -431,7 +431,7 @@ function odometro(v) {
     r.append(s); rs.append(r);
   });
   w.append(rs, elD('span', 'gr-odo-km', 'KM'));
-  if (m[2]) w.append(elD('span', 'gr-odo-em', 'anotado em ' + dataBr(m[2])));
+  if (m[2]) w.append(elD('span', 'gr-odo-em', 'Anotado em ' + dataBr(m[2])));
   k.append(w); return k;
 }
 const PASTA = 'categorias/carros-moto/vetores/';
@@ -488,8 +488,8 @@ function elevador(v, vet) {
     Promise.allSettled(pedidos.map(f => desenho(id, f, ang, placa, modo))).then(r => {
       if (meu !== tok) return;
       if (r.some(x => x.status === 'rejected')) { const falta = pedidos.filter((f, i) => r[i].status === 'rejected').map(f => FASES[f][0]), ruim = r.filter(x => x.status === 'rejected').map(x => x.reason || {}).find(e => e.status !== 404), quais = cmp ? ' (' + falta.join(' e ') + ')' : ''; vet.innerHTML = velho;
-        if (!ruim) { vet.append(elD('div', 'gr-vet-msg', 'desenho chegando' + quais)); return; }   // 404 = o desenho ainda não foi feito
-        vet.append(elD('div', 'gr-vet-msg', 'o desenho não abriu' + quais)); if (ruim.message === 'sem svg') { leg.textContent = 'O desenho veio com defeito e não abre.'; return; }
+        if (!ruim) { vet.append(elD('div', 'gr-vet-msg', 'Desenho chegando' + quais)); return; }   // 404 = o desenho ainda não foi feito
+        vet.append(elD('div', 'gr-vet-msg', 'O desenho não abriu' + quais)); if (ruim.message === 'sem svg') { leg.textContent = 'O desenho veio com defeito e não abre.'; return; }
         leg.textContent = msgErro(ruim, 'abrir o desenho'); leg.after(de); return; }
       if (!cmp) { vet.replaceChildren(img(r[0].value, '', FASES[fase][0])); return; }
       const cam = elD('div', 'gr-dep'); cam.append(img(r[1].value, '', 'Meta')); vet.replaceChildren(img(r[0].value, '', 'Agora'), cam, elD('div', 'gr-div'), elD('span', 'gr-rot a', 'AGORA'), elD('span', 'gr-rot d', 'META'));
@@ -607,7 +607,7 @@ function observacoes(v, depois) {   // #248 (May 13/11 22:37): observação solt
       const noArq = vivos(((ok.veiculos || []).find(y => y.id === v.id) || {}).manutencao).find(y => chaveItem(y.item) === chaveItem(item.item)), l = v.manutencao = v.manutencao || [], i = l.findIndex(y => !y.apagado && chaveItem(y.item) === chaveItem(item.item));
       if (i < 0) l.push(Object.assign({}, noArq || item)); else l[i] = Object.assign({}, noArq || item);   // R24d: a tela fica com o item COMO ESTÁ no arquivo (mesmo id); com o id da linha, editar e Feito não gravavam
       const o = achaG(v.observacoes || [], 'observacoes', id); if (o) { o.id = id; o.virou = q; } showNote('Virou item de manutenção.'); depois(); };
-    li.append(elD('span', 'gr-peca', x.texto), elD('span', 'gr-man-dt', 'anotado em ' + dataBr(x.data || '')), bt, edMini('note', 'Editar', () => editaGar(v, 'observacoes', x, depois))); ul.append(li);
+    li.append(elD('span', 'gr-peca', x.texto), elD('span', 'gr-man-dt', 'Anotado em ' + dataBr(x.data || '')), bt, edMini('note', 'Editar', () => editaGar(v, 'observacoes', x, depois))); ul.append(li);
   });
   if (l.length) k.append(ul);
   return k;
@@ -656,9 +656,9 @@ function diario(v, lanca, edita) {
   if (!ab.length) k.append(elD('p', 'gr-vazio', 'Nada anotado ainda'));
   else {
     const grupos = [];
-    ab.forEach(a => { const c = chaveData(a.data), nome = c ? MESES[c[1] - 1] + ' ' + c[0] : 'sem data'; let g = grupos.find(x => x.nome === nome); if (!g) grupos.push(g = { nome, tot: 0, l: [] }); g.tot += Number(a.valor) || 0; g.l.push(a); });
+    ab.forEach(a => { const c = chaveData(a.data), nome = c ? MESES[c[1] - 1] + ' ' + c[0] : 'Sem data'; let g = grupos.find(x => x.nome === nome); if (!g) grupos.push(g = { nome, tot: 0, l: [] }); g.tot += Number(a.valor) || 0; g.l.push(a); });
     grupos.forEach(g => {
-      const h = elD('div', 'gr-mes'); h.append(elD('span', null, g.nome), elD('span', null, 'total ' + moeda(g.tot))); k.append(h);
+      const h = elD('div', 'gr-mes'); h.append(elD('span', null, g.nome), elD('span', null, 'Total ' + moeda(g.tot))); k.append(h);
       g.l.forEach(a => { const r = elD('div', 'gr-reg'); r.append(elD('b', null, dataBr(a.data)), elD('span', 'gr-rs', moeda(a.valor)), elD('span', 'gr-nt', a.nota || ''), edMini('note', 'Editar', () => edita('abastecimentos', a))); k.append(r); });
     });
   }
@@ -743,7 +743,7 @@ function pagina(v, i, tot, raiz) {
   const ro = elD('div', 'gr-rola');
   const ctl = elevador(v, vet);
   const abas = elD('div', 'gr-abas'), corpo = elD('div', 'gr-corpo');
-  const ficha = () => { const l = []; if ((v.pares || []).length || v.antes || v.depois) l.push(antesDepois(v)); if (v.odometro) l.push(odometro(v)); l.push(datas(v), pendentes(v)); if (v.cor_nota) l.push(elD('span', 'gr-cornota', v.cor_nota)); if (v.fonte) l.push(elD('p', 'gr-fonte', 'fonte: ' + v.fonte)); return l; };
+  const ficha = () => { const l = []; if ((v.pares || []).length || v.antes || v.depois) l.push(antesDepois(v)); if (v.odometro) l.push(odometro(v)); l.push(datas(v), pendentes(v)); if (v.cor_nota) l.push(elD('span', 'gr-cornota', v.cor_nota)); if (v.fonte) l.push(elD('p', 'gr-fonte', 'Fonte: ' + v.fonte)); return l; };
   const tunar = () => { if (v.projeto && v.projeto.length) return [projeto(v)]; const k = cartao('Tunar'); k.append(elD('p', 'gr-vazio', 'Nada anotado ainda')); return [k]; };
   const lanca = (t, it) => folhaLancar(raiz, v, t, it, null, tp => { bs[tp === 'manutencao' ? 2 : 3].click(); showNote('Lançado.'); });
   const edita = (lista, x) => editaGar(v, lista, x, () => { const on = bs.findIndex(b => b.classList.contains('on')); bs[on < 0 ? 0 : on].click(); });
