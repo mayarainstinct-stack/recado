@@ -8805,7 +8805,7 @@ const finIsoD = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d
 // parcelas de quem te deve (#467 fase 3, item 5 do texto da May): o app cria sozinho pelo total, valor da parcela e quantidade; pagamento com nota "Parcela N" vai pra ela, o resto enche da mais antiga pra frente
 function finParcelas(p, hoje) {
   const vp = p.vp, n = p.parcelas || (p.total && vp ? Math.ceil(p.total / vp - 1e-6) : 0); if (!vp || !n || n > 120) return [];
-  const pr = p.pagamentos[0], ini = finData(p.inicio) || (pr ? finData(pr.data) : null) || hoje, dia = p.dia || ini.getDate(), out = [];
+  const pr = p.pagamentos[0], ini = (p.dia || !finSoMes(p.inicio) ? finData(p.inicio) : null) || (pr ? finData(pr.data) : null) || hoje, dia = p.dia || ini.getDate(), out = [];
   for (let k = 0; k < n; k++) { const v = p.total && k === n - 1 ? Math.round((p.total - vp * (n - 1)) * 100) / 100 : vp; out.push({ n: k + 1, de: n, quando: finDiaMes(ini.getFullYear(), ini.getMonth() + k, dia), valor: v > 0 ? v : vp, rec: 0 }); }
   let solto = 0; p.pagamentos.forEach(y => { const m = String(y.nota || '').match(/^Parcela (\d+)/), x = m && out[+m[1] - 1]; if (x) x.rec += finNum(y.valor); else solto += finNum(y.valor); });
   out.forEach(x => { if (x.rec > x.valor) { solto += x.rec - x.valor; x.rec = x.valor; } });
@@ -8815,7 +8815,7 @@ function finParcelas(p, hoje) {
 }
 // vencimentos de uma conta no mês pela regra de repetição (#468, 25/11/2026): nada vira linha nova no json, o app calcula. Dia 31 em mês curto cai no último dia; anual de 29/02 cai em 28/02 fora do bissexto
 function finVenc(f, ano, mes0) {
-  const r = f.repete || 'mensal', ini = finData(f.inicio), fim = new Date(ano, mes0 + 1, 0);
+  const r = f.repete || 'mensal', ini = r !== 'mensal' && finSoMes(f.inicio) ? null : finData(f.inicio), fim = new Date(ano, mes0 + 1, 0);
   if (ini && ini > fim) return [];
   if (r === 'anual') return ini && ini.getMonth() === mes0 ? [finDiaMes(ano, mes0, ini.getDate())] : [];
   if (r === 'semanal' || r === 'dias') {
@@ -9073,7 +9073,7 @@ function abreFinancas(m) {
           d.append(elD('b', '', reaisFin(x.valor)), elD('span', 'fn-selo s-' + sc, st)); l.append(ck, m, d); pl.append(l);
         });
       }
-      else if (!(eP && lado === 'pagar')) { const ini = finData(ent.inicio), desde = ini ? ', desde ' + dataBr(ini).slice(0, 5) : ''; cp.append(elD('p', 'p-nota', (ent.repete === 'semanal' ? 'Toda semana' + desde : ent.repete === 'dias' ? 'A cada ' + (Math.round(finNum(ent.a_cada)) || 1) + ' dias' + desde : ent.dia ? 'Vence todo dia ' + ent.dia : !eP && finSemDia(ent) ? 'Falta o dia do mês' : 'Sem dia de vencimento') + (eP ? (ent.vp ? ' · ' + reaisFin(ent.vp) : '') : ' · ' + reaisFin(finParte(ent))) + (ent.metade ? ' (sua metade de ' + reaisFin(ent.valor) + ')' : ''))); }
+      else if (!(eP && lado === 'pagar')) { const ini = finSoMes(ent.inicio) ? null : finData(ent.inicio), desde = ini ? ', desde ' + dataBr(ini).slice(0, 5) : ''; cp.append(elD('p', 'p-nota', (ent.repete === 'semanal' ? 'Toda semana' + desde : ent.repete === 'dias' ? 'A cada ' + (Math.round(finNum(ent.a_cada)) || 1) + ' dias' + desde : ent.dia ? 'Vence todo dia ' + ent.dia : !eP && finSemDia(ent) ? 'Falta o dia do mês' : 'Sem dia de vencimento') + (eP ? (ent.vp ? ' · ' + reaisFin(ent.vp) : '') : ' · ' + reaisFin(finParte(ent))) + (ent.metade ? ' (sua metade de ' + reaisFin(ent.valor) + ')' : ''))); }
       const obs = eP ? ent.como : ent.nota; if (obs) cp.append(elD('p', 'fu-obs', obs)); if (it && (it.para || it.de)) cp.append(elD('p', 'fin-lembra', it.para ? 'Adiada pra ' + dataBr(it.para).slice(0, 5) : 'Era dia ' + dataBr(it.de).slice(0, 5) + ', passou pra ' + dataBr(it.quando).slice(0, 5)));
       if (it && it.estado === 'semreg') cp.append(elD('p', 'fin-lembra', 'Sem registro de pagamento do vencimento de ' + dataBr(it.quando) + '.'));
       if (ent.lembrar && finData(ent.lembrar) && !finSoMes(ent.lembrar) && (!eP || ent.falta > 0)) cp.append(elD('p', 'fin-lembra', 'Lembrete no dia ' + edDataBr(finIso(ent.lembrar)).slice(0, 5)));
