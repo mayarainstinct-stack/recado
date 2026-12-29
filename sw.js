@@ -1,5 +1,5 @@
 // Service worker dos Recados: notificação push, abrir sem internet e versão inteira de uma vez. Histórico: docs/HISTORICO-SW.md
-// v871 Menu com arquivo ruim mantém o Menu bom guardado; troféus continuam tentando com o quadro à vista; v870 Troféus voltam sozinhos depois de falha de internet; Menu novo com defeito não derruba o que está na tela; v869 App mais leve: Menu abre na hora, troféus lidos só quando aparecem, Geral e troca de telas sem engasgo; v868 Ficha do jogo: topo numa linha com sigla do console, N64 legível; v867 Acertos de cor, cantos e toques seguidos nas Finanças; app 2026-12-29.870, 29/12/2026.
+// v871 Menu com arquivo ruim mantém o Menu bom guardado; troféus continuam tentando com o quadro à vista; v870 Troféus voltam sozinhos depois de falha de internet; Menu novo com defeito não derruba o que está na tela; v869 App mais leve: Menu abre na hora, troféus lidos só quando aparecem, Geral e troca de telas sem engasgo; v868 Ficha do jogo: topo numa linha com sigla do console, N64 legível; v867 Acertos de cor, cantos e toques seguidos nas Finanças; app 2026-12-29.871, 29/12/2026.
 // Versao deste sw.js = a do app.html (meta app-versao). Subir junto TODA vez: o nome do cache das paginas leva a versao, e e isso que
 // faz app.html, base.css e scripts da MESMA versao sairem juntos (v824).
 const VERSAO = '2026-12-29.871';
