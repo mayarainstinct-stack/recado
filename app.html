@@ -9405,23 +9405,25 @@ const guardaMarcados = (v, l, s, semHist, quando = {}) => {   // semHist: a marc
     l.grupos.forEach(g => g.itens.filter(itemVivo).forEach(([id]) => { const t = s.has(id), era = antes.has(id); if (t && !era) mud.push([id, quando[id] || agora]); else if (!t && era) mud.push([id, null]); }));
     if (!mud.length) return;
     // v866: ficha fechada = o dia deixa de ser "parcial" (os exercícios sem série, no fim da ficha, não passam pelo trLancaSerie); desmarcou um exercício da ficha fechada = volta a parcial. "Desmarcar tudo" não tira treino já feito
-    let dia = '', fecha = null;
+    let dia = '', fecha = null, vivos = [];
     if (v._arq === 'menu/treino.json' && !semHist) {
       dia = diaLocal();
-      const vivos = []; l.grupos.forEach(g => g.itens.filter(itemVivo).forEach(it => vivos.push(it[0])));
+      l.grupos.forEach(g => g.itens.filter(itemVivo).forEach(it => vivos.push(it[0])));
       const n0 = vivos.filter(id => antes.has(id)).length, n1 = vivos.filter(id => s.has(id)).length;
       if (n1 === vivos.length && n0 < n1) fecha = true; else if (n0 === vivos.length && mud.length === 1 && !mud[0][1]) fecha = false;
       if (fecha === false) { Object.values(trPend()).forEach(p => { if (p.dia === dia && p.lista === l.id) p.completo = false; }); trPendGrava(); }
     }
     const chM = id => v._arq + '|' + pre + id;
     mud.forEach(([id]) => { const b = gravouMarca[chM(id)] = gravouMarca[chM(id)] || { n: 0, era: v._feitos[pre + id], tinha: antes.has(id) }; b.n++; });   // o que está GRAVADO de cada caixinha enquanto há toque na fila: é pra isso que a tela volta se falhar (e não pro toque anterior, que pode nem ter gravado)
+    const visto = mud.map(([id]) => v._feitos[pre + id]);   // R19: o valor de cada caixinha antes deste toque
     mud.forEach(([id, q]) => { if (q) v._feitos[pre + id] = q; else delete v._feitos[pre + id]; });
     const telaM = pilha[pilha.length - 1], arqM = v._arq, vez = ++nMarca; mud.forEach(([id]) => { vezMarca[arqM + '|' + pre + id] = vez; });
-    const treino = arqM === 'menu/treino.json', chF = fecha === null ? '' : 'F|' + dia + '|' + l.id; let lote = [];
-    if (treino) { mud.forEach(([id, q]) => { trMarc()[pre + id] = { q }; }); if (chF) trMarc()[chF] = { dia, l: { id: l.id, nome: l.nome }, fecha }; trMarcGrava(); }   // P5-21c: uma gravação por vez em cada arquivo (dois toques rápidos gravavam juntos e a ordem de chegada decidia o que ficava)
-    filaMarcas[arqM] = (filaMarcas[arqM] || Promise.resolve()).then(() => { if (treino) lote = trMarcLote(); return gravaJson(arqM, d => { if (treino) return trMarcAplica(d, lote);   // leva junto as marcas que faltaram antes
+    const treino = arqM === 'menu/treino.json', chF = fecha === null ? '' : 'F|' + dia + '|' + l.id; let lote = []; const res = {};
+    if (treino) { mud.forEach(([id, q], i) => { trVivas.add(trMarc()[pre + id] = trMarcNova(trMarc()[pre + id], q, visto[i])); }); if (chF) trVivas.add(trMarc()[chF] = { dia, l: { id: l.id, nome: l.nome }, fecha, ...(fecha ? { ids: vivos.map(id => pre + id) } : { tirou: pre + mud[0][0] }) }); trMarcGrava(); }   // P5-21c: uma gravação por vez em cada arquivo (dois toques rápidos gravavam juntos e a ordem de chegada decidia o que ficava)
+    filaMarcas[arqM] = (filaMarcas[arqM] || Promise.resolve()).then(() => { if (treino) lote = trMarcLote(); return gravaJson(arqM, d => { if (treino) return trMarcAplica(d, lote, res);   // leva junto as marcas que faltaram antes
       d.feitos = d.feitos || {}; mud.forEach(([id, q]) => { if (q) d.feitos[pre + id] = q; else delete d.feitos[pre + id]; }); if (fecha !== null) trFechaDia(d.historico = d.historico || [], l, dia, fecha); }, 'Marcado pelo app', null); }).catch(e => { registraErro('viagens: marcar ' + arqM, e); ultimaFalhaGrava = e; return null; }).then(ok => {   // gravação que lança também é falha: volta e avisa
-      if (ok) { trMarcFoi(lote); if (treino && Object.keys(trPend()).length) trEnvia('Séries que faltavam, lançadas pelo app'); mud.forEach(([id, q]) => { const b = gravouMarca[chM(id)]; b.era = q || undefined; b.tinha = !!q; }); if (fecha !== null && trD) trFechaDia(trD.historico = trD.historico || [], l, dia, fecha); return; }
+      if (ok) { trMarcFoi(lote, res); if (treino && Object.keys(trPend()).length) trEnvia('Séries que faltavam, lançadas pelo app'); mud.forEach(([id, q]) => { const b = gravouMarca[chM(id)]; b.era = q || undefined; b.tinha = !!q; }); if (fecha !== null && trD) trFechaDia(trD.historico = trD.historico || [], l, dia, fecha); return; }
+      trMarcFalhou(lote, res);
       // R16: no treino, o que o aparelho guardou não volta atrás nem redesenha a tela (descanso, "Deixar pra depois" e o que ela digitou ficam)
       if (treino && trMarcGrava()) { if (fecha !== null && trD) trFechaDia(trD.historico = trD.historico || [], l, dia, fecha); showNote('A marca ainda não foi pro arquivo. ' + msgGrava('guardar') + ' Ela fica neste aparelho e vai junto na próxima gravação ou quando você abrir o Treino.', true); return; }
       const volta = mud.filter(([id]) => vezMarca[arqM + '|' + pre + id] === vez);   // só volta a caixinha que ainda está como ESTE toque deixou; a que ela já tocou de novo fica com o toque mais novo (que grava em seguida)
@@ -9476,9 +9478,40 @@ const trPendGrava = () => store.set('treino-pend', Object.keys(trPend()).length 
 let trMarcM = null;
 const trMarc = () => trMarcM || (trMarcM = trJson('treino-marc', {}));
 const trMarcGrava = () => store.set('treino-marc', Object.keys(trMarc()).length ? JSON.stringify(trMarc()) : '');
-const trMarcLote = () => Object.entries(trMarc()).map(([k, p]) => [k, JSON.stringify(p)]);
-function trMarcAplica(d, lote) { d.feitos = d.feitos || {}; lote.forEach(([k, j]) => { const p = JSON.parse(j); if (p.dia) trFechaDia(d.historico = d.historico || [], p.l, p.dia, p.fecha); else if (p.q) d.feitos[k] = p.q; else delete d.feitos[k]; }); }
-function trMarcFoi(lote) { lote.forEach(([k, j]) => { if (JSON.stringify(trMarc()[k]) === j) delete trMarc()[k]; }); trMarcGrava(); }
+// R19: `era` = o que o arquivo tinha quando ela tocou; `meus` = valores que este aparelho mandou numa gravação sem resposta boa (podem ter chegado). Pendência antiga só sobe se o arquivo ainda estiver assim.
+// trVivas = toque que ainda não teve gravação falhada: esse vale por cima, como sempre. Pendência sem `era` (formato anterior) sobe como antes
+const trVivas = new WeakSet();
+function trMarcNova(ant, q, visto) {
+  if (!ant) return { q, era: visto || null };
+  if (ant.era === undefined) return { q };
+  return { q, era: ant.era, meus: ant.meus };   // 2 toques na mesma caixinha sem gravar: vale o `era` do primeiro
+}
+const trMarcLote = () => Object.entries(trMarc()).map(([k, p]) => [k, JSON.stringify(p), trVivas.has(p)]);
+function trMarcAplica(d, lote, res = {}) {
+  d.feitos = d.feitos || {}; res.fim = {}; res.conflitos = [];
+  const fora = new Set(), noLote = new Set(lote.map(x => x[0])), dias = [];
+  lote.forEach(([k, j, viva]) => {
+    const p = JSON.parse(j); if (p.dia) { dias.push([k, p, viva]); return; }
+    const tem = d.feitos[k] || null;
+    if (!viva && p.era !== undefined && tem !== p.q && tem !== p.era && !(p.meus || []).includes(tem)) { fora.add(k); res.conflitos.push(k + ': o arquivo mudou depois (tem ' + (tem || 'sem marca') + ', este aparelho tinha visto ' + (p.era || 'sem marca') + '); ficou o do arquivo e saiu da fila o que o aparelho ia gravar (' + (p.q || 'desmarcar') + ')'); }
+    else if (p.q) d.feitos[k] = p.q; else delete d.feitos[k];
+    res.fim[k] = d.feitos[k] || null;
+  });
+  dias.forEach(([k, p, viva]) => {   // o "ficha fechada/reaberta" depende das marcas: não fecha com exercício que outro aparelho desmarcou, nem reabre se o desmarcar perdeu pro arquivo
+    if (!viva && (p.fecha ? (p.ids || []).some(id => fora.has(id) || (!d.feitos[id] && !noLote.has(id))) : fora.has(p.tirou))) { res.conflitos.push(k + ': ficha ' + (p.fecha ? 'fechada' : 'reaberta') + ' em ' + p.dia + ' não aplicada, as marcas do arquivo mudaram depois; saiu da fila'); return; }
+    trFechaDia(d.historico = d.historico || [], p.l, p.dia, p.fecha);
+  });
+}
+// gravou: sai da fila o que foi (ou o que perdeu pro arquivo); o toque mais novo que ficou passa a partir do que o arquivo tem agora
+function trMarcFoi(lote, res) {
+  lote.forEach(([k, j]) => { const at = trMarc()[k]; if (!at) return; if (JSON.stringify(at) === j) delete trMarc()[k]; else if (at.era !== undefined && res.fim && k in res.fim) { at.era = res.fim[k]; delete at.meus; } });
+  trMarcGrava(); (res.conflitos || []).forEach(t => registraErro('treino: marca pendente não aplicada', t, 'conflito'));
+}
+// falhou: daqui em diante é pendência (só sobe se o arquivo não tiver mudado). res.fim existe quando chegou a montar o que ia ser gravado: esse valor pode ter chegado
+function trMarcFalhou(lote, res) {
+  lote.forEach(([k, j]) => { const at = trMarc()[k]; if (!at) return; if (JSON.stringify(at) === j) trVivas.delete(at); if (at.era !== undefined && res.fim && k in res.fim) at.meus = [...new Set([...(at.meus || []), res.fim[k]])]; });
+  trMarcGrava();
+}
 let trUlt = null, trTrava = 0;   // M2: última série concluída (pra desfazer) e trava curta do Concluir
 let trEvEx = '';   // exercício aberto na aba Evolução
 const trNorm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/^[^a-z0-9]+/, '').replace(/\s+/g, ' ').trim();
@@ -9556,12 +9589,14 @@ function trEnvia(msg, calado) {
     trNaFila = null;
     const lote = Object.entries(trPend()).map(([k, p]) => [k, JSON.stringify(p)]), marcas = trMarcLote();
     if (!lote.length && !marcas.length) return;
-    if (!(await gravaJson(arq, d => { d.historico = d.historico || []; lote.forEach(([, j]) => trAplica(d.historico, JSON.parse(j))); trMarcAplica(d, marcas); }, msg, null))) {
+    const res = {};
+    if (!(await gravaJson(arq, d => { d.historico = d.historico || []; lote.forEach(([, j]) => trAplica(d.historico, JSON.parse(j))); trMarcAplica(d, marcas, res); }, msg, null))) {
+      trMarcFalhou(marcas, res);
       if (eu.calado) return;
       if (!lote.length) { showNote('A marca ainda não foi pro arquivo. ' + msgGrava('guardar') + ' Ela fica neste aparelho.', true); return; }
       showNote('Série ainda não foi pro arquivo. ' + msgGrava('guardar a série') + (trPendGrava() ? ' Ela fica neste aparelho e vai junto na próxima série ou quando você abrir o Treino.' : ' O aparelho também não deixou guardar: não feche o app e conclua mais uma série com sinal.'), true); return;
     }
-    lote.forEach(([k, j]) => { if (JSON.stringify(trPend()[k]) === j) delete trPend()[k]; }); trPendGrava(); trMarcFoi(marcas);
+    lote.forEach(([k, j]) => { if (JSON.stringify(trPend()[k]) === j) delete trPend()[k]; }); trPendGrava(); trMarcFoi(marcas, res);
   }).catch(e => { registraErro('treino: guardar série', e); showNote('Série ainda não foi pro arquivo. Abra o Treino de novo com sinal pra ela ir.', true); });
 }
 // R19: o que ficou no aparelho sobe na abertura do app e na volta do sinal, sem abrir a tela Treino (chamada por retomaGuardados). Só com a chave; quem falha aqui já foi avisado no toque
