@@ -12050,7 +12050,7 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
       let rec = null, t0 = 0, relogio = null, ouvindo = null, cancela = false, vivo = true, recado = null; const tomadas = [], MAX = 3, corta = new AbortController();   // May 22:47: grava inteira até 3 vezes, regravar não apaga a anterior
       const tempo = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
       const paraOuvir = () => { if (ouvindo) { ouvindo.pause(); URL.revokeObjectURL(ouvindo.src); ouvindo = null; } v.pause(); };
-      const fecha = () => { vivo = false; corta.abort(); if (rec) { cancela = true; rec.stop(); } paraOuvir(); clearInterval(relogio); removeEventListener('keydown', esc, true); ov.classList.add('sai'); setTimeout(() => ov.remove(), 260); };
+      const fecha = () => { vivo = false; corta.abort(); if (rec) { cancela = true; try { rec.stop(); } catch (e) {} soltaMicStream(); } paraOuvir(); clearInterval(relogio); removeEventListener('keydown', esc, true); ov.classList.add('sai'); setTimeout(() => ov.remove(), 260); };
       const sair = () => {   // E2: com tomada gravada e não mandada, o X pede o segundo toque (igual ao Descartar)
         if ((tomadas.length || rec) && !xb.dataset.conf) { xb.dataset.conf = '1'; xb.classList.add('confirma'); xb.setAttribute('aria-label', 'Toca de novo pra sair sem mandar'); est.textContent = rec ? 'Ainda gravando. Toca de novo no X pra sair e jogar a gravação fora; pra ficar com ela, toca em Parar.' : 'Toca de novo no X pra sair sem mandar. As tomadas gravadas se perdem.'; setTimeout(() => { delete xb.dataset.conf; xb.classList.remove('confirma'); xb.setAttribute('aria-label', 'Fechar'); }, 5000); return; }
         fecha();
@@ -12084,11 +12084,14 @@ function abreDropbox(m) {   // #482 (May via Lyra 25/11 17:40-17:47): Estúdio d
         for (const n of [3, 2, 1]) { if (!vivo) { soltaMicStream(); return; } conta.textContent = n; est.textContent = 'Tomada ' + (tomadas.length + 1) + ' de ' + MAX + ' · começa em ' + n + '...'; await new Promise(r => setTimeout(r, 1000)); }
         conta.textContent = ''; if (!vivo) { soltaMicStream(); return; }
         const tipo = tipoAudio(), pd = []; cancela = false;
+        try {   // microfone que cai na contagem (ligação): sem isto a tela ficava sem botão nenhum e o X não fechava
         rec = new MediaRecorder(st, tipo ? { mimeType: tipo } : undefined);
         rec.ondataavailable = e => { if (e.data.size) pd.push(e.data); };
         rec.onstop = () => { const r = rec; rec = null; clearInterval(relogio); v.pause(); soltaMicStream(); const dur = (Date.now() - t0) / 1000; if (cancela || !vivo) return; const bl = new Blob(pd, { type: r.mimeType || tipo || 'audio/mp4' }); if (bl.size < 1500) { showNote('Gravação curta demais.', true); pinta(tomadas.length ? 'depois' : 'pronto'); return; } tomadas.push({ blob: bl, dur }); pinta('depois'); };
         v.currentTime = 0; v.onended = () => { if (rec) rec.stop(); };
-        rec.start(); t0 = Date.now(); v.play().catch(() => {});
+        rec.start();
+        } catch (e) { rec = null; soltaMicStream(); registraErro('reels: começar a narração', ((e && (e.name || e.message)) || e) + ' · microfone ' + (st.getAudioTracks().map(t => t.readyState).join(',') || 'sem faixa') + ' · ' + (tipo || 'sem tipo') + ' · ' + tomadas.length + ' tomadas guardadas'); showNote('A gravação não começou. Toca em gravar de novo.', true); pinta(tomadas.length ? 'depois' : 'pronto'); return; }
+        t0 = Date.now(); v.play().catch(() => {});
         relogio = setInterval(() => { if (xb.dataset.conf) return; est.textContent = 'Tomada ' + (tomadas.length + 1) + ' de ' + MAX + ' · gravando ' + tempo((Date.now() - t0) / 1000) + (p.video ? ' de ' + tempo(v.duration || 0) : ''); }, 250);
         pinta('gravando');
       };
