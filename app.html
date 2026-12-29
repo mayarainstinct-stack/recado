@@ -2638,9 +2638,18 @@ const emPreparo = new Set(); let esperandoFotos = false, ordemAnexo = 0;   // fo
 let faltouAnexo = [], cobraFaltou = false;
 const anotaFalta = (f, ordem, aviso) => faltouAnexo.push({ aviso, arq: ordem.arq, nome: (ehImagem(f) ? 'a foto ' : ehVideo(f) ? 'o vídeo ' : 'o arquivo ') + (ordem.n > 1 ? ordem.get(f) - ordem.base + ' de ' + ordem.n + ' escolhidos ' : '') + '(' + String(f.name || 'sem nome').replace(/[\r\n]/g, ' ') + ')' });
 // visto = o resumo da leva já mostrou; dito = o "Nada foi enviado" já mostrou (vale enquanto estiver na tela). A lista só esvazia quando a mensagem sai ou ela desiste (caixa e bandeja vazias)
-const faltasDaqui = () => faltouAnexo.filter(x => x.arq === FILE || emPreparo.size || anexos.length);   // falha de outra conversa, sem nada na bandeja, não cobra aqui
+const faltasDaqui = () => faltouAnexo.filter(x => x.arq === FILE);   // falha de outra conversa não cobra aqui
 const textoFalta = l => l.map(x => x.nome).join(', ') + '. ' + [...new Set(l.map(x => x.aviso))].join(' ');
-function esqueceFaltas() { if (!emPreparo.size && !anexos.length) { faltouAnexo = []; cobraFaltou = false; } }
+function esqueceFaltas() { if (!emPreparoAqui() && !anexos.length) { faltouAnexo = faltouAnexo.filter(x => x.arq && x.arq !== FILE); cobraFaltou = false; } }
+// R24c B1: a bandeja é da conversa onde a foto foi escolhida. Trocar de conversa guarda (nunca apaga) e voltar devolve.
+let bandejaArq = null; const bandejasGuardadas = new Map();
+const bandejaDe = arq => bandejasGuardadas.get(arq) || anexos;
+function trocaBandeja(arq) {
+  if (arq === bandejaArq) return;
+  if (bandejaArq !== null) bandejasGuardadas.set(bandejaArq, anexos);
+  anexos = bandejasGuardadas.get(arq) || []; bandejasGuardadas.delete(arq); bandejaArq = arq;
+}
+const emPreparoAqui = () => [...emPreparo].filter(f => !f.de || f.de === FILE).length;
 let anexos = [];   // { b64, url }; vídeo: { arq, url, video, nome, tam }, com espera (preparando) ou recusa (não coube) não vai no envio (#445)
 const b64DeBlob = b => new Promise((ok, erro) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1] || ''); fr.onerror = erro; fr.readAsDataURL(b); });
 const anexoPronto = a => !a.espera && !a.recusa && !a.tirado;
@@ -2711,7 +2720,7 @@ function desenhaBandeja() {
       d.append(c); }
     bandeja.append(d);
   });
-  const faltam = typeof emPreparo !== 'undefined' ? emPreparo.size : 0;
+  const faltam = typeof emPreparo !== 'undefined' ? emPreparoAqui() : 0;
   if (faltam) { const d = document.createElement('div'); d.className = 'anexo doc'; d.textContent = 'Preparando ' + qt(faltam, 'foto ou arquivo', 'fotos ou arquivos') + '…'; bandeja.append(d); }
   bandeja.hidden = (!anexos.length && !faltam) || form.hidden;
   syncBtn();
@@ -2804,11 +2813,11 @@ arquivo.addEventListener('change', () => {
   const cartoes = new Map(files.filter(f => ehVideo(f) && !ehDocEnvio(f)).map(f => [f, { video: true, nome: (f.name || 'vídeo').replace(/[\[\]\r\n]/g, ' ').trim(), tam: f.size, espera: 'Na fila' }]));
   if (!emPreparo.size && !(cobraFaltou && (box.value.trim() || anexos.length))) { faltouAnexo = faltouAnexo.filter(x => !x.visto && !x.dito); cobraFaltou = false; }   // leva nova: fica só o que ela ainda não viu
   const base = ordemAnexo, ordem = new Map(files.map(f => [f, ++ordemAnexo])); ordem.base = base; ordem.n = files.length; ordem.arq = FILE;   // B5: a ordem final é a da seleção, mesmo o cartão do vídeo entrando antes das fotos
-  cartoes.forEach((c, f) => { c.ord = ordem.get(f); anexos.push(c); }); files.filter(f => !cartoes.has(f)).forEach(f => emPreparo.add(f)); desenhaBandeja();
+  cartoes.forEach((c, f) => { c.ord = ordem.get(f); anexos.push(c); }); files.filter(f => !cartoes.has(f)).forEach(f => { f.de = ordem.arq; emPreparo.add(f); }); desenhaBandeja();
   filaArq = filaArq.then(() => trataArquivos(files, cartoes, ordem)).catch(e => {   // erro que ninguém previu: o cartão não fica "Na fila" pra sempre
     registraErro('preparar anexos da conversa', e); files.filter(f => emPreparo.has(f) || (cartoes.get(f) || {}).espera && !cartoes.get(f).tirado).forEach(f => anotaFalta(f, ordem, 'Escolha de novo.')); cartoes.forEach(c => { if (c.espera && !c.tirado) { c.espera = ''; c.recusa = 'Não foi'; } }); desenhaBandeja();
     showNote('Os arquivos escolhidos não ficaram prontos. Escolhe eles de novo.', true);
-  }).finally(() => { files.forEach(f => emPreparo.delete(f)); anexos.sort((a, b) => (a.ord || 0) - (b.ord || 0)); desenhaBandeja(); });
+  }).finally(() => { files.forEach(f => emPreparo.delete(f)); bandejaDe(ordem.arq).sort((a, b) => (a.ord || 0) - (b.ord || 0)); desenhaBandeja(); });
 });
 async function trataArquivos(files, cartoes, ordem) {
   const pronto = f => { if (emPreparo.delete(f)) desenhaBandeja(); };
@@ -2816,7 +2825,7 @@ async function trataArquivos(files, cartoes, ordem) {
     if (ehDocEnvio(f)) {   // zip/pdf pela conversa (May, 12/11/2026 18:15): sobe inteiro em recados-arquivos/
       if (f.size > LIMITE_ARQ) { const av = f.name + ' tem ' + tamanhoLegivel(f.size) + '; o limite é ' + tamanhoLegivel(LIMITE_ARQ) + '. Divide em partes menores e manda de novo.'; anotaFalta(f, ordem, av); pronto(f); showNote(av, true); continue; }
       showNote('Preparando ' + f.name + '…');
-      try { const b64 = await new Promise((ok, erro) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1] || ''); fr.onerror = erro; fr.readAsDataURL(f); }); anexos.push({ ord: ordem.get(f), b64, ext: (f.name.match(/\.(zip|pdf|mp3|m4a|wav|aac|ogg|flac)$/i) || [0, /pdf/i.test(f.type) ? 'pdf' : /^audio\//i.test(f.type) ? ((f.type.split('/')[1] || 'mp3').replace(/^mpeg$/, 'mp3').replace(/^(x-)?m4a$|^mp4$/, 'm4a')) : 'zip'])[1].toLowerCase(), url: '', rot: f.name.replace(/[\[\]·\r\n]/g, ' ').trim() + ' · ' + tamanhoLegivel(f.size) }); if (!faltouAnexo.length) showNote(''); }
+      try { const b64 = await new Promise((ok, erro) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1] || ''); fr.onerror = erro; fr.readAsDataURL(f); }); bandejaDe(ordem.arq).push({ ord: ordem.get(f), b64, ext: (f.name.match(/\.(zip|pdf|mp3|m4a|wav|aac|ogg|flac)$/i) || [0, /pdf/i.test(f.type) ? 'pdf' : /^audio\//i.test(f.type) ? ((f.type.split('/')[1] || 'mp3').replace(/^mpeg$/, 'mp3').replace(/^(x-)?m4a$|^mp4$/, 'm4a')) : 'zip'])[1].toLowerCase(), url: '', rot: f.name.replace(/[\[\]·\r\n]/g, ' ').trim() + ' · ' + tamanhoLegivel(f.size) }); if (!faltouAnexo.length) showNote(''); }
       catch (e) { const av = msgFalha('abrir arquivo', e, 'abrir ' + f.name, 'O arquivo ' + f.name + ' não abriu aqui. Toca de novo.'); anotaFalta(f, ordem, av); showNote(av, true); }
       pronto(f); continue;
     }
@@ -2830,10 +2839,10 @@ async function trataArquivos(files, cartoes, ordem) {
       const ext = /quicktime/i.test(vid.type) || /\.mov$/i.test(vid.name || f.name || '') ? 'mov' : /webm/i.test(vid.type) ? 'webm' : 'mp4';
       Object.assign(c, { espera: '', arq: vid, ext, url: URL.createObjectURL(vid), tam: vid.size }); if (!faltouAnexo.length) showNote(''); desenhaBandeja();
       let qs = []; try { qs = await quadrosDoVideo(f, 8); } catch (e) { registraErro('quadros do vídeo anexado não saíram (' + (f.type || 'sem tipo') + ', ' + tamanhoLegivel(f.size) + '): o vídeo vai sem as prévias', e || 'falhou'); }   // P5-16: só registro; o vídeo segue
-      for (const [i, q] of qs.entries()) { try { const rd = await reduzir(q); anexos.push({ ord: c.ord + (i + 1) / 100, b64: rd.b64, ext: rd.ext, url: URL.createObjectURL(q), tirada: await horaTirada(q) }); } catch (e) {} }
+      for (const [i, q] of qs.entries()) { try { const rd = await reduzir(q); bandejaDe(ordem.arq).push({ ord: c.ord + (i + 1) / 100, b64: rd.b64, ext: rd.ext, url: URL.createObjectURL(q), tirada: await horaTirada(q) }); } catch (e) {} }
       if (qs.length) desenhaBandeja(); continue;
     }
-    try { const rd = await reduzir(f); anexos.push({ ord: ordem.get(f), b64: rd.b64, ext: rd.ext, url: URL.createObjectURL(f), tirada: await horaTirada(f), orig: f }); }
+    try { const rd = await reduzir(f); bandejaDe(ordem.arq).push({ ord: ordem.get(f), b64: rd.b64, ext: rd.ext, url: URL.createObjectURL(f), tirada: await horaTirada(f), orig: f }); }
     catch (e) { anotaFalta(f, ordem, avisoNaoAbriu(f)); showNote(avisoNaoAbriu(f), true); }
     pronto(f);
   }
@@ -3682,14 +3691,14 @@ form.addEventListener('submit', async e => {
   e.preventDefault();
   if (gravador) { paraGravador(); return; }
   if (typeof esperandoFotos !== 'undefined' && esperandoFotos) return;
-  if (typeof emPreparo !== 'undefined' && (emPreparo.size || cobraFaltou || faltasDaqui().length) && !ocupado) {   // M7: espera o lote inteiro, o álbum não sai pela metade
+  if (typeof emPreparo !== 'undefined' && (emPreparoAqui() || cobraFaltou || faltasDaqui().length) && !ocupado) {   // M7: espera o lote inteiro, o álbum não sai pela metade
     const de = FILE; esperandoFotos = true; syncBtn();
-    if (emPreparo.size) showNote('Preparando ' + qt(emPreparo.size, 'foto ou arquivo', 'fotos ou arquivos') + '. Envio assim que ficar pronto.');
+    if (emPreparoAqui()) showNote('Preparando ' + qt(emPreparoAqui(), 'foto ou arquivo', 'fotos ou arquivos') + '. Envio assim que ficar pronto.');
     const andou = () => emPreparo.size + anexos.map(a => a.espera || '').join();   // M7: o % do vídeo que diminui na frente das fotos também é andar
     let restam = andou(), parado = Date.now();
-    while (emPreparo.size && Date.now() - parado < 60000) { await new Promise(r => setTimeout(r, 100)); if (andou() !== restam) { restam = andou(); parado = Date.now(); } }
-    esperandoFotos = false; syncBtn(); cobraFaltou = !!emPreparo.size || FILE !== de;
-    if (emPreparo.size) { showNote('As fotos ainda estão sendo preparadas e nada foi enviado. Toque em enviar de novo quando elas aparecerem na bandeja.', true); return; }
+    while (FILE === de && emPreparoAqui() && Date.now() - parado < 60000) { await new Promise(r => setTimeout(r, 100)); if (andou() !== restam) { restam = andou(); parado = Date.now(); } }
+    esperandoFotos = false; syncBtn(); cobraFaltou = !!emPreparoAqui() || FILE !== de;
+    if (FILE === de && emPreparoAqui()) { showNote('As fotos ainda estão sendo preparadas e nada foi enviado. Toque em enviar de novo quando elas aparecerem na bandeja.', true); return; }
     if (FILE !== de) { showNote('Nada foi enviado porque a conversa mudou enquanto as fotos ficavam prontas. Volte nela e toque em enviar.', true); return; }
     const daqui = faltasDaqui(), naTela = x => x.dito && !note.hidden && note.textContent === x.dito;
     if (daqui.some(x => !naTela(x) && !x.visto)) {   // M1: faltou algum = nada sai; texto e o que entrou ficam
@@ -4028,6 +4037,7 @@ function abrir(c) {
   respondendo = null; citando.hidden = true; mostraFazendo(''); showNote('');
   delete feed.dataset.jaAbriu; pintaSelo(document.getElementById('selo-geral'), 0);
   lista.hidden = !largo(); novaBtn.hidden = !largo(); feed.hidden = false; feed.replaceChildren(); recolocaPendentes(); form.hidden = false;
+  trocaBandeja(c.arq); desenhaBandeja();
   if (largo()) desenhaLista();
   voltar.hidden = !MODO_WEB || largo(); logoEl.hidden = !voltar.hidden ? true : false; tituloEl.textContent = c.nome;
   box.value = store.get(rascKey()); box.style.height = 'auto'; syncBtn();
@@ -14138,7 +14148,7 @@ async function versaoNova() {
 }
 function nadaPendente() {
   const ativo = document.activeElement;
-  return !gravandoAlgo() && !sending && !gravador && !anexos.length && !(typeof emPreparo !== 'undefined' && emPreparo.size) && !respondendo && !(ativo && ativo.matches('textarea, input')) && painel.hidden
+  return !gravandoAlgo() && !sending && !gravador && !anexos.length && ![...bandejasGuardadas.values()].some(b => b.length) && !(typeof emPreparo !== 'undefined' && emPreparo.size) && !respondendo && !(ativo && ativo.matches('textarea, input')) && painel.hidden
     && !document.querySelector('.msg.pendente:not(.falhou), .pop, .zoom') && ![...document.querySelectorAll('audio, video')].some(a => !a.paused) && !document.querySelector('.rl-ver')
     && !Object.values(HD).some(j => j.estado === 'baixando' || j.estado === 'fila' || j.compartilhando || (j.estado === 'pronto' && !j.salvo && !j.fechou))   // recarregar jogava fora o vídeo baixando, na fila, no Compartilhar aberto ou baixado e ainda não visto
     && !Object.values(pendentes).some(x => x.p.fotos.some(f => f.b64 || f.arq) || (x.p.audio && !x.p.audio.subiu && !x.p.audio.guardou));   // "não foi" sobrevive ao reload; foto que não subiu (base64 só na memória) e áudio fora do IndexedDB, não
