@@ -9101,7 +9101,9 @@ function abreFinancas(m) {
       // toque duplo: a conta paga sai da lista e a de baixo sobe pro mesmo lugar. v867: por 700 ms fica preso o MESMO lugar do dedo (menos de 48 px)
       // e a MESMA conta no mesmo mês (parcela em dobro); outra conta tocada em outro lugar é marcada
       const agora = Date.now(), e = marcaRapido.toque, x = (e && e.clientX) || 0, y = (e && e.clientY) || 0; marcaRapido.toque = null; const chave = it.id + '|' + (it.mes || finChave(mesAt)), recentes = (marcaRapido.r || []).filter(r => agora - r.t < 700);
-      if (recentes.some(r => r.chave === chave || Math.hypot(r.x - x, r.y - y) < 48)) return; marcaRapido.r = [...recentes, { t: agora, chave, x, y }];
+      const barram = recentes.filter(r => r.chave === chave || Math.hypot(r.x - x, r.y - y) < 48);
+      if (barram.length) { if (x || y) barram.forEach(r => { r.t = agora; }); return; }   // toque barrado renova a trava (o 3º toque no mesmo lugar não paga a seguinte); sem lugar do dedo (teclado) conta como antes
+      marcaRapido.r = [...recentes, { t: agora, chave, x, y }];
       if (it.pago && it.pago.varios) return detalhe(it.ent, it);   // 2 ou mais pagamentos no mês: ela escolhe qual apagar no histórico
       if (it.pago) { const id = it.pago.appId; if (!(await Ep.apaga(id, true))) return; repinta(); edFaixaDesfazer('Desmarcado', async () => { await Ep.apaga(id, false); repinta(); }); return; }
       const g = await Ep.lanca({ conta: it.id, mes: it.mes || finChave(mesAt), ...(it.venc ? { data: it.venc } : {}), feito: edAgora(), valor_feito: it.valor, forma: (Ec.itens.find(y => y.id === it.id) || {}).forma_padrao || '' }, 'Pagamento marcado pelo app');
