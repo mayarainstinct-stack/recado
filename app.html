@@ -8,8 +8,8 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-30.887">
-<meta name="app-novidade" content="Jogos no computador com setas para passar as capas">
+<meta name="app-versao" content="2026-12-30.888">
+<meta name="app-novidade" content="Diagnóstico: menu com ícones numa linha, Relatórios e saúde em anel">
 <title>Recados</title>
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" href="favicon.png">
@@ -20,7 +20,7 @@
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
 <script>if (location.hash === '#diagnostico') document.documentElement.classList.add('abre-diag');</script><!-- #469: veio da Máquinas: pinta escuro desde o 1º quadro, sem o fundo claro do app enquanto o script carrega -->
-<link rel="stylesheet" href="base.css?v=2026-12-30.887"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-30.888"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -4968,7 +4968,8 @@ const listaNx = (itens, vazio) => { const cd = elD('section', 'nx-cartao'); if (
 // Só leitura: casa/diagnostico-pcs.json (papel e estado), casa/maquinas.json (apelido), casa/diagnostico/{medido,historico}/<PC>.json e coleta/<PC>/uso.json. Nada é inventado: sem dado = "Indisponível" com o motivo.
 const DP_MSG_DADO = 'A medição de algum computador chegou incompleta (falta um campo ou a data) e a tela não pôde ser montada. Toque em Atualizar quando ele enviar de novo, ou peça uma medição nova em Ferramentas.';
 const DP_COR = { PC0: '#06B6D4', PC1: '#EF4444', PC2: '#22C55E', PC3: '#3B82F6', PC4: '#8B5CF6', PC5: '#F97316' };   // cor fixa de cada PC em todas as telas (May 25/11/2026: PC0 ciano); PC novo sem cor combinada fica neutro
-const DP_AREAS = [['visao', 'Visão geral'], ['pcs', 'Computadores'], ['diag', 'Diagnóstico'], ['comp', 'Comparativo'], ['hist', 'Histórico'], ['ferr', 'Ferramentas'], ['conx', 'Conexão'], ['alert', 'Alertas'], ['conf', 'Configurações']];
+const DP_AREAS = [['visao', 'Visão geral'], ['pcs', 'Computadores'], ['diag', 'Diagnóstico'], ['comp', 'Comparativo'], ['hist', 'Histórico'], ['ferr', 'Ferramentas'], ['rel', 'Relatórios'], ['conx', 'Conexão'], ['alert', 'Alertas'], ['conf', 'Configurações']];
+const DP_ICONE = { visao: 'home', pcs: 'fileira', diag: 'pulso', comp: 'chart', hist: 'calendar', ferr: 'work', rel: 'doc', conx: 'wifi', alert: 'bell', conf: 'gear' };   // v888 (#470): ícone do próprio app em cada área
 const DP_HORAS_EM_DIA = 6, DP_HORAS_VELHA = 72, DP_BASE = 'casa/diagnostico/', DP_COPIA = 'dp-copia-v1';
 let dpRawUlt = null, dpToqueAt = 0, dpArea = 'visao', dpSel = null, dpDados = null, dpCarga = null, dpRaiz = null;
 const dpMs = s => {   // data DD/MM/AAAA [HH:MM] de verdade: dia, mês, hora e minuto fora do possível (31/02, 99:99) devolvem 0 (sem data válida)
@@ -5138,7 +5139,7 @@ function dpCartaoPc(p) {
   c.setAttribute('aria-label', p.id + (p.nome ? ', ' + p.nome : '') + ': ' + dpSeloTxt(p) + (s ? ', saúde ' + s.nota + ' de 100' : '') + '. Toque para ver o computador.');
   const top = elD('div', 'dp-pc-top'), nm = elD('div', 'dp-pc-nm'); nm.append(elD('b', '', p.rot || p.id), elD('small', '', p.nome || 'Sem nome cadastrado')); top.append(elD('i', 'dp-pc-dot'), nm); c.append(top, dpSelo(p));
   const sa = elD('button', 'dp-saude'); sa.type = 'button';
-  if (s) { sa.dataset.tom = s.tom; sa.append(elD('b', '', String(s.nota)), elD('span', 'sem-maiusc', 'de 100 · Saúde')); sa.setAttribute('aria-expanded', 'false'); sa.title = 'Toque para ver a conta'; } else { sa.disabled = true; sa.append(elD('b', '', '–'), elD('span', '', 'Saúde sem medição')); }
+  if (s) { sa.dataset.tom = s.tom; sa.style.setProperty('--p', s.nota); sa.append(elD('b', '', String(s.nota)), elD('span', 'sem-maiusc', 'de 100 · Saúde')); sa.setAttribute('aria-expanded', 'false'); sa.title = 'Toque para ver a conta'; } else { sa.disabled = true; sa.append(elD('b', '', '–'), elD('span', '', 'Saúde sem medição')); }
   c.append(sa);
   const conta = elD('div', 'dp-conta-cx'); conta.hidden = true; c.append(conta);
   sa.onclick = e => { e.stopPropagation(); if (!s) return; conta.hidden = !conta.hidden; sa.setAttribute('aria-expanded', String(!conta.hidden)); if (!conta.hidden) dpContaSaude(p, conta); };
@@ -5172,14 +5173,18 @@ function dpVisao(pcs, dados) {
   const w = elD('div', 'dp-visao'), g = elD('div', 'dp-grade');
   pcs.forEach(p => g.append(dpCartaoPc(p))); w.append(g);
   w.append(elD('p', 'dp-nota', 'Cada valor traz a data da medição. Valor antigo nunca é mostrado como tempo real.'));
-  w.append(dpSecao('Rede', 'resposta e perda de cada computador'), dpRede(pcs));
-  w.append(dpSecao('Alertas', 'o que pede ação agora, pelos limites das Configurações'));
-  const ca = elD('div', 'dp-cx'), ativos = dados.al.alertas.slice(0, 6);
+  const linha = elD('div', 'dp-linha'), col = (k, ...n) => { const c = elD('div', 'dp-col dp-col-' + k); c.append(...n); linha.append(c); };   // v888: no PC, armazenamento, alertas e rede lado a lado logo abaixo dos cartões
+  col('rede', dpSecao('Rede', 'resposta e perda de cada computador'), dpRede(pcs));
+  const ca = elD('div', 'dp-cx'), ativos = dados.al.alertas.slice(0, 6), cn = dados.al.cont, res = elD('div', 'dp-conts dp-vg-cont');
+  [['Críticos', cn.critico, cn.critico ? 'ruim' : 'ok'], ['Atenção', cn.atencao, cn.atencao ? 'nada' : 'ok'], ['Normais', cn.normal, 'ok']].forEach(([t, n, k]) => { const x = elD('div', 'dp-cont'); x.dataset.tom = k; x.append(elD('b', '', String(n)), elD('span', '', t)); res.append(x); });
+  ca.append(res);
   if (!ativos.length) ca.append(elD('p', 'dp-vazio', dados.al.cont.normal ? 'Nenhum alerta ativo: os itens medidos estão normais.' : 'Nenhum alerta ativo. Não há medição recente para avaliar.'));
   ativos.forEach(a => { const l = elD('div', 'dp-alerta'); l.dataset.tom = a.nivel === 'critico' ? 'ruim' : 'atencao'; l.append(dpTag(a.p), elD('span', 'dp-lin-t', DP_NIVEL[a.nivel][0] + ': ' + a.titulo), elD('small', '', maiusc(a.quando))); ca.append(l); });
   if (dados.al.alertas.length > ativos.length) ca.append(elD('p', 'dp-nota', 'Mostrando ' + ativos.length + ' de ' + dados.al.alertas.length + ' alertas.'));
   { const b = elD('button', 'dp-btn dp-btn-sec', 'Ver todos os alertas'); b.type = 'button'; b.onclick = () => { dpArea = 'alert'; dpDesenha(); }; ca.append(b); }
-  w.append(ca);
+  col('alertas', dpSecao('Alertas', 'o que pede ação agora, pelos limites das Configurações'), ca);
+  col('arm', dpSecao('Armazenamento', 'espaço livre em cada computador'), dpArmazenaTodos(pcs));
+  w.append(linha);
   w.append(dpSecao('Histórico resumido', 'dias guardados de cada computador'));
   const ch = elD('div', 'dp-cx'); let ha = 0;
   pcs.forEach(p => { const dias = p.hist && p.hist.dias || []; if (!dias.length || p.conflito) return; ha++; const l = elD('div', 'dp-lin'); l.append(dpTag(p), elD('span', 'dp-lin-t', dpVez(dias.length, 'dia guardado', 'dias guardados')), elD('small', '', 'Último ' + dias[dias.length - 1].dia)); ch.append(l); });
@@ -5196,6 +5201,18 @@ function dpDisco(m) {
   const w = elD('div', 'dp-discos');
   (m.volumes || []).filter(v => dpVolOk(v) && typeof v.livre_gb === 'number').forEach(v => { const f = v.livre_gb / v.total_gb, l = elD('div', 'dp-vol'); l.append(elD('b', '', dpLetra(v) + (v.tipo && v.tipo !== 'Unspecified' ? ' ' + v.tipo : '')), elD('span', '', dpN(v.livre_gb) + ' GB livres de ' + dpN(v.total_gb) + ' GB'), dpBarra((1 - f) * 100, v.livre_gb < 10 || f < .05 ? 'ruim' : v.livre_gb < 30 || f < .15 ? 'atencao' : 'ok')); w.append(l); });
   return w;
+}
+function dpArmazenaTodos(pcs) {   // v888 (#470): discos de cada computador na Visão geral do PC; só o que a medição trouxe, com a data dela
+  const cx = elD('div', 'dp-cx');
+  pcs.forEach(p => {
+    const b = elD('div', 'dp-arm'), m = p.med; b.dataset.pc = p.id; const top = elD('div', 'dp-arm-t'); top.append(dpTag(p)); b.append(top);
+    let vols = (m && m.volumes || []).filter(v => dpVolOk(v) && typeof v.livre_gb === 'number');
+    if (!vols.length && m && m.disco_c_total_gb && m.disco_c_livre_gb != null) vols = [{ letra: 'C:', livre_gb: m.disco_c_livre_gb, total_gb: m.disco_c_total_gb }];
+    if (vols.length) { top.append(elD('small', '', 'Medido ' + dpDiaTxt(m.medido))); b.append(dpDisco({ volumes: vols })); }
+    else b.append(elD('p', 'dp-nota', 'Indisponível: ' + (m ? dpNT(p, ['disco_c_livre_gb', 'disco_c_total_gb', 'total_gb', 'livre_gb'], 'a medição não trouxe o espaço dos discos') : p.medBad || p.conflito || p.tMed || p.ruimMed ? dpMotivoArq(p, 'med') : 'nenhuma medição recebida') + '.'));
+    cx.append(b);
+  });
+  return cx;
 }
 function dpFichaPc(p) {   // linha do computador: tocar abre o diagnóstico dele
   const d = elD('div', 'dp-ficha dp-ficha-sm'); d.style.setProperty('--pc', p.cor); d.dataset.pc = p.id; d.tabIndex = 0; d.setAttribute('role', 'button');
@@ -5931,13 +5948,12 @@ function dpFerramentas(pcs, dados) {
     }
     return c;
   };
-  const relCartao = p => { const v = elD('div', 'dp-fer-ac'); v.dataset.acao = 'relatorio'; v.append(elD('b', '', 'Gerar relatório'), elD('small', '', 'PDF deste computador com identificação, hardware, estado, problemas, histórico e recomendações. Não usa o coletor: sai do que já foi medido.')); const bt = elD('button', 'dp-btn dp-btn-p', 'Gerar relatório (PDF)'); bt.type = 'button'; bt.onclick = () => dpRelatorio([p.id]); v.append(bt); return v; };   // o relatório não depende do coletor: aparece para todo computador
   const desenha = () => {
     dpFVivo = { w, desenha, carrega };
     cps.replaceChildren(...pcs.map(x => { const on = x.id === dpFPc, b = elD('button', 'dp-chip' + (on ? ' on' : '') + (dpFMotivo(x) ? ' sem' : ''), x.rot || x.id); b.type = 'button'; b.style.setProperty('--pc', x.cor); b.dataset.pc = x.id; b.setAttribute('aria-pressed', on ? 'true' : 'false'); b.onclick = () => { dpFPc = x.id; dpFMsg = null; dpFConf = ''; carrega(x.id); desenha(); }; return b; }));
     corpo.replaceChildren(); const p = pcs.find(x => x.id === dpFPc); if (!p) { corpo.append(elD('p', 'dp-nota', 'Nenhum computador cadastrado.')); return; }
     const mot = dpFMotivo(p);
-    if (mot) { const v = elD('div', 'dp-indisp'); v.append(elD('h3', '', 'Indisponível neste computador'), elD('p', '', mot)); corpo.append(v); const g0 = elD('div', 'dp-fer-grade'); g0.append(relCartao(p)); corpo.append(dpSecao('Relatório', 'não usa o coletor'), g0); return; }
+    if (mot) { const v = elD('div', 'dp-indisp'); v.append(elD('h3', '', 'Indisponível neste computador'), elD('p', '', mot)); corpo.append(v); return; }
     const d = dpFDados[p.id] || { itens: [], quando: 0 }, itens = d.itens || [];
     corpo.append(elD('p', 'dp-nota dp-fer-info', p.id + (p.nome ? ' (' + p.nome + ')' : '') + ': coletor ligado, última coleta enviada em ' + p.uso.atualizado + '. Os pedidos entram na fila e o coletor os busca a cada ' + DP_VOLTA_MIN + ' minutos, com o computador ligado.'));
     if (dpFMsg && dpFMsg.pc === p.id) { const m = elD('p', dpFMsg.ok ? 'dp-fer-ok' : 'dp-aviso', dpFMsg.t); m.setAttribute('role', dpFMsg.ok ? 'status' : 'alert'); corpo.append(m); }
@@ -5947,11 +5963,23 @@ function dpFerramentas(pcs, dados) {
     else { const lst = elD('div', 'dp-fer-lista'); let prim = true; itens.forEach(i => { lst.append(dpFItem(i, prim && dpFEstado(i) === 'concluido')); if (dpFEstado(i) === 'concluido') prim = false; }); corpo.append(lst); }
     corpo.append(dpSecao('Ferramentas', 'Tocar grava um pedido; nada roda no computador sem passar pela fila'));
     const g = elD('div', 'dp-fer-grade'); DP_FERR.forEach(f => g.append(cartao(p, f, itens))); corpo.append(g);
-    g.append(relCartao(p));
     DP_FERR_INDISP.forEach(([t, m]) => { const v = elD('div', 'dp-fer-ac dp-fer-indisp'); v.append(elD('b', '', t), elD('small', 'dp-fer-tag', m)); g.append(v); });
     agenda();
   };
   w.append(cps, corpo); carrega(dpFPc); desenha(); return w;
+}
+// ===== Relatórios (#470, v888): área própria; o PDF sai do que já foi medido, sem coletor
+function dpRelCartao(p, titulo, texto, rot) {   // p = null: relatório geral
+  const v = elD('div', 'dp-fer-ac'); v.dataset.acao = p ? 'relatorio' : 'relatorio-geral'; if (p) { v.dataset.pc = p.id; v.style.setProperty('--pc', p.cor); }
+  v.append(elD('b', '', titulo), elD('small', '', texto));
+  const bt = elD('button', 'dp-btn dp-btn-p', rot); bt.type = 'button'; if (p) bt.setAttribute('aria-label', rot + ' de ' + (p.rot || p.id)); bt.onclick = () => dpRelatorio(p ? [p.id] : null); v.append(bt); return v;
+}
+function dpRelatorios(pcs) {
+  const w = elD('div', 'dp-lista'), g = elD('div', 'dp-fer-grade');
+  w.append(dpRelCartao(null, 'Relatório geral', 'Um PDF com o resumo, os alertas e os detalhes de todos os computadores que entram no Diagnóstico Pro.', 'Gerar relatório geral (PDF)'));
+  w.append(dpSecao('Por computador', 'identificação, hardware, estado, problemas, histórico e recomendações'));
+  pcs.forEach(p => g.append(dpRelCartao(p, (p.rot || p.id) + (p.nome ? ' · ' + p.nome : ''), p.ts ? dpQuando(p) : p.semLeitura ? 'Não foi possível ler as medições agora' : 'Nenhuma medição recebida deste PC', 'Gerar relatório (PDF)')));
+  w.append(g); return w;
 }
 // ===== Alertas e Configurações (#470 fase 7, 10/12/2026)
 // Configurações: casa/diagnostico/config.json é a fonte única (nome, apelido, cor, quais PCs entram, limites). Sem o arquivo valem os padrões abaixo e ele é gravado ao salvar.
@@ -6398,9 +6426,16 @@ function dpRelogioTique() {
   r.tentou = Date.now();
   dpCarrega().then(() => { if (dpRaiz === r) { r.msg = ''; dpDesenha(true); } }).catch(e => { registraErro('diagnóstico: reler as medições', e, e && e.status); if (dpRaiz === r) { r.msg = DP_MSG_DADO; dpDesenha(true); } });
 }
+const dpNavBorda = n => { const sobra = n.scrollWidth - n.clientWidth; n.classList.toggle('mais-esq', n.scrollLeft > 2); n.classList.toggle('mais-dir', n.scrollLeft < sobra - 2); };   // v888: no celular o menu é uma linha só; a borda esmaecida diz que há mais
+function dpNavMostra(r) {   // traz a área aberta para dentro da linha (sem mexer se ela já está inteira à vista)
+  const n = r && r.nav; if (!n || !n.clientWidth) return; const b = n.querySelector('.on'); if (!b) return; r.navArea = dpArea;
+  if (b.offsetLeft - 32 < n.scrollLeft || b.offsetLeft + b.offsetWidth + 32 > n.scrollLeft + n.clientWidth) n.scrollLeft = b.offsetLeft - (n.clientWidth - b.offsetWidth) / 2;
+  dpNavBorda(n);
+}
 function dpDesenha(fundo) {   // fundo: ninguém tocou em nada (chegou leitura): não sobe a tela nem fecha o que está aberto
   const r = dpRaiz; if (!r || !r.nav.isConnected) return; const d = dpDados;
   r.nav.querySelectorAll('button').forEach(b => { const on = b.dataset.area === dpArea; b.classList.toggle('on', on); b.setAttribute('aria-current', on ? 'page' : 'false'); });
+  if (r.navArea !== dpArea) dpNavMostra(r);
   if (!d) return;
   const msg = r.relMsg || d.aviso || r.msg || ''; r.aviso.hidden = !msg; r.aviso.textContent = msg;
   const a = DP_AREAS.find(x => x[0] === dpArea) || DP_AREAS[0];
@@ -6417,7 +6452,7 @@ function dpDesenha(fundo) {   // fundo: ninguém tocou em nada (chegou leitura):
   const mesma = fundo === true && r.main.dataset.area === dpArea;
   r.pendente = mesma && dpEmUso(r); if (r.pendente) return;
   const y = mesma ? r.main.scrollTop : 0;
-  r.main.replaceChildren(a[2] ? dpIndisp(a, d) : dpArea === 'alert' ? dpAreaAlertas(pcs, d) : dpArea === 'conf' ? dpAreaConf(pcs, d) : dpArea === 'diag' ? dpDiag(pcs, d) : dpArea === 'comp' ? dpComparativo(pcs, d) : dpArea === 'hist' ? dpHistorico(pcs, d) : dpArea === 'ferr' ? dpFerramentas(pcs, d) : dpArea === 'pcs' ? dpPcs(pcs, d) : dpArea === 'conx' ? dpConexao(pcs) : dpVisao(pcs, d)); r.main.scrollTop = y; r.main.dataset.area = dpArea;
+  r.main.replaceChildren(a[2] ? dpIndisp(a, d) : dpArea === 'alert' ? dpAreaAlertas(pcs, d) : dpArea === 'conf' ? dpAreaConf(pcs, d) : dpArea === 'diag' ? dpDiag(pcs, d) : dpArea === 'comp' ? dpComparativo(pcs, d) : dpArea === 'hist' ? dpHistorico(pcs, d) : dpArea === 'ferr' ? dpFerramentas(pcs, d) : dpArea === 'rel' ? dpRelatorios(pcs) : dpArea === 'pcs' ? dpPcs(pcs, d) : dpArea === 'conx' ? dpConexao(pcs) : dpVisao(pcs, d)); r.main.scrollTop = y; r.main.dataset.area = dpArea;
   if (y) requestAnimationFrame(() => requestAnimationFrame(() => { r.main.scrollTop = y; }));   // os gráficos terminam de medir um quadro depois
 }
 async function dpAtualiza() {
@@ -6439,10 +6474,11 @@ function abreDiagnostico(m) {
     painel.style.setProperty('--c', '#8B5CF6'); painel.classList.add('tema-diag'); c.classList.add('dp-tela'); cabecalho({ icone: 'pulso' });
     const raiz = elD('div', 'dp'), lado = elD('nav', 'dp-nav'), centro = elD('div', 'dp-centro'), topo = elD('div', 'dp-topo'), tit = elD('div', 'dp-tit'), cont = elD('div', 'dp-conts'), main = elD('main', 'dp-main');
     lado.setAttribute('aria-label', 'Áreas do Diagnóstico Pro');
-    DP_AREAS.forEach(a => { const b = elD('button', 'dp-aba'); b.type = 'button'; b.dataset.area = a[0]; b.append(elD('span', '', a[1])); b.onclick = () => { dpRaiz && (dpRaiz.relMsg = ''); dpArea = a[0]; dpSel = null; dpFConf = ''; dpFMsg = null; if (dpCfgMsg && dpCfgMsg.visto) dpCfgMsg = null; dpAlNv = ''; dpDesenha(); }; lado.append(b); });
+    DP_AREAS.forEach(a => { const b = elD('button', 'dp-aba'); b.type = 'button'; b.dataset.area = a[0]; b.innerHTML = icone(DP_ICONE[a[0]]); b.append(elD('span', '', a[1])); b.onclick = () => { dpRaiz && (dpRaiz.relMsg = ''); dpArea = a[0]; dpSel = null; dpFConf = ''; dpFMsg = null; if (dpCfgMsg && dpCfgMsg.visto) dpCfgMsg = null; dpAlNv = ''; dpDesenha(); }; lado.append(b); });
     const sub = elD('small', 'dp-sub', 'Lendo as medições…'), btn = elD('button', 'dp-btn dp-btn-p', 'Atualizar'), aviso = elD('p', 'dp-aviso-topo'); btn.type = 'button'; aviso.hidden = true; btn.onclick = () => dpAtualiza();
     tit.append(elD('h2', '', 'Diagnóstico Pro'), sub); topo.append(tit, btn); centro.append(topo, cont, aviso, main); raiz.append(lado, centro); c.append(raiz);
     dpRaiz = { nav: lado, cont, main, sub, btn, aviso, msg: '' };
+    lado.addEventListener('scroll', () => dpNavBorda(lado), { passive: true }); if (window.ResizeObserver) new ResizeObserver(() => dpNavMostra(dpRaiz)).observe(lado);
     if (!dpDados) { const cp = dpCopiaLer(); if (cp) { dpDados = dpMonta({ quando: cp.quando, a: cp.a, ruim: {}, lista: cp.lista, causa: null, velhos: [], temCopia: true, emCopia: true, falhaArq: {} }); dpRaiz.msg = 'Atualizando... mostrando a cópia guardada de ' + dpDataHora(cp.quando) + '.'; } }   // abre na hora com a última cópia e atualiza quando a rede responder
     if (dpDados) dpDesenha(); else { main.append(skCarga(5)); lado.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.area === dpArea)); }
     if (!dpDados || Date.now() - dpDados.lido > 6e4) dpCarrega().then(() => { dpRaiz.msg = ''; dpDesenha(true); }).catch(e => { registraErro('diagnóstico: montar a tela ao abrir', e, e && e.status); dpRaiz.msg = DP_MSG_DADO; if (dpDados) dpDesenha(true); else main.replaceChildren(elD('p', 'dp-vazio', dpRaiz.msg)); });
