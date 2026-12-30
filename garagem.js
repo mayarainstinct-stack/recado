@@ -404,7 +404,7 @@ function datas(v) {
     if (d.feito) t.append(elD('span', 'gr-val ok', 'Feito em ' + dataBr(d.feito)));
     else if (d.data) t.append(elD('span', 'gr-val', dataBr(d.data)));
     else t.append(elD('span', 'gr-val falta', 'Falta anotar'));
-    if (d.nota && d.nota !== 'falta anotar') t.append(elD('small', null, d.nota));
+    if (d.nota && d.nota !== 'falta anotar') t.append(elD('small', null, maiusc(d.nota)));
     g.append(t);
   });
   if (!g.children.length) k.append(elD('p', 'gr-vazio', 'Nenhuma data anotada.')); else k.append(g);
@@ -414,7 +414,7 @@ function pendentes(v) {
   const l = v.pendente || [], k = cartao('Pendentes', l.length ? String(l.length) : '');
   if (!l.length) { k.append(elD('p', 'gr-vazio', 'Nada pendente anotado.')); return k; }
   const fotosDe = t => ((v.pendente_fotos || []).find(x => x.de && t.startsWith(x.de)) || {}).fotos || [];   // fotos do estrago, tocar abre grande (May 18/11 11:29)
-  l.forEach(t => { const [a, b] = parteDe(t), r = elD('div', 'gr-pend'), ic = elD('span', 'gr-alerta'), tx = elD('div'); ic.innerHTML = icone('warn'); tx.append(elD('p', null, a)); if (b) tx.append(elD('small', null, b));
+  l.forEach(t => { const [a, b] = parteDe(t), r = elD('div', 'gr-pend'), ic = elD('span', 'gr-alerta'), tx = elD('div'); ic.innerHTML = icone('warn'); tx.append(elD('p', null, a)); if (b) tx.append(elD('small', null, maiusc(b)));
     const fs = fotosDe(t); if (fs.length) { const g = elD('div', 'gr-pend-fotos'); fs.forEach(f => { const bt = elD('button'); bt.type = 'button'; bt.setAttribute('aria-label', 'Ver a foto maior'); fotoUrl(f).then(u => { bt.style.backgroundImage = 'url(' + u + ')'; }).catch(() => bt.remove()); bt.onclick = () => fotoUrl(f, true).then(u => abreZoom(u, f, fs)).catch(e => showNote(msgErro(e || {}, 'abrir a foto'), true));   /* P5-30: o toque que não abre a foto grande diz por quê (antes não fazia nada) */ g.append(bt); }); tx.append(g); }
     r.append(ic, tx); k.append(r); });
   return k;
@@ -743,7 +743,7 @@ function pagina(v, i, tot, raiz) {
   const ro = elD('div', 'gr-rola');
   const ctl = elevador(v, vet);
   const abas = elD('div', 'gr-abas'), corpo = elD('div', 'gr-corpo');
-  const ficha = () => { const l = []; if ((v.pares || []).length || v.antes || v.depois) l.push(antesDepois(v)); if (v.odometro) l.push(odometro(v)); l.push(datas(v), pendentes(v)); if (v.cor_nota) l.push(elD('span', 'gr-cornota', v.cor_nota)); if (v.fonte) l.push(elD('p', 'gr-fonte', 'Fonte: ' + v.fonte)); return l; };
+  const ficha = () => { const l = []; if ((v.pares || []).length || v.antes || v.depois) l.push(antesDepois(v)); if (v.odometro) l.push(odometro(v)); l.push(datas(v), pendentes(v)); if (v.cor_nota) l.push(elD('span', 'gr-cornota', maiusc(v.cor_nota))); if (v.fonte) l.push(elD('p', 'gr-fonte', 'Fonte: ' + v.fonte)); return l; };
   const tunar = () => { if (v.projeto && v.projeto.length) return [projeto(v)]; const k = cartao('Tunar'); k.append(elD('p', 'gr-vazio', 'Nada anotado ainda')); return [k]; };
   const lanca = (t, it) => folhaLancar(raiz, v, t, it, null, tp => { bs[tp === 'manutencao' ? 2 : 3].click(); showNote('Lançado.'); });
   const edita = (lista, x) => editaGar(v, lista, x, () => { const on = bs.findIndex(b => b.classList.contains('on')); bs[on < 0 ? 0 : on].click(); });
