@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-30.884">
+<meta name="app-versao" content="2026-12-30.885">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <title>Recados</title>
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -20,7 +20,7 @@
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
 <script>if (location.hash === '#diagnostico') document.documentElement.classList.add('abre-diag');</script><!-- #469: veio da Máquinas: pinta escuro desde o 1º quadro, sem o fundo claro do app enquanto o script carrega -->
-<link rel="stylesheet" href="base.css?v=2026-12-30.884"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-30.885"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -5553,7 +5553,7 @@ function dpComparativo(pcs, dados) {
     th.append(hr); tb.append(th);
     const tbd = elD('tbody'), juntas = [];
     DP_COMP_LINHAS.forEach(([k, rot, dica]) => {
-      if (sel.every(p => calc[p.id][k].nada) && DP_COMP_MOTIVO_GERAL[k]) { juntas.push([rot, DP_COMP_MOTIVO_GERAL[k]]); return; }
+      if (sel.every(p => calc[p.id][k].nada) && DP_COMP_MOTIVO_GERAL[k] && !(k === 'temp' && sel.some(dpTempRuim))) { juntas.push([rot, DP_COMP_MOTIVO_GERAL[k]]); return; }
       const tr = elD('tr'), t = elD('th', 'dp-tab-c'); t.scope = 'row'; t.append(elD('span', '', rot)); if (dica) t.append(elD('small', '', maiusc(dica))); tr.append(t);
       sel.forEach(p => { const d = calc[p.id][k]; tr.append(dpCompCelula(p, d, !d.nada && !!(mel.res[k] && mel.res[k].has(p.id)), mostra)); });
       tbd.append(tr);
@@ -5716,7 +5716,7 @@ function dpGrafico(g, series, jan, larg) {   // desenha o SVG; devolve { el, pon
 function dpHCartao(g, series, nadas, jan) {
   const c = elD('section', 'dp-bloco dp-graf'), h = elD('div', 'dp-bloco-h'); h.append(elD('h3', '', g.t), elD('small', '', g.leg)); c.append(h);
   const com = series.filter(s => s.pts.length);
-  if (g.k === 'temp' || g.k === 'trav') { const v = elD('div', 'dp-met nada'); v.append(elD('b', '', 'Indisponível'), elD('small', '', (g.k !== 'temp' ? 'Os computadores ainda não enviam travamentos. Quando existir medida real' : series.some(s => dpTempCpu(s.p.med) != null) ? 'A temperatura já é medida, mas o histórico dela ainda não é guardado. Quando existir' : 'A temperatura ainda não é medida pelos computadores' + (series.some(s => s.p.id === 'PC1') ? ' (no PC1 a medição já está decidida, mas ainda não foi ligada)' : '') + '. Quando existir medida real') + ', o gráfico aparece aqui.')); c.append(v); return c; }
+  if (g.k === 'temp' || g.k === 'trav') { const v = elD('div', 'dp-met nada'); v.append(elD('b', '', 'Indisponível'), elD('small', '', (g.k !== 'temp' ? 'Os computadores ainda não enviam travamentos. Quando existir medida real' : series.some(s => dpTempCpu(s.p.med) != null) ? 'A temperatura já é medida, mas o histórico dela ainda não é guardado. Quando existir' : series.some(s => dpTempRuim(s.p)) ? series.filter(s => dpTempRuim(s.p)).map(s => s.p.id).join(', ') + ': ' + DP_TEMP_RUIM + '. Quando existir medida válida' : 'A temperatura ainda não é medida pelos computadores' + (series.some(s => s.p.id === 'PC1') ? ' (no PC1 a medição já está decidida, mas ainda não foi ligada)' : '') + '. Quando existir medida real') + ', o gráfico aparece aqui.')); c.append(v); return c; }
   const cx = elD('div', 'dp-graf-cx'), tip = elD('p', 'dp-tip'), dica = 'Toque em um ponto para ver a data e o valor.'; tip.textContent = dica; tip.setAttribute('role', 'status'); c.append(tip);
   let ult = null;
   const desenha = () => {
@@ -6032,7 +6032,7 @@ function dpGeraAlertas(pcs, cfg, res) {
     // temperatura
     const tc = dpTempCpu(m);
     if (tc != null) { const ms = dpMs(m.medido), n = nv(tc, L.temperatura, true); if (dpH(ms) > DP_HORAS_VELHA) velho('temperatura', ms, 'de temperatura'); else add('temperatura', n, n === 'normal' ? 'CPU com ' + dpN(tc) + ' °C' : 'CPU quente: ' + dpN(tc) + ' °C', 'medido em ' + m.medido, ms, 'Limpe a poeira, confira se as ventoinhas giram e se a saída de ar está livre.'); }
-    else nao('temperatura', p.medBad || dpTemp[p.id] || dpTemp._);
+    else nao('temperatura', p.medBad || (dpTempRuim(p) ? DP_TEMP_RUIM : dpTemp[p.id] || dpTemp._));
     // contagens de 30 dias: desligamento, driver, erros recorrentes
     [['desligou_na_marra_30d', 'desligamento', 'desligamentos_30d', 'marra', n => 'Desligou de repente ' + dpVez(n, 'vez', 'vezes') + ' em 30 dias', 'Nenhum desligamento inesperado'], ['driver_caiu_30d', 'driver', 'driver_30d', 'driver', n => 'Driver de vídeo parou e voltou ' + dpVez(n, 'vez', 'vezes') + ' em 30 dias', 'Driver de vídeo sem quedas'], ['erro_hardware_30d', 'erros', 'erros_30d', 'hardware', n => 'O Windows registrou ' + dpVez(n, 'erro', 'erros') + ' de hardware nos últimos 30 dias', 'Sem erros de hardware recorrentes']].forEach(([k, tipo, lk, sol, txt, bom]) => {
       if (!m) { nao(tipo, motMed); return; }
@@ -6297,7 +6297,7 @@ function dpRelPc(p, dados) {   // uma seção inteira de um computador
   if (m && m.ram_gb && m.ram_livre_gb != null) L.push(['Memória RAM', dpN((m.ram_gb - m.ram_livre_gb) / m.ram_gb * 100, 0) + '% em uso (' + dpN(m.ram_livre_gb) + ' GB livres de ' + dpN(m.ram_gb) + ' GB)', dpMedEm(p)]); else L.push(dpRelNada('Memória RAM', m ? dpNT(p, ['ram_gb', 'ram_livre_gb'], 'a medição não trouxe a memória') : dpMotivoArq(p, 'med')));
   if (m && m.disco_c_total_gb && m.disco_c_livre_gb != null) L.push(['Disco C:', dpN(m.disco_c_livre_gb) + ' GB livres de ' + dpN(m.disco_c_total_gb) + ' GB (' + dpN(m.disco_c_livre_gb / m.disco_c_total_gb * 100, 0) + '% livre)', dpMedEm(p)]); else L.push(dpRelNada('Disco C:', m ? dpNT(p, ['disco_c_livre_gb', 'disco_c_total_gb'], 'a medição não trouxe o espaço do disco C:') : dpMotivoArq(p, 'med')));
   const tc = dpTempCpu(m);
-  L.push(tc != null ? ['Temperatura da CPU', dpN(tc) + ' °C', dpMedEm(p)] : dpRelNada('Temperatura da CPU', p.medBad || dpTemp[p.id] || dpTemp._));
+  L.push(tc != null ? ['Temperatura da CPU', dpN(tc) + ' °C', dpMedEm(p)] : dpRelNada('Temperatura da CPU', p.medBad || (dpTempRuim(p) ? DP_TEMP_RUIM : dpTemp[p.id] || dpTemp._)));
   const r = m && m.rede; L.push(r ? ['Rede', 'resposta da internet ' + (r.ping_google_ms != null ? r.ping_google_ms + ' ms' : 'indisponível') + ' · pacotes perdidos ' + (r.perda_pct != null ? r.perda_pct + '%' : 'indisponível') + (r.tipo ? ' · ' + r.tipo : ''), dpMedEm(p)] : dpRelNada('Rede', m ? 'a medição não trouxe dados de rede' : dpMotivoArq(p, 'med')));
   [['desligou_na_marra_30d', 'Desligamentos inesperados'], ['erro_hardware_30d', 'Erros de hardware'], ['driver_caiu_30d', 'Quedas do driver de vídeo']].forEach(([k, t]) => L.push(m && m[k] != null ? [t, (m[k] === 0 ? 'nenhuma vez' : dpVez(m[k], 'vez', 'vezes')) + ' em 30 dias', 'contagem até ' + (m.medido || 'data não informada')] : dpRelNada(t, m ? dpNT(p, [k], 'a medição não trouxe esta contagem') : dpMotivoArq(p, 'med'))));
   b.append(dpRelTab(['Item', 'Valor', 'Coletado em'], L));
@@ -8776,7 +8776,7 @@ function abrePlanta(m) {   // planta com cara de AutoCAD (May 15:50); metade de 
       [/sof[aá]/i, 2, .85, ['M.05 0H.95Q1 0 1 .05V.95Q1 1 .95 1H.05Q0 1 0 .95V.05Q0 0 .05 0Z', 'M.1 .06V.97M.9 .06V.97', 'M.1 .3H.9', 'M.14 .36H.47V.92H.14Z', 'M.53 .36H.86V.92H.53Z']],   // sofá refeito v795: braços, encosto e dois assentos
       [/puff/i, 1.4, .35, ['M.12 .5a.11 .38 0 1 0 .001 0', 'M.37 .5a.11 .38 0 1 0 .001 0', 'M.62 .5a.11 .38 0 1 0 .001 0', 'M.87 .5a.11 .38 0 1 0 .001 0']],
       [/guarda-roupa|arm[aá]rio/i, 1.8, .6, ['M0 0H1V1H0Z', 'M.03 .08H.97V.97H.03Z', 'M.34 .08V.97M.67 .08V.97', 'M.3 .45V.62M.38 .45V.62M.63 .45V.62M.71 .45V.62']],   // guarda-roupa refeito v795: três portas com puxador e a borda do tampo
-      [/m[oó]vel|rack|nicho|estante|gaveta/i, 1.2, .45, ['M0 0H1V1H0Z', 'M.33 0V1M.66 0V1']],
+      [/m[oó]vel|rack|\bhack\b|nicho|estante|gaveta/i, 1.2, .45, ['M0 0H1V1H0Z', 'M.33 0V1M.66 0V1']],
       [/\btv\b|monitor|televis/i, 1.1, .18, ['M0 .2H1V.8H0Z', 'M.42 .8V1H.58V.8']],
       [/geladeira/i, .7, .7, ['M0 0H1V1H0Z', 'M0 .38H1', 'M.82 .12V.28M.82 .5V.8']],
       [/fog[aã]o/i, .75, .6, ['M0 0H1V1H0Z', 'M.27 .3a.1 .1 0 1 0 .001 0', 'M.73 .3a.1 .1 0 1 0 .001 0', 'M.27 .7a.1 .1 0 1 0 .001 0', 'M.73 .7a.1 .1 0 1 0 .001 0', 'M.5 .5a.06 .06 0 1 0 .001 0']],
@@ -8969,7 +8969,7 @@ function abrePlanta(m) {   // planta com cara de AutoCAD (May 15:50); metade de 
           ['Legenda', legenda]]);
         surge([nomeEl, sub]); return;
       }
-      k.g.classList.add('on'); k.gq.classList.add('on'); if (k.coisas.length) k.rot.forEach(t => t.classList.add('apagado')); inteira.hidden = false;   // dentro do cômodo o nome grande sai da frente dos desenhos (o nome tá embaixo)
+      k.g.classList.add('on'); k.gq.classList.add('on'); if (k.coisas.some(c => c.desenhar)) k.rot.forEach(t => t.classList.add('apagado')); inteira.hidden = false;   // dentro do cômodo o nome grande sai da frente dos desenhos (o nome tá embaixo)
       enquadra(k.x, k.y, k.w, k.h, Math.max(k.w, k.h) * 0.12 + 0.3); if (nivel < 2) liga(2);
       nomeEl.textContent = k.nome; sub.textContent = num2(k.w) + ' × ' + num2(k.h) + ' m'; m2El.textContent = num(areaDe(k)) + ' m²'; m2El.hidden = false; coord.textContent = 'X ' + num(k.x) + '  Y ' + num(k.y); cabecalho({ icone: 'home', sub: k.nome });
       const abas = [['Coisas · ' + k.coisas.length, cp => {
