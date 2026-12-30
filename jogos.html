@@ -755,6 +755,19 @@ nav button{position:relative;z-index:1}nav button.on{background:none!important;b
 #ficha .abas-f.quatro button::after{content:'';position:absolute;left:0;right:0;top:-7px;bottom:-7px}
 #ficha.tri:not(.d-claro):not(.cromo):not(.ouro):not(.branco) .chip:not(.vidro),#ficha:not(.tri):not(.claro):not(.cromo):not(.ouro):not(.branco) .chip:not(.vidro){background:color-mix(in srgb,var(--cor) 55%,#000);color:#fff}
 #ficha.tri:not(.d-claro):not(.cromo):not(.ouro):not(.branco) .chip:not(.vidro){background:color-mix(in srgb,var(--cd) 55%,#000)}
+/* v887 (#337): Jogos no PC com mouse: setas nas fileiras e na Parede, carta menos larga, Editar/Lançar em coluna de 640 px. Tudo só no PC (mouse e tela larga); o celular não muda. */
+.seta-pc{display:none}
+@media (min-width:1280px) and (pointer:fine){
+.fila-pc,.deck-cx{position:relative}
+.seta-pc{position:absolute;z-index:6;top:50%;width:44px;height:44px;margin-top:-22px;border-radius:50%;display:grid;place-items:center;color:#fff;background:rgba(14,8,30,.88);border:1.5px solid rgba(255,255,255,.6);box-shadow:0 6px 18px rgba(0,0,0,.5)}
+.seta-pc[hidden]{display:none}.seta-pc svg{width:20px;height:20px}.seta-pc:hover{filter:brightness(1.3);border-color:#fff}.seta-pc:focus-visible{outline:2px solid var(--verde);outline-offset:2px}
+.fila-pc>.seta-pc.esq{left:10px}.fila-pc>.seta-pc.dir{right:10px}
+.deck-cx>.seta-pc.esq{left:calc(50% - 260px)}.deck-cx>.seta-pc.dir{left:calc(50% + 216px)}
+.deck .carta{flex-basis:420px;margin-left:28px;margin-right:28px}.deck .carta:first-child{margin-left:calc(50% - 210px)}.deck .carta:last-child{margin-right:calc(50% - 210px)}
+.tarja svg{flex:none}
+#edj .folha{padding-left:max(18px,calc(50% - 320px));padding-right:max(18px,calc(50% - 320px));scroll-padding-bottom:110px}
+#edj #edj-x{right:max(16px,calc(50% - 320px))}#edj #edj-volta{left:max(16px,calc(50% - 320px))}
+}
 </style>
 </head>
 <body>
@@ -1023,7 +1036,7 @@ function render(){const L=document.getElementById("lista");let o="pct";try{o=loc
 let sj="0";try{sj=localStorage.getItem("jogos-so-joguei")||"0"}catch(e){}
 const ch=aba+"|"+(aba=="jogando"?o+"|"+jogExp+"|"+sj:"")
 if(chaveL&&chaveL!=ch){L.querySelectorAll('img[src^="blob:"]').forEach(im=>{im.dataset.s=im.src;im.removeAttribute("src")});PAINEIS[chaveL]={n:[...L.childNodes],sub:document.getElementById("sub").textContent};Object.keys(PAINEIS).forEach(k=>{if(k!=chaveL&&k!=ch)delete PAINEIS[k]})}
-if(PAINEIS[ch]&&chaveL!=ch){chaveL=ch;L.replaceChildren(...PAINEIS[ch].n);L.querySelectorAll("img[data-s]").forEach(im=>volta?volta.observe(im):(im.src=im.dataset.s,delete im.dataset.s));document.getElementById("sub").textContent=PAINEIS[ch].sub;fundoDa(aba);document.getElementById("tab-jogando").classList.toggle("on",aba=="jogando");document.getElementById("tab-concluidos").classList.toggle("on",aba=="concluidos");anima(L,dirAnim);dirAnim=0;return}
+if(PAINEIS[ch]&&chaveL!=ch){chaveL=ch;L.replaceChildren(...PAINEIS[ch].n);L.querySelectorAll("img[data-s]").forEach(im=>volta?volta.observe(im):(im.src=im.dataset.s,delete im.dataset.s));document.getElementById("sub").textContent=PAINEIS[ch].sub;fundoDa(aba);document.getElementById("tab-jogando").classList.toggle("on",aba=="jogando");document.getElementById("tab-concluidos").classList.toggle("on",aba=="concluidos");setasPC();anima(L,dirAnim);dirAnim=0;return}
 chaveL=ch;montaLista()}
 function montaLista(){setTimeout(()=>hidrata(document.getElementById("lista")),0);
 const L=document.getElementById("lista");fundoDa(aba);document.getElementById("tab-jogando").classList.toggle("on",aba=="jogando");document.getElementById("tab-concluidos").classList.toggle("on",aba=="concluidos")
@@ -1072,8 +1085,24 @@ L.querySelectorAll("[data-id]").forEach(b=>b.onclick=()=>abrir(b.dataset.id))
 L.querySelectorAll(".prateleira").forEach(p=>{const ini=()=>{if(!p.dataset.mexeu)p.scrollLeft=0};["pointerdown","touchstart","wheel"].forEach(t=>p.addEventListener(t,()=>{p.dataset.mexeu=1},{passive:true}));p.addEventListener("contentvisibilityautostatechange",e=>{if(!e.skipped)requestAnimationFrame(ini)});requestAnimationFrame(ini)})   // fileira abre no 1º jogo: no iPhone o content-visibility com o encaixe jogava pro fim (May 18/11 11:11, #389)
 {const dk=document.getElementById("deck");if(dk)setTimeout(()=>{const ims=[...dk.querySelectorAll(".carta-capa img[data-p]")];let k=0;const vai=()=>{const im=ims[k++];if(!im)return;const p=im.dataset.p;if(!p||!im.isConnected)return vai();if(perto)perto.unobserve(im);poe(im);priv(p).catch(()=>{}).finally(vai)};for(let i=0;i<3;i++)vai()},0)}   // Parede: todas as capas já carregam ao entrar, na ordem das cartas, 3 por vez (May 18/11 11:15)
 {const dk=document.getElementById("deck");if(dk){const cs=[...dk.querySelectorAll(".carta")],n=document.getElementById("deck-n");let mei=[],lw=1,pend=false,ult=-1;const mede=()=>{mei=cs.map(e=>e.offsetLeft+e.offsetWidth/2);lw=cs[0]?cs[0].offsetWidth:1};const vivo=()=>{pend=false;const c=dk.scrollLeft+dk.clientWidth/2;let m=0,md=1e9;mei.forEach((x,k)=>{const d=Math.abs(x-c);if(d<md){md=d;m=k}});for(let k=Math.max(0,m-2);k<=Math.min(cs.length-1,m+2);k++){const e=cs[k],d=mei[k]-c;e.style.setProperty("--f",Math.min(1,Math.abs(d)/lw).toFixed(3));e.style.setProperty("--lado",Math.sign(d))}if(m!=ult){if(cs[ult])cs[ult].classList.remove("atual");cs[m].classList.add("atual");ult=m;n.textContent=m+1;cs.forEach((e,k)=>{const perto=Math.abs(k-m)<=1,tem=e.querySelector(".insig-jogo"),im=e.querySelector(".carta-capa img.inteira"),jj=POR[e.dataset.id],cg=jj&&capaUrl(jj);if(im&&cg&&ehPriv(cg)&&capaLeve(cg)!=cg){if(perto&&!im.dataset.grande){im.dataset.grande=1;priv(cg).then(u=>{if(im.dataset.grande){im.dataset.gurl=u;im.src=u}}).catch(()=>{})}else if(!perto&&im.dataset.grande&&Math.abs(k-m)>2){delete im.dataset.grande;const gu=im.dataset.gurl;priv(capaLeve(cg)).then(u=>{if(!im.dataset.grande){im.src=u;if(gu&&!(fichaAtual&&fichaAtual.id==e.dataset.id)){delete im.dataset.gurl;delete blobs[cg];setTimeout(()=>URL.revokeObjectURL(gu),500)}}}).catch(()=>{})}}if(perto&&!tem){const v=e.querySelector(".insig-vaga");if(v)v.outerHTML=insigniaJogo(POR[e.dataset.id])}else if(!perto&&tem&&Math.abs(k-m)>2)tem.outerHTML='<span class="insig-vaga"></span>'})}};mede();cs.forEach(e=>{e.style.setProperty("--f",1);e.style.setProperty("--lado",1)});dk.addEventListener("scroll",()=>{if(!pend){pend=true;requestAnimationFrame(vivo)}},{passive:true});window._rzDeck&&removeEventListener("resize",window._rzDeck);window._rzDeck=()=>{mede();vivo()};addEventListener("resize",window._rzDeck);requestAnimationFrame(vivo)}}
-anima(L,dirAnim);dirAnim=0
+setasPC();anima(L,dirAnim);dirAnim=0
 }
+// v887 (#337): no PC com mouse as fileiras e a Parede ganham setas (e a Parede, as teclas ← →). No celular nada é criado.
+function ehPC(){return matchMedia("(min-width:1280px) and (pointer:fine)").matches}
+function suave(){return matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"}
+function setaPC(lado,rot,fn){const b=document.createElement("button");b.type="button";b.className="seta-pc "+(lado<0?"esq":"dir");b.hidden=true;b.title=rot;b.setAttribute("aria-label",rot);b.innerHTML=`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="${lado<0?"M15 5l-7 7 7 7":"M9 5l7 7-7 7"}"/></svg>`;b.onclick=fn;return b}
+// mostra só o lado que ainda tem jogo; se a seta com o foco some, o foco passa pra outra
+function mostraSetas(esq,dir,temE,temD){const f=document.activeElement;if(temE)esq.hidden=false;if(temD)dir.hidden=false;if(f===esq&&!temE&&temD)dir.focus({preventScroll:true});if(f===dir&&!temD&&temE)esq.focus({preventScroll:true});esq.hidden=!temE;dir.hidden=!temD}
+function setasFileira(p){const h=p.previousElementSibling&&p.previousElementSibling.querySelector("h2"),nome=h?h.textContent:"jogos",cx=document.createElement("div");cx.className="fila-pc";p.before(cx);cx.append(p)
+const anda=d=>{p.dataset.mexeu=1;const t=p.firstElementChild.offsetWidth+14;p.scrollBy({left:d*t*Math.max(1,Math.floor((p.clientWidth-32)/t)),behavior:suave()})},esq=setaPC(-1,"Jogos anteriores: "+nome,()=>anda(-1)),dir=setaPC(1,"Mais jogos: "+nome,()=>anda(1)),acerta=()=>mostraSetas(esq,dir,p.scrollLeft>2,p.scrollLeft<p.scrollWidth-p.clientWidth-2)
+cx.append(esq,dir);p.addEventListener("scroll",acerta,{passive:true});p.addEventListener("contentvisibilityautostatechange",()=>requestAnimationFrame(acerta));new ResizeObserver(acerta).observe(p);new MutationObserver(acerta).observe(p,{childList:true});p._setas=acerta;requestAnimationFrame(acerta)}
+function setasParede(dk){const cs=[...dk.querySelectorAll(".carta")],n=document.getElementById("deck-n"),cx=document.createElement("div");cx.className="deck-cx";dk.before(cx);cx.append(dk)
+let alvo=null;const atual=()=>alvo??n.textContent-1,vai=d=>{alvo=Math.max(0,Math.min(cs.length-1,atual()+d));const e=cs[alvo];dk.scrollTo({left:e.offsetLeft+e.offsetWidth/2-dk.offsetLeft-dk.clientWidth/2,behavior:suave()});acerta()},esq=setaPC(-1,"Jogo anterior",()=>vai(-1)),dir=setaPC(1,"Próximo jogo",()=>vai(1))
+const acerta=()=>{const c=cs[n.textContent-1];if(!c)return mostraSetas(esq,dir,false,false);const capa=c.firstElementChild;esq.style.top=dir.style.top=c.offsetTop+capa.offsetTop+capa.offsetHeight/2+"px";mostraSetas(esq,dir,atual()>0,atual()<cs.length-1)},solta=()=>{alvo=null}
+cx.append(esq,dir);dk.addEventListener("scroll",()=>requestAnimationFrame(acerta),{passive:true});dk.addEventListener("scrollend",()=>{solta();acerta()});["pointerdown","wheel"].forEach(t=>dk.addEventListener(t,solta,{passive:true}));new ResizeObserver(acerta).observe(dk);dk._vai=vai;dk._setas=acerta;requestAnimationFrame(acerta)}
+function setasPC(){const pc=ehPC(),L=document.getElementById("lista");L.querySelectorAll(".prateleira").forEach(p=>{if(p._setas)p._setas();else if(pc&&p.firstElementChild)setasFileira(p)})
+const dk=L.querySelector("#deck");if(!dk)return;if(dk._setas)dk._setas();else if(pc&&dk.firstElementChild)setasParede(dk)
+const t=(dk.parentElement.classList.contains("deck-cx")?dk.parentElement:dk).nextElementSibling.lastChild,nt=t.textContent.replace(pc?"desliza pro lado":"use as setas ou as teclas ← →",pc?"use as setas ou as teclas ← →":"desliza pro lado");if(nt!==t.textContent)t.textContent=nt}
 function linha(j){return`<button class="linha" style="--cor:${cor(j.console)}" data-id="${j.id}"><div class="mini">${capaHtml(j)}</div><div class="tx"><div class="tt">${tagHack(j)}${esc(j.titulo)}</div><div class="sub">${esc(curto(j.console))}${j.parei?" · "+esc(j.parei):""}</div>${barra(j)}</div><div class="pc">${pctTxt(j)}</div></button>`}
 // insígnia de ouro do jogo zerado, saindo da capa, no formato de insígnia de ginásio Pokémon: a silhueta é a forma do jogo (May 07/11 12:58, 13:01 e 13:10)
 // insígnia no estilo das do Pokémon ACT da May (13:52): a forma É a silhueta do jogo, borda grossa de metal e o miolo cheio, brilhando como uma gota de ouro; simples, só a silhueta importa
@@ -1230,6 +1259,9 @@ function voltaEPuxa(el,volta,puxa){let x0=null,y0=0,topo=false,lateral=false;el.
 voltaEPuxa(document.getElementById("f-corpo"),fechaFicha,fechaFicha)
 voltaEPuxa(document.getElementById("lista"),()=>{location.href="app.html#menu"},null)
 document.addEventListener("keydown",e=>{if(e.key!="Escape"||document.getElementById("zoom").classList.contains("on"))return;for(const id of["pop"]){const el=document.getElementById(id);if(el.classList.contains("on")){if(!popSujo())el.classList.remove("on");return}}if(document.getElementById("ficha").classList.contains("on"))fechaFicha()})
+// v887 (#337): ← → passam a carta da Parede no PC, menos com ficha, formulário, janela ou campo de texto na frente. Ouvintes únicos, fora do redesenho.
+document.addEventListener("keydown",e=>{if(e.key!="ArrowLeft"&&e.key!="ArrowRight"||e.defaultPrevented||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||!ehPC())return;const dk=document.getElementById("deck");if(!dk||!dk._vai||e.target.closest?.("input,textarea,select,[contenteditable]"))return;e.preventDefault();if(document.querySelector("#ficha.on,#edj.on,#pop.on,#zoom.on,#abertura.on,.sc-comp,.socorro-pop,.emerg"))return;dk._vai(e.key=="ArrowLeft"?-1:1)})
+matchMedia("(min-width:1280px) and (pointer:fine)").addEventListener("change",setasPC)
 const ABAS_L=["jogando","concluidos"]
 const posDq=()=>{const b=document.querySelector("nav button.on"),q=document.querySelector("nav .nav-dq");if(b&&q){q.classList.toggle("ouro",b.id=="tab-concluidos");q.style.width=b.offsetWidth+"px";q.style.transform=`translateX(${b.offsetLeft}px)`}}
 window.posDqJ=posDq
