@@ -24,7 +24,7 @@ header{flex-wrap:wrap}#sub{flex-basis:100%;display:block;margin:-4px 0 0 48px;fo
 .selo-j2{height:30px;padding:0 10px;border-radius:9px;display:grid;place-items:center;background:var(--contorno);border:2px solid #fff;font-weight:700;font-size:15px;letter-spacing:-.5px;box-shadow:0 0 14px rgba(97,216,8,.35)}
 .selo-j2 b{color:var(--slime)}.selo-j2 i{color:var(--agua);font-style:normal}
 main{position:relative;z-index:1;flex:1;overflow-y:auto;overflow-x:hidden;padding-bottom:96px}
-.secao{padding:6px 16px 4px;display:flex;align-items:baseline;justify-content:space-between}
+.secao{position:relative;z-index:1;padding:6px 16px 4px;display:flex;align-items:baseline;justify-content:space-between}   /* por cima da folga da fileira: os botões recebem o toque inteiros */
 .secao h2{font-size:12px;font-weight:700;letter-spacing:1.6px;text-transform:uppercase;color:var(--verde)}
 .secao .ordem{font-size:11px;color:var(--texto2);padding:6px 12px;border-radius:999px;background:var(--vidro);border:1px solid var(--borda)}
 .mais-tile .capa .ini.j2{font-size:40px}
@@ -1036,7 +1036,7 @@ function render(){const L=document.getElementById("lista");let o="pct";try{o=loc
 let sj="0";try{sj=localStorage.getItem("jogos-so-joguei")||"0"}catch(e){}
 const ch=aba+"|"+(aba=="jogando"?o+"|"+jogExp+"|"+sj:"")
 if(chaveL&&chaveL!=ch){L.querySelectorAll('img[src^="blob:"]').forEach(im=>{im.dataset.s=im.src;im.removeAttribute("src")});PAINEIS[chaveL]={n:[...L.childNodes],sub:document.getElementById("sub").textContent};Object.keys(PAINEIS).forEach(k=>{if(k!=chaveL&&k!=ch)delete PAINEIS[k]})}
-if(PAINEIS[ch]&&chaveL!=ch){chaveL=ch;L.replaceChildren(...PAINEIS[ch].n);L.querySelectorAll("img[data-s]").forEach(im=>volta?volta.observe(im):(im.src=im.dataset.s,delete im.dataset.s));document.getElementById("sub").textContent=PAINEIS[ch].sub;fundoDa(aba);document.getElementById("tab-jogando").classList.toggle("on",aba=="jogando");document.getElementById("tab-concluidos").classList.toggle("on",aba=="concluidos");setasPC();anima(L,dirAnim);dirAnim=0;return}
+if(PAINEIS[ch]&&chaveL!=ch){chaveL=ch;L.replaceChildren(...PAINEIS[ch].n);L.querySelectorAll("img[data-s]").forEach(im=>volta?volta.observe(im):(im.src=im.dataset.s,delete im.dataset.s));document.getElementById("sub").textContent=PAINEIS[ch].sub;fundoDa(aba);document.getElementById("tab-jogando").classList.toggle("on",aba=="jogando");document.getElementById("tab-concluidos").classList.toggle("on",aba=="concluidos");window._rzDeck&&L.querySelector("#deck")&&window._rzDeck();setasPC();anima(L,dirAnim);dirAnim=0;return}
 chaveL=ch;montaLista()}
 function montaLista(){setTimeout(()=>hidrata(document.getElementById("lista")),0);
 const L=document.getElementById("lista");fundoDa(aba);document.getElementById("tab-jogando").classList.toggle("on",aba=="jogando");document.getElementById("tab-concluidos").classList.toggle("on",aba=="concluidos")
@@ -1089,8 +1089,10 @@ setasPC();anima(L,dirAnim);dirAnim=0
 }
 // v887 (#337): no PC com mouse as fileiras e a Parede ganham setas (e a Parede, as teclas ← →). No celular nada é criado.
 function ehPC(){return matchMedia("(min-width:1280px) and (pointer:fine)").matches}
+// ficha, formulário ou janela na frente: seta e tecla não mexem no que está atrás
+function temNaFrente(){return!!document.querySelector("#ficha.on,#edj.on,#pop.on,#zoom.on,#abertura.on,.sc-comp,.socorro-pop,.emerg")}
 function suave(){return matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"}
-function setaPC(lado,rot,fn){const b=document.createElement("button");b.type="button";b.className="seta-pc "+(lado<0?"esq":"dir");b.hidden=true;b.title=rot;b.setAttribute("aria-label",rot);b.innerHTML=`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="${lado<0?"M15 5l-7 7 7 7":"M9 5l7 7-7 7"}"/></svg>`;b.onclick=fn;return b}
+function setaPC(lado,rot,fn){const b=document.createElement("button");b.type="button";b.className="seta-pc "+(lado<0?"esq":"dir");b.hidden=true;b.title=rot;b.setAttribute("aria-label",rot);b.innerHTML=`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="${lado<0?"M15 5l-7 7 7 7":"M9 5l7 7-7 7"}"/></svg>`;b.onclick=()=>{if(!temNaFrente())fn()};return b}
 // mostra só o lado que ainda tem jogo; se a seta com o foco some, o foco passa pra outra
 function mostraSetas(esq,dir,temE,temD){const f=document.activeElement;if(temE)esq.hidden=false;if(temD)dir.hidden=false;if(f===esq&&!temE&&temD)dir.focus({preventScroll:true});if(f===dir&&!temD&&temE)esq.focus({preventScroll:true});esq.hidden=!temE;dir.hidden=!temD}
 function setasFileira(p){const h=p.previousElementSibling&&p.previousElementSibling.querySelector("h2"),nome=h?h.textContent:"jogos",cx=document.createElement("div");cx.className="fila-pc";p.before(cx);cx.append(p)
@@ -1260,7 +1262,7 @@ voltaEPuxa(document.getElementById("f-corpo"),fechaFicha,fechaFicha)
 voltaEPuxa(document.getElementById("lista"),()=>{location.href="app.html#menu"},null)
 document.addEventListener("keydown",e=>{if(e.key!="Escape"||document.getElementById("zoom").classList.contains("on"))return;for(const id of["pop"]){const el=document.getElementById(id);if(el.classList.contains("on")){if(!popSujo())el.classList.remove("on");return}}if(document.getElementById("ficha").classList.contains("on"))fechaFicha()})
 // v887 (#337): ← → passam a carta da Parede no PC, menos com ficha, formulário, janela ou campo de texto na frente. Ouvintes únicos, fora do redesenho.
-document.addEventListener("keydown",e=>{if(e.key!="ArrowLeft"&&e.key!="ArrowRight"||e.defaultPrevented||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||!ehPC())return;const dk=document.getElementById("deck");if(!dk||!dk._vai||e.target.closest?.("input,textarea,select,[contenteditable]"))return;e.preventDefault();if(document.querySelector("#ficha.on,#edj.on,#pop.on,#zoom.on,#abertura.on,.sc-comp,.socorro-pop,.emerg"))return;dk._vai(e.key=="ArrowLeft"?-1:1)})
+document.addEventListener("keydown",e=>{if(e.key!="ArrowLeft"&&e.key!="ArrowRight"||e.defaultPrevented||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||!ehPC())return;const dk=document.getElementById("deck");if(!dk||!dk._vai||e.target.closest?.("input,textarea,select,[contenteditable]"))return;e.preventDefault();if(temNaFrente())return;dk._vai(e.key=="ArrowLeft"?-1:1)})
 matchMedia("(min-width:1280px) and (pointer:fine)").addEventListener("change",setasPC)
 const ABAS_L=["jogando","concluidos"]
 const posDq=()=>{const b=document.querySelector("nav button.on"),q=document.querySelector("nav .nav-dq");if(b&&q){q.classList.toggle("ouro",b.id=="tab-concluidos");q.style.width=b.offsetWidth+"px";q.style.transform=`translateX(${b.offsetLeft}px)`}}
