@@ -5289,7 +5289,7 @@ function dpDesempenho(p, dados) {
 }
 const dpTempCpu = m => [m?.temperatura_cpu_c, m?.temp_cpu_c].find(v => typeof v === 'number' && v > 0) ?? null;   // #470: um lugar só; null = o computador não mediu; 0 ou menos = sensor falhou
 function dpTemperaturas(p) {
-  const b = dpBloco('Temperaturas', 'calor das peças', dpTempCpu(p.med) != null ? dpMedEm(p) : 'Nenhuma medida de temperatura recebida'), w = elD('div', 'dp-mets dp-mets-g'), por = dpTemp[p.id] || dpTemp._;
+  const b = dpBloco('Temperaturas', 'calor das peças', dpTempCpu(p.med) != null ? dpMedEm(p) : p.med && !p.medBad && dpTempRuim(p) ? 'O sensor não devolveu um valor válido' : 'Nenhuma medida de temperatura recebida'), w = elD('div', 'dp-mets dp-mets-g'), por = dpTemp[p.id] || dpTemp._;
   ['Temperatura da CPU', 'Temperatura da placa de vídeo', 'Temperatura da placa-mãe', 'Temperatura dos discos'].forEach((r, i) => { const v = i ? null : dpTempCpu(p.med); w.append(v != null ? dpMetrica(r, dpN(v) + ' °C', 'No momento da medição, não é a de agora') : dpIndispMet(r, dpTempCpu(p.med) != null ? 'esta peça ainda não é medida neste PC' : p.medBad ? 'medição ignorada: ' + p.medBad : !p.med ? dpMotivoCurto(p, 'med') : !dpTempRuim(p) ? por : i ? 'esta peça ainda não é medida neste PC' : DP_TEMP_RUIM)); });
   b.append(w); return b;
 }
@@ -5716,7 +5716,7 @@ function dpGrafico(g, series, jan, larg) {   // desenha o SVG; devolve { el, pon
 function dpHCartao(g, series, nadas, jan) {
   const c = elD('section', 'dp-bloco dp-graf'), h = elD('div', 'dp-bloco-h'); h.append(elD('h3', '', g.t), elD('small', '', g.leg)); c.append(h);
   const com = series.filter(s => s.pts.length);
-  if (g.k === 'temp' || g.k === 'trav') { const v = elD('div', 'dp-met nada'); v.append(elD('b', '', 'Indisponível'), elD('small', '', (g.k !== 'temp' ? 'Os computadores ainda não enviam travamentos. Quando existir medida real' : series.some(s => dpTempCpu(s.p.med) != null) ? 'A temperatura já é medida, mas o histórico dela ainda não é guardado. Quando existir' : series.some(s => dpTempRuim(s.p)) ? series.filter(s => dpTempRuim(s.p)).map(s => s.p.id).join(', ') + ': ' + DP_TEMP_RUIM + '. Quando existir medida válida' : 'A temperatura ainda não é medida pelos computadores' + (series.some(s => s.p.id === 'PC1') ? ' (no PC1 a medição já está decidida, mas ainda não foi ligada)' : '') + '. Quando existir medida real') + ', o gráfico aparece aqui.')); c.append(v); return c; }
+  if (g.k === 'temp' || g.k === 'trav') { const v = elD('div', 'dp-met nada'); v.append(elD('b', '', 'Indisponível'), elD('small', '', (g.k !== 'temp' ? 'Os computadores ainda não enviam travamentos. Quando existir medida real, o gráfico aparece aqui.' : series.some(s => dpTempCpu(s.p.med) != null) ? 'A temperatura já é medida, mas o histórico dela ainda não é guardado. Quando existir, o gráfico aparece aqui.' : series.some(s => dpTempRuim(s.p)) ? series.filter(s => dpTempRuim(s.p)).map(s => s.p.rot || s.p.id).join(', ') + ': ' + DP_TEMP_RUIM + '. O histórico de temperatura ainda não é guardado.' : 'A temperatura ainda não é medida pelos computadores' + (series.some(s => s.p.id === 'PC1') ? ' (no PC1 a medição já está decidida, mas ainda não foi ligada)' : '') + '. Quando existir medida real, o gráfico aparece aqui.'))); c.append(v); return c; }
   const cx = elD('div', 'dp-graf-cx'), tip = elD('p', 'dp-tip'), dica = 'Toque em um ponto para ver a data e o valor.'; tip.textContent = dica; tip.setAttribute('role', 'status'); c.append(tip);
   let ult = null;
   const desenha = () => {
@@ -8776,7 +8776,7 @@ function abrePlanta(m) {   // planta com cara de AutoCAD (May 15:50); metade de 
       [/sof[aá]/i, 2, .85, ['M.05 0H.95Q1 0 1 .05V.95Q1 1 .95 1H.05Q0 1 0 .95V.05Q0 0 .05 0Z', 'M.1 .06V.97M.9 .06V.97', 'M.1 .3H.9', 'M.14 .36H.47V.92H.14Z', 'M.53 .36H.86V.92H.53Z']],   // sofá refeito v795: braços, encosto e dois assentos
       [/puff/i, 1.4, .35, ['M.12 .5a.11 .38 0 1 0 .001 0', 'M.37 .5a.11 .38 0 1 0 .001 0', 'M.62 .5a.11 .38 0 1 0 .001 0', 'M.87 .5a.11 .38 0 1 0 .001 0']],
       [/guarda-roupa|arm[aá]rio/i, 1.8, .6, ['M0 0H1V1H0Z', 'M.03 .08H.97V.97H.03Z', 'M.34 .08V.97M.67 .08V.97', 'M.3 .45V.62M.38 .45V.62M.63 .45V.62M.71 .45V.62']],   // guarda-roupa refeito v795: três portas com puxador e a borda do tampo
-      [/m[oó]vel|rack|\bhack\b|nicho|estante|gaveta/i, 1.2, .45, ['M0 0H1V1H0Z', 'M.33 0V1M.66 0V1']],
+      [/^(?:(?!\btv\b|monitor|televis).)*(?:m[oó]vel|rack|\bhack\b|nicho|estante|gaveta)/i, 1.2, .45, ['M0 0H1V1H0Z', 'M.33 0V1M.66 0V1']],
       [/\btv\b|monitor|televis/i, 1.1, .18, ['M0 .2H1V.8H0Z', 'M.42 .8V1H.58V.8']],
       [/geladeira/i, .7, .7, ['M0 0H1V1H0Z', 'M0 .38H1', 'M.82 .12V.28M.82 .5V.8']],
       [/fog[aã]o/i, .75, .6, ['M0 0H1V1H0Z', 'M.27 .3a.1 .1 0 1 0 .001 0', 'M.73 .3a.1 .1 0 1 0 .001 0', 'M.27 .7a.1 .1 0 1 0 .001 0', 'M.73 .7a.1 .1 0 1 0 .001 0', 'M.5 .5a.06 .06 0 1 0 .001 0']],
