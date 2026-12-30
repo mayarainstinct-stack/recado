@@ -3632,7 +3632,7 @@ function mostraProximoLembrete() {
       let f = lemFeito(chave); if (!f || !f.id) f = { id: edNovoId(cid), q: edAgora(), resp: 'Sim', mes: finChave(new Date()), em: Date.now() };
       lemFeitoPoe(chave, f);   // M1 (F11): o id do pagamento nasce uma vez e fica no aparelho ANTES de gravar: repetir (ou reabrir) acha o mesmo lançamento e não soma outro
       const item = { id: f.id, conta: cid, mes: h.get('mes') || f.mes, ...(h.get('venc') ? { data: h.get('venc') } : {}), feito: f.q, valor_feito: vv, nota: 'marcado no lembrete', ...(h.get('lem') ? { lembrete: h.get('lem') } : {}), criado: f.q }; let jaTinha = null;
-      const novo = await gravaJson(FIN_ARQ, d => { d.pagamentos = d.pagamentos || []; jaTinha = null; const ja = d.pagamentos.find(y => y.id === f.id); if (ja && !ja.apagado) return; const certo = finAcertaLembrete(d, item); if ((jaTinha = finJaPago(d, certo))) return; if (ja) { delete ja.apagado; ja.valor_feito = certo.valor_feito; } else edAplica(d.pagamentos, { tipo: 'lanca', item: certo }); }, 'Pagamento marcado no lembrete', FIN_MOLDE);
+      const novo = await gravaJson(FIN_ARQ, d => { d.pagamentos = d.pagamentos || []; jaTinha = null; const ja = d.pagamentos.find(y => y.id === f.id); if (ja && !ja.apagado) return; const certo = finAcertaLembrete(d, item, !!h.get('conta') && /^Hoje é dia de (pagar|receber)/.test(h.get('q') || '')); if ((jaTinha = finJaPago(d, certo))) return; if (ja) { delete ja.apagado; ja.valor_feito = certo.valor_feito; } else edAplica(d.pagamentos, { tipo: 'lanca', item: certo }); }, 'Pagamento marcado no lembrete', FIN_MOLDE);
       if (!novo) return naoMarquei();
       if (finAberta) try { finAberta.recebe(novo); } catch (e) { registraErro('lembrete: atualizar Finanças', e); }   // v877: a tela aberta atrás do lembrete já mostra a conta paga
       f.ok = true; lemFeitoPoe(chave, f);
@@ -9178,11 +9178,25 @@ function finParcelaAgora(c, vivos) {
   const parcela = finNum(c.valor) || (finNum(c.parcelas) ? Math.round(total / finNum(c.parcelas) * 100) / 100 : 0), sobra = 0.01 * (finNum(c.parcelas) || (parcela ? Math.round(total / parcela) : 0)) + 0.005;
   return { falta, parcela, sobra, valor: !parcela || falta - parcela < sobra ? falta : parcela };
 }
-// v881: o valor guardado na fila do aparelho pode ser velho (a v879 guardava o total, ou ela pagou parte por fora): no Sim vale o que a conta diz no arquivo relido; valor menor pedido no lembrete continua valendo
-function finAcertaLembrete(d, item) {
+// v882: a vez do lembrete que vale hoje. Conta parcelada lembra todo mês até quitar (May 30/12), sempre no dia do "lembrar em" (dia 31 cai no último dia do mês curto e volta ao 31 depois). Nada é gravado: a data sai da conta, e cada mês tem a sua marca. mes = o do vencimento mais perto do 1º lembrete
+function finLemVez(c, hoje) {
+  const q0 = finSoMes(c.lembrar_em) ? null : finData(c.lembrar_em); if (!q0 || q0 > hoje) return null;
+  const a = finParcelaAgora(c, []), repete = !/^(fixa|entrada)$/.test(c.tipo) && a.parcela > 0 && a.falta - a.parcela >= a.sobra;
+  const em = (n, dia) => new Date(q0.getFullYear(), q0.getMonth() + n, Math.min(dia, new Date(q0.getFullYear(), q0.getMonth() + n + 1, 0).getDate()));
+  let n = 0; if (repete) { n = (hoje.getFullYear() - q0.getFullYear()) * 12 + hoje.getMonth() - q0.getMonth(); if (em(n, q0.getDate()) > hoje) n--; }
+  const q = em(n, q0.getDate()), pulo = finNum(c.dia) ? [0, -1, 1].sort((x, y) => Math.abs(em(x, finNum(c.dia)) - q0) - Math.abs(em(y, finNum(c.dia)) - q0))[0] : 0;   // pulo sai só da 1ª data: recalcular todo mês pularia um e repetiria outro
+  return { q, repete, chave: c.id + '|' + (n ? finIsoD(q) : c.lembrar_em), mes: finChave(em(n + pulo, 1)) };
+}
+// v881: o valor guardado na fila do aparelho pode ser velho (a v879 guardava o total, ou ela pagou parte por fora): no Sim vale o que a conta diz no arquivo relido
+// v882: lembrete avulso (sem a marca) com outro valor que cabe no que falta vale o que ele pede; o da fila antiga do app (velha: sem marca, valor da parcela ou do total) ganha a marca que faltava, pra não entrar de novo por outro aparelho
+function finAcertaLembrete(d, item, velha) {
   const c = (d.contas || []).find(y => y.id === item.conta); if (!c || /^(fixa|entrada)$/.test(c.tipo)) return item;
-  const a = finParcelaAgora(c, (d.pagamentos || []).filter(g => g.conta === item.conta && g.id !== item.id && !g.apagado && g.feito)), v = finNum(item.valor_feito);
-  return a.falta < 0.005 || (v > 0 && v < a.valor - a.sobra) ? item : { ...item, valor_feito: a.valor };
+  const a = finParcelaAgora(c, (d.pagamentos || []).filter(g => g.conta === item.conta && g.id !== item.id && !g.apagado && g.feito)), v = finNum(item.valor_feito); if (a.falta < 0.005) return item;
+  if (item.lembrete) return { ...item, valor_feito: a.valor };
+  const perto = x => Math.abs(v - x) < a.sobra, doApp = perto(a.valor) || perto(a.parcela) || Math.abs(v - (finNum(c.total) || finNum(c.valor))) < 0.005;
+  if (v > 0 && v < a.falta + 0.005 && !doApp) return item;
+  const q = finData(c.lembrar_em), vez = velha && doApp && q ? finLemVez(c, q) : null;
+  return { ...item, valor_feito: a.valor, ...(vez ? { lembrete: vez.chave, ...(vez.repete ? { mes: vez.mes } : {}) } : {}) };
 }
 // v877: a conta já tem este pagamento no arquivo relido? Vale pro toque no círculo e pro "Sim" do lembrete (os dois só dizem "está paga"); valor lançado pelo formulário não passa por aqui.
 // 29/12: a tela Finanças aberta não sabia do "Sim" do lembrete e o toque lançou a Casa da Lavoura de novo. Fixa: um pagamento vivo no mesmo vencimento basta. Com total: já quitada, ou (com dia certo) mesmo mês e mesmo valor; parcela parcial passa.
@@ -9192,7 +9206,8 @@ function finJaPago(d, item) {
   const mesDe = g => g.mes || finChaveDe(g.feito);
   if (/^(fixa|entrada)$/.test(c.tipo)) { const multi = c.repete === 'semanal' || c.repete === 'dias', venc = g => g.data ? String(g.data).slice(0, 7) : mesDe(g); return vivos.find(g => multi ? !!item.data && g.data === item.data : venc(g) === venc(item)) || null; }
   const total = finNum(c.total) || finNum(c.valor); if (total > 0 && vivos.reduce((n, g) => n + finNum(g.valor_feito), 0) >= total - 0.005) return vivos[vivos.length - 1];
-  return (finNum(c.dia) && vivos.find(g => mesDe(g) === mesDe(item) && Math.abs(finNum(g.valor_feito) - finNum(item.valor_feito)) < 0.005)) || null;
+  // v882: com a marca do lembrete a regra vale também pra conta sem dia (a parcela do mês marcada no círculo e depois o Sim)
+  return ((finNum(c.dia) || item.lembrete) && vivos.find(g => mesDe(g) === mesDe(item) && Math.abs(finNum(g.valor_feito) - finNum(item.valor_feito)) < 0.005)) || null;
 }
 // v878: o Desfazer do "Desmarcado" (g = o pagamento que voltaria; havia = os que a tela já tinha). Fixa e entrada: a regra de sempre, só com os novos. Com total: um novo no mesmo mês, de qualquer valor, já tomou o lugar dele; ou a soma de todos com ele passaria do total.
 function finJaVoltou(d, g, havia) {
@@ -9224,12 +9239,12 @@ async function finLembretes() {
   const hoje = new Date(); hoje.setHours(0, 0, 0, 0); let visto = {}; try { visto = JSON.parse(store.get('fin-lembretes-vistos') || '{}'); } catch (e) {}
   const pagos = (F.pagamentos || []).filter(g => !g.apagado && g.feito); let novo = false;
   (F.contas || []).filter(c => c.tipo && c.lembrar_em && !c.apagado).forEach(c => {
-    const q = finSoMes(c.lembrar_em) ? null : finData(c.lembrar_em), chave = c.id + '|' + c.lembrar_em; if (!q || q > hoje || visto[chave]) return;
+    const vez = finLemVez(c, hoje); if (!vez || visto[vez.chave]) return; const { q, chave, repete } = vez;
     const meus = pagos.filter(g => g.conta === c.id), fixa = /^(fixa|entrada)$/.test(c.tipo);
     const agora = finParcelaAgora(c, meus);   // v880: conta com total e parcela lança só a parcela, sem passar do que falta (antes o "Sim" lançava o total e quitava a dívida)
-    if (fixa ? meus.some(g => (g.mes || finChaveDe(g.feito)) === finChave(q)) : agora.falta < 0.005) return;
+    if (fixa ? meus.some(g => (g.mes || finChaveDe(g.feito)) === finChave(q)) : agora.falta < 0.005 || (repete && finJaPago(F, { id: '', conta: c.id, lembrete: chave, mes: vez.mes, valor_feito: agora.valor }))) return;   // v882: a parcela deste mês já está paga: não pergunta
     const lado = (c.tipo === 'receber' || c.tipo === 'entrada') ? 'receber' : 'pagar', valor = fixa ? finNum(c.valor) : agora.valor, venc = fixa ? finVencDoLembrete(c, q, meus) : '';
-    const qs = new URLSearchParams({ t: 'fin', quem: c.nome, valor: String(valor), lado, conta: c.id, lem: chave, ...(fixa ? { mes: venc ? venc.slice(0, 7) : finChave(q) } : {}), ...(venc ? { venc } : {}), q: (lado === 'receber' ? 'Hoje é dia de receber de ' : 'Hoje é dia de pagar ') + c.nome + '. Já ' + (lado === 'receber' ? 'recebeu?' : 'pagou?'), conv: GERAL.arq }).toString();
+    const qs = new URLSearchParams({ t: 'fin', quem: c.nome, valor: String(valor), lado, conta: c.id, lem: chave, ...(fixa ? { mes: venc ? venc.slice(0, 7) : finChave(q) } : repete ? { mes: vez.mes } : {}), ...(venc ? { venc } : {}), q: (repete ? 'Dia ' + pad(q.getDate()) + '/' + pad(q.getMonth() + 1) + ' é dia de ' : 'Hoje é dia de ') + (lado === 'receber' ? 'receber de ' : 'pagar ') + c.nome + '. Já ' + (lado === 'receber' ? 'recebeu?' : 'pagou?'), conv: GERAL.arq }).toString();
     const fila = lemFila(); if (!fila.includes(qs)) { fila.push(qs); lemGrava(fila); } visto[chave] = 1; novo = true;
   });
   if (novo) { store.set('fin-lembretes-vistos', JSON.stringify(visto)); mostraProximoLembrete(); }
