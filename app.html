@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-30.877">
+<meta name="app-versao" content="2026-12-30.878">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <title>Recados</title>
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -20,7 +20,7 @@
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
 <script>if (location.hash === '#diagnostico') document.documentElement.classList.add('abre-diag');</script><!-- #469: veio da Máquinas: pinta escuro desde o 1º quadro, sem o fundo claro do app enquanto o script carrega -->
-<link rel="stylesheet" href="base.css?v=2026-12-30.877"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-30.878"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -6766,8 +6766,8 @@ async function edAbre(cfg) {
       if (desfeito) return false;   // uma ação anterior não gravou e a tela voltou: esta também não foi
       if (op.id && barrados.has(op.id)) return true;   // Desfazer de um lançamento que não entrou: não há o que desfazer no arquivo
       let ja = null, lido = null;
-      let ok = false; try { ok = await gravaJson(alvo, d => { d[lista] = d[lista] || []; ja = op.jaTem && !d[lista].some(y => y.id === op.item.id) ? op.jaTem(d) : null; lido = d; if (ja) return; if (edAplica(d[lista], op, !!cfg.edicoes) === false) throw { sumiu: true }; }, msg || 'Edição pelo app', { itens: [] }); } catch (e) {}
-      if (ok && ja) { barrados.add(op.item.id); m.traz(lido[lista], 1); try { if (m.aoMudar) m.aoMudar(); if (op.aoJaTem) op.aoJaTem(ja); } catch (e) { registraErro('já estava no arquivo', e); } return true; }
+      let ok = false; try { ok = await gravaJson(alvo, d => { d[lista] = d[lista] || []; ja = op.jaTem && !(op.item && d[lista].some(y => y.id === op.item.id)) ? op.jaTem(d) : null; lido = d; if (ja) return; if (edAplica(d[lista], op, !!cfg.edicoes) === false) throw { sumiu: true }; }, msg || 'Edição pelo app', { itens: [] }); } catch (e) {}
+      if (ok && ja) { if (op.item) barrados.add(op.item.id); m.traz(lido[lista], 1); try { if (m.aoMudar) m.aoMudar(); if (op.aoJaTem) op.aoJaTem(ja); } catch (e) { registraErro('já estava no arquivo', e); } return true; }
       if (!ok) { desfeito = antes; m.itens.splice(0, m.itens.length, ...antes.filter(x => !barrados.has(x.id))); document.querySelector('.ed-faixa')?.remove(); showNote(msgGrava('guardar') + ' Voltou como estava.', true); if (m.aoMudar) try { m.aoMudar(); } catch (e) {} }
       return !!ok;
     });
@@ -9173,6 +9173,13 @@ function finJaPago(d, item) {
   const total = finNum(c.total) || finNum(c.valor); if (total > 0 && vivos.reduce((n, g) => n + finNum(g.valor_feito), 0) >= total - 0.005) return vivos[vivos.length - 1];
   return (finNum(c.dia) && vivos.find(g => mesDe(g) === mesDe(item) && Math.abs(finNum(g.valor_feito) - finNum(item.valor_feito)) < 0.005)) || null;
 }
+// v878: a parcela do detalhe de quem te deve. O detalhe pode ficar aberto atrás do lembrete, com a lista velha: só barra o que entrou no arquivo DEPOIS que ele abriu (mesmo mês e valor, ou a parcela subiu); o que ela já via na tela nunca barra (atrasada de novembro paga em dezembro não trava a de dezembro).
+function finJaParcela(d, item, ent, x, hoje) {
+  const vistos = new Set(ent.pagamentos.map(y => y.appId).filter(Boolean)), vivos = (d.pagamentos || []).filter(g => g.conta === item.conta && g.id !== item.id && !g.apagado && g.feito), novos = vivos.filter(g => !vistos.has(g.id)); if (!novos.length) return null;
+  const igual = novos.find(g => (g.mes || finChaveDe(g.feito)) === item.mes && Math.abs(finNum(g.valor_feito) - item.valor_feito) < 0.005); if (igual) return igual;
+  const agora = finParcelas({ ...ent, pagamentos: [...ent.pagamentos.filter(y => !y.appId), ...vivos.map(g => ({ nota: g.nota, valor: g.valor_feito, data: String(g.feito).slice(0, 10) }))] }, hoje)[x.n - 1];
+  return agora && agora.rec > x.rec + 0.005 ? novos[novos.length - 1] : null;
+}
 const finJaTxt = (nome, lado, ja) => nome + ': o ' + (lado === 'receber' ? 'recebimento' : 'pagamento') + ' já estava lançado em ' + edQuando(ja.feito) + '. Não lancei de novo.';
 let finAberta = null;   // v877: a tela Finanças aberta; quem grava pagamento de fora dela (lembrete) entrega o arquivo novo aqui
 // conta semanal (ou a cada N dias) só casa pagamento pelo vencimento: o sem pagamento mais perto da data do lembrete
@@ -9239,7 +9246,12 @@ function abreFinancas(m) {
       if (barram.length) { if (x || y) barram.forEach(r => { r.t = agora; }); return; }   // toque barrado renova a trava (o 3º toque no mesmo lugar não paga a seguinte); sem lugar do dedo (teclado) conta como antes
       marcaRapido.r = [...recentes, { t: agora, chave, x, y }];
       if (it.pago && it.pago.varios) return detalhe(it.ent, it);   // 2 ou mais pagamentos no mês: ela escolhe qual apagar no histórico
-      if (it.pago) { const id = it.pago.appId; if (!(await Ep.apaga(id, true))) return; repinta(); edFaixaDesfazer('Desmarcado', async () => { await Ep.apaga(id, false); repinta(); }); return; }
+      if (it.pago) {
+        const id = it.pago.appId, havia = new Set(Ep.itens.map(y => y.id)); if (!(await Ep.apaga(id, true))) return; repinta();
+        // v878: se o "Sim" do lembrete lançou outro nesse meio tempo, o Desfazer não traz o antigo de volta (ficariam dois)
+        const outro = d => { const g = (d.pagamentos || []).find(y => y.id === id); return g ? finJaPago({ ...d, pagamentos: d.pagamentos.filter(y => !havia.has(y.id)) }, g) : null; };
+        edFaixaDesfazer('Desmarcado', async () => { await Ep.op({ tipo: 'apaga', id, on: false, quando: edAgora(), jaTem: outro, aoJaTem: ja => showNote(finJaTxt(it.nome, it.lado, ja)) }, 'Apagado desfeito pelo app'); repinta(); }); return;
+      }
       const g = { id: edNovoId(it.id), conta: it.id, mes: it.mes || finChave(mesAt), ...(it.venc ? { data: it.venc } : {}), feito: edAgora(), valor_feito: it.valor, forma: (Ec.itens.find(y => y.id === it.id) || {}).forma_padrao || '', criado: edAgora() }, fxt = (it.lado === 'receber' ? 'Recebido: ' : 'Pago: ') + it.nome + ' · ' + reaisFin(it.valor);
       const jaEstava = ja => { const fx = document.querySelector('.ed-faixa'); if (fx && fx.firstChild.textContent === fxt) fx.remove(); showNote(finJaTxt(it.nome, it.lado, ja)); };
       if (await Ep.op({ tipo: 'lanca', item: g, jaTem: d => finJaPago(d, g), aoJaTem: jaEstava }, 'Pagamento marcado pelo app')) { repinta(); edFaixaDesfazer(fxt, async () => { await Ep.apaga(g.id, true); repinta(); }); }
@@ -9291,7 +9303,11 @@ function abreFinancas(m) {
         PS.forEach(x => {
           const l = elD('div', 'fin-parl est-' + x.estado), ck = elD('button', 'fu-ck' + (x.estado === 'recebido' ? ' on' : '')), m = elD('div', 'fin-parm'), d = elD('div', 'fin-pard'), [sc, st] = { recebido: ['pago', 'Recebida'], parcial: ['perto', 'Parcial'], atrasado: ['atrasada', 'Atrasada'], receber: ['vencer', 'A receber'] }[x.estado];
           ck.type = 'button'; ck.innerHTML = '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 6.5"/></svg>'; ck.setAttribute('aria-label', 'Marcar a ' + x.n + 'ª parcela recebida'); ck.disabled = x.estado === 'recebido';
-          ck.onclick = async () => { fecha(); const g = await Ep.lanca({ conta: ent.id, mes: finChave(x.quando), feito: edAgora(), valor_feito: Math.round((x.valor - x.rec) * 100) / 100, forma: '', nota: 'Parcela ' + x.n + ' de ' + x.de }, 'Parcela marcada pelo app'); if (g) { repinta(); edFaixaDesfazer('Recebida: ' + x.n + 'ª parcela de ' + ent.nome, async () => { await Ep.apaga(g.id || (Ep.itens[Ep.itens.length - 1] || {}).id, true); repinta(); }); } };
+          ck.onclick = async () => {
+            fecha(); const g = { id: edNovoId(ent.id), conta: ent.id, mes: finChave(x.quando), feito: edAgora(), valor_feito: Math.round((x.valor - x.rec) * 100) / 100, forma: '', nota: 'Parcela ' + x.n + ' de ' + x.de, criado: edAgora() }, fxt = 'Recebida: ' + x.n + 'ª parcela de ' + ent.nome;
+            const jaEstava = ja => { const fx = document.querySelector('.ed-faixa'); if (fx && fx.firstChild.textContent === fxt) fx.remove(); showNote(finJaTxt(ent.nome, 'receber', ja)); };
+            if (await Ep.op({ tipo: 'lanca', item: g, jaTem: d => finJaParcela(d, g, ent, x, hoje), aoJaTem: jaEstava }, 'Parcela marcada pelo app')) { repinta(); edFaixaDesfazer(fxt, async () => { await Ep.apaga(g.id, true); repinta(); }); }
+          };
           m.append(elD('strong', '', x.n + 'ª parcela'), elD('small', '', dataBr(x.quando) + (x.estado === 'parcial' ? ' · recebido ' + reaisFin(x.rec) : '')));
           d.append(elD('b', '', reaisFin(x.valor)), elD('span', 'fn-selo s-' + sc, st)); l.append(ck, m, d); pl.append(l);
         });
@@ -12664,6 +12680,8 @@ function paraMapa(u) {
     const q = l.searchParams, a = new URLSearchParams(), sai = () => 'https://maps.apple.com/?' + String(a).replace(/\+/g, '%20'), cam = l.pathname.replace(/^\/maps/, '').split('/').map(x => { try { return decodeURIComponent(x.replace(/\+/g, ' ')); } catch (e) { return x; } });
     const modo = { walking: 'w', w: 'w', driving: 'd', d: 'd', transit: 'r', r: 'r' }[q.get('travelmode') || q.get('dirflg')], orig = q.get('origin') || q.get('saddr'), dest = q.get('destination') || q.get('daddr');
     if (dest) { if (orig) a.set('saddr', orig); a.set('daddr', dest); if (modo) a.set('dirflg', modo); return sai(); }
+    if (q.get('q') && /^place_id:/.test(q.get('q'))) return u;   // v878: código de lugar que só o Google entende
+    if (cam[1] === 'dir') { const k = cam.slice(2), f = k.findIndex(x => /^(@|data=|am=)/.test(x)), ps = f < 0 ? k : k.slice(0, f); while (ps.length > 1 && !ps[ps.length - 1]) ps.pop(); if (ps.length === 2 && ps[1]) { if (ps[0]) a.set('saddr', ps[0]); a.set('daddr', ps[1]); return sai(); } return u; }   // v878: /maps/dir/origem/destino; com parada no meio fica como veio (a Apple perderia a parada)
     const pt = l.pathname.match(/@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/), busca = q.get('query') || q.get('q') || ((cam[1] === 'place' || cam[1] === 'search') && cam[2] && cam[2][0] !== '@' ? cam[2] : '');
     if (busca) { a.set('q', busca); if (pt && !/^-?\d+(\.\d+)?, ?-?\d/.test(busca)) a.set('sll', pt[1] + ',' + pt[2]); return sai(); }
     if (pt && cam[1] !== 'dir') { a.set('ll', pt[1] + ',' + pt[2]); return sai(); }
