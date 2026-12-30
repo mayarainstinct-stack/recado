@@ -5238,6 +5238,7 @@ function dpConexao(pcs) {
 }
 // ===== Diagnóstico individual (#470 fase 3, 09/12/2026): 5 blocos por computador, só com dado real; o que não é medido diz "Indisponível" e o motivo.
 const dpTemp = { PC1: 'a medição de temperatura já está decidida para este PC, mas ainda não foi ligada', _: 'a temperatura ainda não é medida neste PC' };
+const DP_TEMP_RUIM = 'o sensor não devolveu um valor válido nesta medição', dpTempRuim = p => dpTempCpu(p.med) == null && ['temperatura_cpu_c', 'temp_cpu_c'].some(k => p.inv?.[k] || p.med?.[k] != null);   // o campo veio, mas não serve
 function dpMotivoArq(p, q) {   // por que falta o dado deste arquivo: só 404 vira "ainda não enviou"; qualquer outro erro é da leitura e nunca culpa o PC
   const med = q === 'med', t = med ? p.tMed : p.tUso, ruim = med ? p.ruimMed : p.ruimUso;
   if (med && p.medBad) return p.medBad + '; esses valores não são usados até o computador enviar uma medição com data correta';
@@ -5289,7 +5290,7 @@ function dpDesempenho(p, dados) {
 const dpTempCpu = m => [m?.temperatura_cpu_c, m?.temp_cpu_c].find(v => typeof v === 'number' && v > 0) ?? null;   // #470: um lugar só; null = o computador não mediu; 0 ou menos = sensor falhou
 function dpTemperaturas(p) {
   const b = dpBloco('Temperaturas', 'calor das peças', dpTempCpu(p.med) != null ? dpMedEm(p) : 'Nenhuma medida de temperatura recebida'), w = elD('div', 'dp-mets dp-mets-g'), por = dpTemp[p.id] || dpTemp._;
-  ['Temperatura da CPU', 'Temperatura da placa de vídeo', 'Temperatura da placa-mãe', 'Temperatura dos discos'].forEach((r, i) => { const v = i ? null : dpTempCpu(p.med); w.append(v != null ? dpMetrica(r, dpN(v) + ' °C', 'No momento da medição, não é a de agora') : dpIndispMet(r, dpTempCpu(p.med) != null ? 'esta peça ainda não é medida neste PC' : p.medBad ? 'medição ignorada: ' + p.medBad : !p.med ? dpMotivoCurto(p, 'med') : por)); });
+  ['Temperatura da CPU', 'Temperatura da placa de vídeo', 'Temperatura da placa-mãe', 'Temperatura dos discos'].forEach((r, i) => { const v = i ? null : dpTempCpu(p.med); w.append(v != null ? dpMetrica(r, dpN(v) + ' °C', 'No momento da medição, não é a de agora') : dpIndispMet(r, dpTempCpu(p.med) != null ? 'esta peça ainda não é medida neste PC' : p.medBad ? 'medição ignorada: ' + p.medBad : !p.med ? dpMotivoCurto(p, 'med') : !dpTempRuim(p) ? por : i ? 'esta peça ainda não é medida neste PC' : DP_TEMP_RUIM)); });
   b.append(w); return b;
 }
 function dpArmazenamento(p, dados) {
@@ -5454,7 +5455,7 @@ function dpCompCalc(p, dados) {   // uma entrada por linha: { nada } com o motiv
     r.disp = { v: v + '%', sub: n + ' de ' + dpVez(total, 'dia', 'dias') + ' com coleta', pct: v, tom: v >= 90 ? 'ok' : v >= 60 ? 'atencao' : 'ruim', num: v, melhor: 'max', quando: dpDataHora(ult), fonte: 'Última coleta',
       conta: { t: 'Disponibilidade', l: [['Período', dpDia(ini) + ' a ' + dpDia(j.hoje)], ['Dias no período', String(total)], ['Dias com pelo menos uma coleta recebida', String(n)], ['Disponibilidade (dias com coleta ÷ dias no período)', v + '%']], n: 'Mostra o quanto o computador enviou medições, não o quanto ficou ligado. O período são os últimos 30 dias, ou desde a primeira coleta se ela for mais recente. Última coleta recebida: ' + dpDataHora(ult) + '. Verde: 90% ou mais. Amarelo: de 60% a 89%. Vermelho: menos de 60%. Mais é melhor.' } };
   }
-  if (dpTempCpu(m) != null) r.temp = { v: dpN(dpTempCpu(m)) + ' °C', sub: 'CPU', quando: dtMed, fonte: 'Medição' }; else nada('temp', p.medBad ? 'medição ignorada: ' + p.medBad : !p.med ? dpMotivoCurto(p, 'med') : p.id === 'PC1' ? 'a medição já está decidida para este PC, mas ainda não foi ligada' : 'ainda não é medida neste PC');
+  if (dpTempCpu(m) != null) r.temp = { v: dpN(dpTempCpu(m)) + ' °C', sub: 'CPU', quando: dtMed, fonte: 'Medição' }; else nada('temp', p.medBad ? 'medição ignorada: ' + p.medBad : !p.med ? dpMotivoCurto(p, 'med') : dpTempRuim(p) ? DP_TEMP_RUIM : p.id === 'PC1' ? 'a medição já está decidida para este PC, mas ainda não foi ligada' : 'ainda não é medida neste PC');
   return r;
 }
 // ordem: primeiro como está funcionando, depois o que cada um tem; processador e temperatura saem da tabela quando ninguém tem (vão numa linha só)
@@ -6030,7 +6031,7 @@ function dpGeraAlertas(pcs, cfg, res) {
     else if (!usoParada && !p.usoBad) nao('cpu', p.uso ? (c ? 'o último dia com uso medido é ' + c.dia + ', velho demais para dizer como está agora' : 'a coleta contínua ainda não trouxe o uso da CPU') : motUso);
     // temperatura
     const tc = dpTempCpu(m);
-    if (tc != null) { const ms = dpMs(m.medido), n = nv(tc, L.temperatura, true); if (dpH(ms) > DP_HORAS_VELHA) velho('temperatura', ms, 'de temperatura'); else add('temperatura', n, n === 'normal' ? 'CPU com ' + dpPiso(tc) + ' °C' : 'CPU quente: ' + dpPiso(tc) + ' °C', 'medido em ' + m.medido, ms, 'Limpe a poeira, confira se as ventoinhas giram e se a saída de ar está livre.'); }
+    if (tc != null) { const ms = dpMs(m.medido), n = nv(tc, L.temperatura, true); if (dpH(ms) > DP_HORAS_VELHA) velho('temperatura', ms, 'de temperatura'); else add('temperatura', n, n === 'normal' ? 'CPU com ' + dpN(tc) + ' °C' : 'CPU quente: ' + dpN(tc) + ' °C', 'medido em ' + m.medido, ms, 'Limpe a poeira, confira se as ventoinhas giram e se a saída de ar está livre.'); }
     else nao('temperatura', p.medBad || dpTemp[p.id] || dpTemp._);
     // contagens de 30 dias: desligamento, driver, erros recorrentes
     [['desligou_na_marra_30d', 'desligamento', 'desligamentos_30d', 'marra', n => 'Desligou de repente ' + dpVez(n, 'vez', 'vezes') + ' em 30 dias', 'Nenhum desligamento inesperado'], ['driver_caiu_30d', 'driver', 'driver_30d', 'driver', n => 'Driver de vídeo parou e voltou ' + dpVez(n, 'vez', 'vezes') + ' em 30 dias', 'Driver de vídeo sem quedas'], ['erro_hardware_30d', 'erros', 'erros_30d', 'hardware', n => 'O Windows registrou ' + dpVez(n, 'erro', 'erros') + ' de hardware nos últimos 30 dias', 'Sem erros de hardware recorrentes']].forEach(([k, tipo, lk, sol, txt, bom]) => {
@@ -6301,7 +6302,7 @@ function dpRelPc(p, dados) {   // uma seção inteira de um computador
   [['desligou_na_marra_30d', 'Desligamentos inesperados'], ['erro_hardware_30d', 'Erros de hardware'], ['driver_caiu_30d', 'Quedas do driver de vídeo']].forEach(([k, t]) => L.push(m && m[k] != null ? [t, (m[k] === 0 ? 'nenhuma vez' : dpVez(m[k], 'vez', 'vezes')) + ' em 30 dias', 'contagem até ' + (m.medido || 'data não informada')] : dpRelNada(t, m ? dpNT(p, [k], 'a medição não trouxe esta contagem') : dpMotivoArq(p, 'med'))));
   b.append(dpRelTab(['Item', 'Valor', 'Coletado em'], L));
   if (p.saude) {
-    const s = p.saude; b.append(elD('p', 'rel-saude', 'Saúde: ' + s.nota + ' de 100. Começa em 100 e perde pontos por problema medido: ' + (s.motivos.length ? s.motivos.map(x => x.t + ' (−' + Math.abs(x.pts) + ')').join('; ') : 'nenhum problema medido, nada foi descontado') + '. Não entram na conta: temperatura (indisponível) e uso de CPU em tempo real' + (s.inval.length ? '; valor inválido recebido na medição (' + s.inval.join(', ') + ')' : '') + '.'));
+    const s = p.saude; b.append(elD('p', 'rel-saude', 'Saúde: ' + s.nota + ' de 100. Começa em 100 e perde pontos por problema medido: ' + (s.motivos.length ? s.motivos.map(x => x.t + ' (−' + Math.abs(x.pts) + ')').join('; ') : 'nenhum problema medido, nada foi descontado') + '. Não entram na conta: temperatura' + (dpTempCpu(p.med) == null ? ' (indisponível)' : '') + ' e uso de CPU em tempo real' + (s.inval.length ? '; valor inválido recebido na medição (' + s.inval.join(', ') + ')' : '') + '.'));
   } else b.append(elD('p', 'rel-nada', 'Saúde: Indisponível, depende de uma medição com data válida (' + dpMotivoSemDado(p) + ').'));
   sec.append(b);
   // 4. problemas
