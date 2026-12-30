@@ -4295,9 +4295,10 @@ function botaoGrade(ic, txt, sub, fn) {   // azulejo do Menu: ícone grande em c
   b.innerHTML = '<span class="ic"></span><span class="t"></span>'; b.querySelector('.ic').innerHTML = iconeMenu(txt) || icone(ic); b.querySelector('.t').textContent = txt; b.setAttribute('aria-label', txt + (sub ? ': ' + maiusc(sub) : ''));
   b.onclick = fn; return b;
 }
-const maiusc = t => { t = String(t || ''); return t.charAt(0).toLocaleUpperCase('pt-BR') + t.slice(1); };   // frase começa com maiúscula no app inteiro (regra comum, Sigma #369): subtítulo de tela, cartão e azulejo passam por aqui
+const NAO_MAIUSC = /^\s*(\S+@\S+\.\S|[\w.-]+\.(stl|3mf|jpe?g|png|webp|mp[34]|wav|pdf|json|md|html|zip)\b|[a-zA-Z]{1,4}\/[a-zA-Z]+|[a-z0-9-]+\.[a-z]{2,}\b|v\d|x\d|r\$)/;   // e-mail, arquivo, endereço, versão (v6), unidade: ficam como estão
+const maiusc = t => { t = String(t || ''); return NAO_MAIUSC.test(t) ? t : t.charAt(0).toLocaleUpperCase('pt-BR') + t.slice(1); };   // frase começa com maiúscula no app inteiro (regra comum, Sigma #369): subtítulo de tela, cartão e azulejo passam por aqui
 const dataExtenso = (d, op) => maiusc(d.toLocaleDateString('pt-BR', op));   // #369: data por extenso ("Terça-feira, 8 de dezembro") sempre com a primeira letra maiúscula; um helper só, em vez de maiusc solto em cada tela
-const maiuscTela = raiz => { if (!raiz) return; const w = document.createTreeWalker(raiz, NodeFilter.SHOW_TEXT), nos = []; let n; while ((n = w.nextNode())) if (/^\s*[a-zà-ú]/.test(n.data)) nos.push(n); for (const n of nos) { const el = n.parentElement; if (!el || !el.offsetParent || el.closest('a,textarea,input,select,code,script,style,[contenteditable],.sem-maiusc')) continue; if (/^\s*(\S+@\S+\.\S|[\w.-]+\.(stl|3mf|jpe?g|png|webp|mp[34]|wav|pdf|json|md|html|zip)\b|[a-zA-Z]{1,4}\/[a-zA-Z]+|[a-z0-9-]+\.[a-z]{2,}\b|v\d|x\d|r\$)/.test(n.data)) continue; let c = el; while (c !== raiz && c.parentElement && getComputedStyle(c).display === 'inline') c = c.parentElement; const w2 = document.createTreeWalker(c, NodeFilter.SHOW_TEXT); let f, antes = ''; while ((f = w2.nextNode()) && f !== n) antes += f.data; const pe = el.previousElementSibling, sub = el !== c && el.parentElement === c && /^(SPAN|SMALL)$/.test(el.tagName) && pe && /^(B|STRONG)$/.test(pe.tagName) && pe === c.firstElementChild && !Array.from(el.childNodes).slice(0, Array.from(el.childNodes).indexOf(n)).some(z => z.textContent.trim()); if (f !== n || (antes.trim() && c.matches('.mcd-p')) || !(sub || /^[\s\d.,:;%×xR$+\-–—·/()ºª°*#]*$/.test(antes))) continue; const i = n.data.search(/\S/); n.data = n.data.slice(0, i) + n.data.charAt(i).toLocaleUpperCase('pt-BR') + n.data.slice(i + 1); }
+const maiuscTela = raiz => { if (!raiz) return; const w = document.createTreeWalker(raiz, NodeFilter.SHOW_TEXT), nos = []; let n; while ((n = w.nextNode())) if (/^\s*[a-zà-ú]/.test(n.data)) nos.push(n); for (const n of nos) { const el = n.parentElement; if (!el || !el.offsetParent || el.closest('a,textarea,input,select,code,script,style,[contenteditable],.sem-maiusc')) continue; if (NAO_MAIUSC.test(n.data)) continue; let c = el; while (c !== raiz && c.parentElement && getComputedStyle(c).display === 'inline') c = c.parentElement; const w2 = document.createTreeWalker(c, NodeFilter.SHOW_TEXT); let f, antes = ''; while ((f = w2.nextNode()) && f !== n) antes += f.data; const pe = el.previousElementSibling, sub = el !== c && el.parentElement === c && /^(SPAN|SMALL)$/.test(el.tagName) && pe && /^(B|STRONG)$/.test(pe.tagName) && pe === c.firstElementChild && !Array.from(el.childNodes).slice(0, Array.from(el.childNodes).indexOf(n)).some(z => z.textContent.trim()); if (f !== n || (antes.trim() && c.matches('.mcd-p')) || !(sub || /^[\s\d.,:;%×xR$+\-–—·/()ºª°*#]*$/.test(antes))) continue; const i = n.data.search(/\S/); n.data = n.data.slice(0, i) + n.data.charAt(i).toLocaleUpperCase('pt-BR') + n.data.slice(i + 1); }
   raiz.querySelectorAll('[placeholder],[title]').forEach(e => { if (e.closest('a,.sem-maiusc')) return; for (const at of ['placeholder', 'title']) { const v = e.getAttribute(at); if (v && /^\s*[a-zà-ú]/.test(v) && !/^\s*([a-zA-Z]{1,4}\/[a-zA-Z]+|[a-z0-9-]+\.[a-z]{2,}|v\d|x\d|r\$)/.test(v)) e.setAttribute(at, v.replace(/^(\s*)(\S)/, (m, e1, e2) => e1 + e2.toLocaleUpperCase('pt-BR'))); } });   // placeholder e title (dica ao segurar) também, mesmo com o elemento escondido: #369 rodada 2
 };   // rede da regra comum (Sigma #369): todo bloco de texto visível começa com maiúscula, sem mexer no meio da frase, em link ou unidade
 let maiuscFila = 0; new MutationObserver(() => { clearTimeout(maiuscFila); maiuscFila = setTimeout(() => { maiuscTela(document.getElementById('painel')); document.querySelectorAll('.ed-pop, .fixa-pop').forEach(maiuscTela); }, 120); }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });   // hidden: o que só aparece depois (aba, popup) também passa pela rede
@@ -5116,7 +5117,7 @@ function dpMetrica(rot, valor, sub, barra) {
 const dpIndispMet = (rot, motivo) => { const m = dpMetrica(rot, 'Indisponível', motivo); m.classList.add('nada'); return m; };
 function dpMetricasPc(p) {
   const w = elD('div', 'dp-mets'), m = p.med, c = dpUltimaCpu(p);
-  w.append(dpIndispMet('Temperatura da CPU', 'neste PC'));
+  const tc = dpTempCpu(m); w.append(tc != null ? dpMetrica('Temperatura da CPU', dpN(tc) + ' °C', dpMedEm(p)) : dpIndispMet('Temperatura da CPU', p.medBad ? 'Medição ignorada: ' + p.medBad : 'neste PC'));
   if (c) w.append(dpMetrica('CPU', c.v + '%', 'Média do dia ' + c.dia, dpBarra(c.v, c.v > 90 ? 'ruim' : c.v > 70 ? 'atencao' : 'ok'))); else w.append(dpIndispMet('CPU', p.uso ? 'Sem uso medido' : 'Sem coleta contínua'));
   if (m && m.ram_gb && m.ram_livre_gb != null) { const usado = (m.ram_gb - m.ram_livre_gb) / m.ram_gb * 100; w.append(dpMetrica('RAM', dpN(m.ram_livre_gb) + ' GB livres de ' + dpN(m.ram_gb) + ' GB', (m.medido ? 'Medido ' + dpDiaTxt(m.medido) : 'Sem data de medição'), dpBarra(usado, usado > 90 ? 'ruim' : usado > 80 ? 'atencao' : 'ok'))); } else w.append(dpIndispMet('RAM', p.medBad ? 'Medição ignorada: ' + p.medBad : m ? dpNT(p, ['ram_gb', 'ram_livre_gb'], 'a medição não trouxe a memória') : 'Sem medição'));
   if (m && m.disco_c_total_gb) { const f = m.disco_c_livre_gb / m.disco_c_total_gb; w.append(dpMetrica('Disco C:', dpN(m.disco_c_livre_gb) + ' GB livres de ' + dpN(m.disco_c_total_gb) + ' GB', '', dpBarra((1 - f) * 100, m.disco_c_livre_gb < 10 || f < .05 ? 'ruim' : m.disco_c_livre_gb < 30 || f < .15 ? 'atencao' : 'ok'))); } else w.append(dpIndispMet('Disco C:', p.medBad ? 'Medição ignorada: ' + p.medBad : m ? dpNT(p, ['disco_c_livre_gb', 'disco_c_total_gb'], 'a medição não trouxe o espaço do disco C:') : 'Sem medição'));
@@ -5285,10 +5286,10 @@ function dpDesempenho(p, dados) {
   if (p.uso && p.uso.atualizado && dpH(dpMs(p.uso.atualizado)) > 48) b.append(elD('p', 'dp-aviso', 'A coleta contínua deste PC parou em ' + p.uso.atualizado + '. O valor de CPU acima é dessa data.'));
   return b;
 }
-const dpTempCpu = m => m && typeof m.temperatura_cpu_c === 'number' ? m.temperatura_cpu_c : m && typeof m.temp_cpu_c === 'number' ? m.temp_cpu_c : null;   // #470: um lugar só; null = o computador não mediu
+const dpTempCpu = m => [m?.temperatura_cpu_c, m?.temp_cpu_c].find(v => typeof v === 'number' && v > 0) ?? null;   // #470: um lugar só; null = o computador não mediu; 0 ou menos = sensor falhou
 function dpTemperaturas(p) {
   const b = dpBloco('Temperaturas', 'calor das peças', dpTempCpu(p.med) != null ? dpMedEm(p) : 'Nenhuma medida de temperatura recebida'), w = elD('div', 'dp-mets dp-mets-g'), por = dpTemp[p.id] || dpTemp._;
-  ['Temperatura da CPU', 'Temperatura da placa de vídeo', 'Temperatura da placa-mãe', 'Temperatura dos discos'].forEach((r, i) => { const v = i ? null : dpTempCpu(p.med); w.append(v != null ? dpMetrica(r, dpN(v) + ' °C', 'No momento da medição, não é a de agora') : dpIndispMet(r, dpTempCpu(p.med) != null ? 'esta peça ainda não é medida neste PC' : por)); });
+  ['Temperatura da CPU', 'Temperatura da placa de vídeo', 'Temperatura da placa-mãe', 'Temperatura dos discos'].forEach((r, i) => { const v = i ? null : dpTempCpu(p.med); w.append(v != null ? dpMetrica(r, dpN(v) + ' °C', 'No momento da medição, não é a de agora') : dpIndispMet(r, dpTempCpu(p.med) != null ? 'esta peça ainda não é medida neste PC' : p.medBad ? 'medição ignorada: ' + p.medBad : !p.med ? dpMotivoCurto(p, 'med') : por)); });
   b.append(w); return b;
 }
 function dpArmazenamento(p, dados) {
@@ -5453,7 +5454,7 @@ function dpCompCalc(p, dados) {   // uma entrada por linha: { nada } com o motiv
     r.disp = { v: v + '%', sub: n + ' de ' + dpVez(total, 'dia', 'dias') + ' com coleta', pct: v, tom: v >= 90 ? 'ok' : v >= 60 ? 'atencao' : 'ruim', num: v, melhor: 'max', quando: dpDataHora(ult), fonte: 'Última coleta',
       conta: { t: 'Disponibilidade', l: [['Período', dpDia(ini) + ' a ' + dpDia(j.hoje)], ['Dias no período', String(total)], ['Dias com pelo menos uma coleta recebida', String(n)], ['Disponibilidade (dias com coleta ÷ dias no período)', v + '%']], n: 'Mostra o quanto o computador enviou medições, não o quanto ficou ligado. O período são os últimos 30 dias, ou desde a primeira coleta se ela for mais recente. Última coleta recebida: ' + dpDataHora(ult) + '. Verde: 90% ou mais. Amarelo: de 60% a 89%. Vermelho: menos de 60%. Mais é melhor.' } };
   }
-  if (dpTempCpu(m) != null) r.temp = { v: dpN(dpTempCpu(m)) + ' °C', sub: 'CPU', quando: dtMed, fonte: 'Medição' }; else nada('temp', p.id === 'PC1' ? 'a medição já está decidida para este PC, mas ainda não foi ligada' : 'ainda não é medida neste PC');
+  if (dpTempCpu(m) != null) r.temp = { v: dpN(dpTempCpu(m)) + ' °C', sub: 'CPU', quando: dtMed, fonte: 'Medição' }; else nada('temp', p.medBad ? 'medição ignorada: ' + p.medBad : !p.med ? dpMotivoCurto(p, 'med') : p.id === 'PC1' ? 'a medição já está decidida para este PC, mas ainda não foi ligada' : 'ainda não é medida neste PC');
   return r;
 }
 // ordem: primeiro como está funcionando, depois o que cada um tem; processador e temperatura saem da tabela quando ninguém tem (vão numa linha só)
@@ -5714,7 +5715,7 @@ function dpGrafico(g, series, jan, larg) {   // desenha o SVG; devolve { el, pon
 function dpHCartao(g, series, nadas, jan) {
   const c = elD('section', 'dp-bloco dp-graf'), h = elD('div', 'dp-bloco-h'); h.append(elD('h3', '', g.t), elD('small', '', g.leg)); c.append(h);
   const com = series.filter(s => s.pts.length);
-  if (g.k === 'temp' || g.k === 'trav') { const v = elD('div', 'dp-met nada'); v.append(elD('b', '', 'Indisponível'), elD('small', '', (g.k === 'temp' ? 'A temperatura ainda não é medida pelos computadores' + (series.some(s => s.p.id === 'PC1') ? ' (no PC1 a medição já está decidida, mas ainda não foi ligada)' : '') : 'Os computadores ainda não enviam travamentos') + '. Quando existir medida real, o gráfico aparece aqui.')); c.append(v); return c; }
+  if (g.k === 'temp' || g.k === 'trav') { const v = elD('div', 'dp-met nada'); v.append(elD('b', '', 'Indisponível'), elD('small', '', (g.k !== 'temp' ? 'Os computadores ainda não enviam travamentos. Quando existir medida real' : series.some(s => dpTempCpu(s.p.med) != null) ? 'A temperatura já é medida, mas o histórico dela ainda não é guardado. Quando existir' : 'A temperatura ainda não é medida pelos computadores' + (series.some(s => s.p.id === 'PC1') ? ' (no PC1 a medição já está decidida, mas ainda não foi ligada)' : '') + '. Quando existir medida real') + ', o gráfico aparece aqui.')); c.append(v); return c; }
   const cx = elD('div', 'dp-graf-cx'), tip = elD('p', 'dp-tip'), dica = 'Toque em um ponto para ver a data e o valor.'; tip.textContent = dica; tip.setAttribute('role', 'status'); c.append(tip);
   let ult = null;
   const desenha = () => {
@@ -11179,7 +11180,7 @@ function mdInline(el, txt) {
     if (/^\*\*[^*]+\*\*$/.test(parte)) { const b = document.createElement('b'); mdInline(b, parte.slice(2, -2)); el.append(b); }
     else if (/^`[^`]+`$/.test(parte)) el.append(elD('code', 'md-code', parte.slice(1, -1)));
     else if ((m = parte.match(/^\[([^\]]+)\]\(([^)]*)\)$/))) { if (/^https?:\/\//i.test(m[2])) { const a = elD('a', '', m[1]); a.href = paraMapa(m[2]); a.target = '_blank'; a.rel = 'noopener'; el.append(a); } else el.append(document.createTextNode(m[1])); }
-    else if (/^\*[^*]+\*$/.test(parte)) { const i = document.createElement('i'); i.textContent = parte.slice(1, -1); el.append(i); }
+    else if (/^\*[^*]+\*$/.test(parte)) { const i = document.createElement('i'); mdInline(i, parte.slice(1, -1)); el.append(i); }
     else el.append(document.createTextNode(parte.replace(/\*\*/g, '')));
   });
 }
@@ -11226,8 +11227,9 @@ function abreDocMarca(m) {
     const nova = t => { const e = (t.match(EMO) || [])[1] || ''; atual = { titulo: t.replace(EMO, ''), emo: e, blocos: [] }; secs.push(atual); };
     const L = md.split(/\r?\n/); let i = 0;
     const solta = l => !l.trim() || /^\s*(#{1,6} |[-*+] |\d+[.)] |>|\||<!--|```|(-{3,}|\*{3,}|_{3,})\s*$)/.test(l) || /^\*\*(`|[^*:]{1,48}(:\*\*|\*\*:))/.test(l);   // começo de bloco: não é continuação
-    const segue = () => { let x = L[i++]; while (i < L.length && !/ {2}$/.test(L[i - 1]) && !solta(L[i])) x += ' ' + L[i++].trim(); return x; };   // v884: linha quebrada no meio da frase no arquivo continua a mesma frase na tela (dois espaços no fim = quebra de propósito)
-    const juntaL = r => r.reduce((o, l, k) => { if (k && l.trim() && r[k - 1].trim() && !/ {2}$/.test(r[k - 1]) && !solta(l)) o[o.length - 1] += ' ' + l.trim(); else o.push(l); return o; }, []);
+    let dentro = false; const cerca = L.map(l => { const m = /^\s*```/.test(l), r = dentro || m; if (m) dentro = !dentro; return r; });   // bloco ``` fica linha a linha
+    const segue = () => { let x = L[i++]; while (i < L.length && !/ {2}$/.test(L[i - 1]) && !solta(L[i]) && !cerca[i - 1] && !cerca[i]) x += ' ' + L[i++].trim(); return x; };   // v884: linha quebrada no meio da frase no arquivo continua a mesma frase na tela (dois espaços no fim = quebra de propósito)
+    const juntaL = r => { let d = false; return r.reduce((o, l, k) => { const em = d, cf = /^\s*```/; if (cf.test(l)) d = !d; if (k && !em && !cf.test(r[k - 1]) && l.trim() && r[k - 1].trim() && !/ {2}$/.test(r[k - 1]) && !solta(l)) o[o.length - 1] += ' ' + l.trim(); else o.push(l); return o; }, []); };
     while (i < L.length) {
       const l = L[i];
       if (/^\s*<!--/.test(l) || /^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(l) || /^\s*$/.test(l)) { i++; continue; }
