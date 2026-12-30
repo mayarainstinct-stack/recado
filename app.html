@@ -4507,7 +4507,7 @@ new MutationObserver(() => passoCamada()).observe(document.body, { childList: tr
 new MutationObserver(() => passoCamada()).observe(painel, { attributes: true, attributeFilter: ['hidden'] });
 document.getElementById('p-anotar').onclick = () => { const caminho = pilha.map(p => p[0]).filter((x, i) => !(i === 0 && x === 'Menu')).join(' > ') || pTit.textContent; const dest = destinoNota(); recadoPop(caminho, nomeRobo(dest), (GRUPO[dest] || {}).cor); };   // o lápis vale em toda tela filha, com o caminho (ex.: Saúde > Perguntas pro médico); no Trabalho vai pra caixas/trabalho.md
 { let bx = null, by = 0;   // arrastar da borda esquerda pra direita = voltar, igual o iPhone
-  painel.addEventListener('touchstart', e => { const t = e.touches[0]; bx = t.clientX < 28 ? t.clientX : null; by = t.clientY; }, { passive: true });
+  painel.addEventListener('touchstart', e => { const t = e.touches[0]; bx = t.clientX < 28 && !(e.target.closest && e.target.closest('.dp-nav')) ? t.clientX : null; by = t.clientY; }, { passive: true });
   painel.addEventListener('touchend', e => { if (bx === null) return; const t = e.changedTouches[0], dx = t.clientX - bx, dy = t.clientY - by; bx = null; if (dx > 70 && Math.abs(dy) < dx * .7) setTimeout(() => { if (Date.now() - ultimoPop > 600 && !painel.hidden) document.getElementById('p-voltar').click(); }, 350); }, { passive: true }); }   // o iPhone também volta sozinho no deslize da borda: os dois juntos voltavam 2 telas e caíam no menu do Trabalho (May, 10/11/2026: "não pode acontecer de jeito nenhum"); só volta por aqui se o do iPhone não voltou
 document.getElementById('p-voltar').onclick = document.getElementById('p-voltar-baixo').onclick = () => { if (history.state && history.state.painel) history.back(); else { pilha.pop(); if (pilha.length) desenhaTela(); else { fechaPainel(); fechouPainel(); } } };
 // ---- Dados da conversa (tocar no nome ou na foto lá em cima): foto, quem participa e tudo que já foi mandado nela
@@ -5169,21 +5169,23 @@ function dpRede(pcs) {
   cx.append(elD('p', 'dp-nota', vel.length ? 'Última velocidade medida: ' + vel.map(p => p.id + ' ' + dpN(p.med.rede.download_mbps) + ' Mbps (' + dpDiaTxt(p.med.medido) + ')').join(' · ') : 'Velocidade da internet: ainda não medida.'));
   return cx;
 }
+const dpContAlertas = cn => [['Críticos', cn.critico, cn.critico ? 'ruim' : 'ok'], ['Atenção', cn.atencao, cn.atencao ? 'nada' : 'ok'], ['Normais', cn.normal, 'ok']];
+const dpConts = lista => lista.map(([t, n, k]) => { const x = elD('div', 'dp-cont'); x.dataset.tom = k; x.append(elD('b', '', String(n)), elD('span', '', t)); return x; });
 function dpVisao(pcs, dados) {
   const w = elD('div', 'dp-visao'), g = elD('div', 'dp-grade');
   pcs.forEach(p => g.append(dpCartaoPc(p))); w.append(g);
   w.append(elD('p', 'dp-nota', 'Cada valor traz a data da medição. Valor antigo nunca é mostrado como tempo real.'));
   const linha = elD('div', 'dp-linha'), col = (k, ...n) => { const c = elD('div', 'dp-col dp-col-' + k); c.append(...n); linha.append(c); };   // v888: no PC, armazenamento, alertas e rede lado a lado logo abaixo dos cartões
-  col('rede', dpSecao('Rede', 'resposta e perda de cada computador'), dpRede(pcs));
+  col('arm', dpSecao('Armazenamento', 'espaço livre em cada computador'), dpArmazenaTodos(pcs));
   const ca = elD('div', 'dp-cx'), ativos = dados.al.alertas.slice(0, 6), cn = dados.al.cont, res = elD('div', 'dp-conts dp-vg-cont');
-  [['Críticos', cn.critico, cn.critico ? 'ruim' : 'ok'], ['Atenção', cn.atencao, cn.atencao ? 'nada' : 'ok'], ['Normais', cn.normal, 'ok']].forEach(([t, n, k]) => { const x = elD('div', 'dp-cont'); x.dataset.tom = k; x.append(elD('b', '', String(n)), elD('span', '', t)); res.append(x); });
+  res.append(...dpConts(dpContAlertas(cn)));
   ca.append(res);
   if (!ativos.length) ca.append(elD('p', 'dp-vazio', dados.al.cont.normal ? 'Nenhum alerta ativo: os itens medidos estão normais.' : 'Nenhum alerta ativo. Não há medição recente para avaliar.'));
   ativos.forEach(a => { const l = elD('div', 'dp-alerta'); l.dataset.tom = a.nivel === 'critico' ? 'ruim' : 'atencao'; l.append(dpTag(a.p), elD('span', 'dp-lin-t', DP_NIVEL[a.nivel][0] + ': ' + a.titulo), elD('small', '', maiusc(a.quando))); ca.append(l); });
   if (dados.al.alertas.length > ativos.length) ca.append(elD('p', 'dp-nota', 'Mostrando ' + ativos.length + ' de ' + dados.al.alertas.length + ' alertas.'));
   { const b = elD('button', 'dp-btn dp-btn-sec', 'Ver todos os alertas'); b.type = 'button'; b.onclick = () => { dpArea = 'alert'; dpDesenha(); }; ca.append(b); }
   col('alertas', dpSecao('Alertas', 'o que pede ação agora, pelos limites das Configurações'), ca);
-  col('arm', dpSecao('Armazenamento', 'espaço livre em cada computador'), dpArmazenaTodos(pcs));
+  col('rede', dpSecao('Rede', 'resposta e perda de cada computador'), dpRede(pcs));
   w.append(linha);
   w.append(dpSecao('Histórico resumido', 'dias guardados de cada computador'));
   const ch = elD('div', 'dp-cx'); let ha = 0;
@@ -5197,18 +5199,23 @@ function dpVisao(pcs, dados) {
   btn('Gerar relatório geral', () => dpRelatorio(null));
   w.append(ac); return w;
 }
-function dpDisco(m) {
+const dpVolMede = v => dpVolOk(v) && typeof v.livre_gb === 'number';
+function dpVolIndisp(p, v, nome) {   // unidade sem tamanho ou sem espaço livre: a linha que diz o motivo (null = tem os dois)
+  if (dpVolMede(v)) return null;
+  const l = elD('div', 'dp-vol'); l.append(elD('b', '', nome), elD('span', '', !dpVolOk(v) ? 'Indisponível: ' + dpNT(p, ['total_gb'], 'o Windows não informou o tamanho desta unidade na hora da medição') : 'Tamanho de ' + dpN(v.total_gb) + ' GB. Espaço livre: Indisponível, ' + dpNT(p, ['livre_gb'], 'o Windows não informou o espaço livre desta unidade na hora da medição'))); return l;
+}
+function dpDisco(p, vols) {
   const w = elD('div', 'dp-discos');
-  (m.volumes || []).filter(v => dpVolOk(v) && typeof v.livre_gb === 'number').forEach(v => { const f = v.livre_gb / v.total_gb, l = elD('div', 'dp-vol'); l.append(elD('b', '', dpLetra(v) + (v.tipo && v.tipo !== 'Unspecified' ? ' ' + v.tipo : '')), elD('span', '', dpN(v.livre_gb) + ' GB livres de ' + dpN(v.total_gb) + ' GB'), dpBarra((1 - f) * 100, v.livre_gb < 10 || f < .05 ? 'ruim' : v.livre_gb < 30 || f < .15 ? 'atencao' : 'ok')); w.append(l); });
+  vols.forEach(v => { const nome = dpLetra(v) + (v.tipo && v.tipo !== 'Unspecified' ? ' ' + v.tipo : ''), ind = dpVolIndisp(p, v, nome); if (ind) { w.append(ind); return; } const f = v.livre_gb / v.total_gb, l = elD('div', 'dp-vol'); l.append(elD('b', '', nome), elD('span', '', dpN(v.livre_gb) + ' GB livres de ' + dpN(v.total_gb) + ' GB'), dpBarra((1 - f) * 100, v.livre_gb < 10 || f < .05 ? 'ruim' : v.livre_gb < 30 || f < .15 ? 'atencao' : 'ok')); w.append(l); });
   return w;
 }
 function dpArmazenaTodos(pcs) {   // v888 (#470): discos de cada computador na Visão geral do PC; só o que a medição trouxe, com a data dela
   const cx = elD('div', 'dp-cx');
   pcs.forEach(p => {
     const b = elD('div', 'dp-arm'), m = p.med; b.dataset.pc = p.id; const top = elD('div', 'dp-arm-t'); top.append(dpTag(p)); b.append(top);
-    let vols = (m && m.volumes || []).filter(v => dpVolOk(v) && typeof v.livre_gb === 'number');
-    if (!vols.length && m && m.disco_c_total_gb && m.disco_c_livre_gb != null) vols = [{ letra: 'C:', livre_gb: m.disco_c_livre_gb, total_gb: m.disco_c_total_gb }];
-    if (vols.length) { top.append(elD('small', '', 'Medido ' + dpDiaTxt(m.medido))); b.append(dpDisco({ volumes: vols })); }
+    let vols = (m && m.volumes || []).filter(Boolean);
+    if (!vols.some(dpVolMede) && m && m.disco_c_total_gb && m.disco_c_livre_gb != null) vols = [{ letra: 'C:', livre_gb: m.disco_c_livre_gb, total_gb: m.disco_c_total_gb }, ...vols.filter(v => dpLetra(v) !== 'C:')];   // sem nenhuma unidade medida, o C: vem do resumo da medição
+    if (vols.length) { top.append(elD('small', '', 'Medido ' + dpDiaTxt(m.medido))); b.append(dpDisco(p, vols)); }
     else b.append(elD('p', 'dp-nota', 'Indisponível: ' + (m ? dpNT(p, ['disco_c_livre_gb', 'disco_c_total_gb', 'total_gb', 'livre_gb'], 'a medição não trouxe o espaço dos discos') : p.medBad || p.conflito || p.tMed || p.ruimMed ? dpMotivoArq(p, 'med') : 'nenhuma medição recebida') + '.'));
     cx.append(b);
   });
@@ -5321,8 +5328,7 @@ function dpArmazenamento(p, dados) {
   const alertas = [], lista = elD('div', 'dp-discos');
   vols.forEach(v => {
     const l = elD('div', 'dp-vol'), nome = dpLetra(v) + (v.tipo && v.tipo !== 'Unspecified' ? ' ' + v.tipo : '') + (v.disco ? ' · ' + v.disco : '');
-    if (!dpVolOk(v)) { l.append(elD('b', '', nome), elD('span', '', 'Indisponível: ' + dpNT(p, ['total_gb'], 'o Windows não informou o tamanho desta unidade na hora da medição'))); lista.append(l); return; }
-    if (typeof v.livre_gb !== 'number') { l.append(elD('b', '', nome), elD('span', '', 'Tamanho de ' + dpN(v.total_gb) + ' GB. Espaço livre: Indisponível, ' + dpNT(p, ['livre_gb'], 'o Windows não informou o espaço livre desta unidade na hora da medição'))); lista.append(l); return; }
+    const ind = dpVolIndisp(p, v, nome); if (ind) { lista.append(ind); return; }
     const f = v.livre_gb / v.total_gb, tom = v.livre_gb < 10 || f < .05 ? 'ruim' : v.livre_gb < 30 || f < .15 ? 'atencao' : 'ok';
     l.append(elD('b', '', nome), elD('span', '', dpN(v.total_gb - v.livre_gb) + ' GB ocupados · ' + dpN(v.livre_gb) + ' GB livres de ' + dpN(v.total_gb) + ' GB'), dpBarra((1 - f) * 100, tom)); lista.append(l);
     if (tom !== 'ok') alertas.push({ tom, t: 'Pouco espaço na unidade ' + dpLetra(v).replace(':', '') + ': só ' + dpN(v.livre_gb) + ' GB livres de ' + dpN(v.total_gb) + ' GB.' });
@@ -6430,6 +6436,7 @@ const dpNavBorda = n => { const sobra = n.scrollWidth - n.clientWidth; n.classLi
 function dpNavMostra(r) {   // traz a área aberta para dentro da linha (sem mexer se ela já está inteira à vista)
   const n = r && r.nav; if (!n || !n.clientWidth) return; const b = n.querySelector('.on'); if (!b) return; r.navArea = dpArea;
   if (b.offsetLeft - 32 < n.scrollLeft || b.offsetLeft + b.offsetWidth + 32 > n.scrollLeft + n.clientWidth) n.scrollLeft = b.offsetLeft - (n.clientWidth - b.offsetWidth) / 2;
+  if (n.scrollHeight > n.clientHeight + 1 && (b.offsetTop < n.scrollTop || b.offsetTop + b.offsetHeight > n.scrollTop + n.clientHeight)) n.scrollTop = b.offsetTop - (n.clientHeight - b.offsetHeight) / 2;   // no PC em janela baixa o menu rola de cima a baixo
   dpNavBorda(n);
 }
 function dpDesenha(fundo) {   // fundo: ninguém tocou em nada (chegou leitura): não sobe a tela nem fecha o que está aberto
@@ -6445,8 +6452,8 @@ function dpDesenha(fundo) {   // fundo: ninguém tocou em nada (chegou leitura):
     r.main.replaceChildren(dpArea === 'conx' ? dpConexao([]) : v); r.main.dataset.area = dpArea; return;
   }
   const pcs = d.pcs, emDia = pcs.filter(p => p.selo === 'dia' && p.med).length, prob = new Set(d.al.alertas.filter(a => a.nivel !== 'normal').map(a => a.p.id)).size, ult = Math.max(0, ...pcs.map(dpTsMed)), ultU = Math.max(0, ...pcs.map(dpTsUso));
-  const cn = d.al.cont, cont = dpArea === 'alert' ? [['Críticos', cn.critico, cn.critico ? 'ruim' : 'ok'], ['Atenção', cn.atencao, cn.atencao ? 'nada' : 'ok'], ['Normais', cn.normal, 'ok']] : [['Cadastrados', d.cadastrados, ''], ['Medição em dia', emDia, emDia ? 'ok' : 'nada'], ['Com alertas', prob, prob ? 'ruim' : 'ok']];
-  r.cont.replaceChildren(...cont.map(([t, n, k]) => { const x = elD('div', 'dp-cont'); x.dataset.tom = k; x.append(elD('b', '', String(n)), elD('span', '', t)); return x; }));
+  const cn = d.al.cont, cont = dpArea === 'alert' ? dpContAlertas(cn) : [['Cadastrados', d.cadastrados, ''], ['Medição em dia', emDia, emDia ? 'ok' : 'nada'], ['Com alertas', prob, prob ? 'ruim' : 'ok']];
+  r.cont.replaceChildren(...dpConts(cont));
   r.cont.dataset.area = dpArea; r.sub.textContent = ult ? 'Última medição: ' + dpQ(ult) + (ultU > ult ? ' · Última coleta contínua: ' + dpQ(ultU) : '') : ultU ? 'Nenhuma medição recebida; última coleta contínua: ' + dpQ(ultU) : 'Nenhuma medição recebida ainda';
   const ed = document.activeElement; if (dpArea === 'conf' && r.main.dataset.area === 'conf' && ed && r.main.contains(ed) && /^(INPUT|SELECT)$/.test(ed.tagName)) return;   // não refaz o formulário debaixo de quem está digitando
   const mesma = fundo === true && r.main.dataset.area === dpArea;
