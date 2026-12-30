@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-30.881">
+<meta name="app-versao" content="2026-12-30.882">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <title>Recados</title>
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -20,7 +20,7 @@
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
 <script>if (location.hash === '#diagnostico') document.documentElement.classList.add('abre-diag');</script><!-- #469: veio da Máquinas: pinta escuro desde o 1º quadro, sem o fundo claro do app enquanto o script carrega -->
-<link rel="stylesheet" href="base.css?v=2026-12-30.881"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-30.882"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -2281,24 +2281,31 @@ async function semanaTrabalho() {   // Geral e Trabalho mostram o MESMO anel: é
   if (FILE === TRAB.arq) { const ok = lista.filter(Boolean); if (ok.length) { mostraSemana(ok); return; } }
   try { const r = await api('https://api.github.com/repos/' + REPO + '/contents/casa/online/online-lyra.json?ref=online', RAW); if (!r.ok) throw erroDe(r.status, { gh: r.gh }); if (FILE === TRAB.arq) mostraSemana([{ chave: 'lyra', ...JSON.parse(await r.text()) }]); } catch (e) { if (FILE === TRAB.arq) anelSemDado(); }
 }
-// Online pela HORA DA ÚLTIMA RESPOSTA do robô na Geral, não pelo heartbeat (May 27/11: o heartbeat mostra online robô que não responde); sem resposta no arquivo carregado, cai no heartbeat
-const RESP_GERAL = {}, RESP_ISO = new Set(), SEM_ACENTO = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();   // RESP_GERAL[chave] = ms da última resposta; RESP_ISO = os carimbos que vieram de resposta (janela de 15 min)
+// Online pelo sinal mais novo entre a última resposta na Geral e o heartbeat (v882: só pela resposta, robô trabalhando calado há 15 min aparecia offline e o selo dizia "0 bots online", May 23/12).
+// Robô que ela chamou (@nome ou @todos) e não respondeu em 15 min fica só com a hora da resposta: batimento de quem não responde não conta (May 27/11)
+const RESP_GERAL = {}, CHAMADO_GERAL = {}, RESP_ISO = new Set(), SEM_ACENTO = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();   // RESP_GERAL[chave] = ms da última resposta; RESP_ISO = os carimbos que vieram de resposta (janela de 15 min)
 function respostasGeral(md) {   // "  ↳ Hermes (hóspede, PC1) [27/11/2026 16:15]: texto" -> última data/hora por robô; ignora status automático
-  const novo = {};
+  const novo = {}, chamado = {};
   String(md || '').split(/\r?\n/).forEach(l => {
+    const c = l.match(/^- \[(\d\d)\/(\d\d)\/(\d{4}) (\d\d):(\d\d)\]\s*(.*)$/);   // linha dela não traz nome; a dos robôs é "Lyra: …"
+    if (c && !/^(lyra|orfeu|nyx|vega|hermes|sigma)\b[^:@]{0,40}:/i.test(c[6])) {
+      const quando = Date.parse(c[3] + '-' + c[2] + '-' + c[1] + 'T' + c[4] + ':' + c[5]);
+      if (isFinite(quando)) (SEM_ACENTO(c[6].replace(/⟪[^⟫]*⟫/g, '')).match(/@[a-z]+/g) || []).forEach(a => { (chamado[a.slice(1)] = chamado[a.slice(1)] || []).push(quando); });
+    }
     const m = l.match(/^\s*(?:↳|->)\s*([^\s(\[:]+)[^\[\n]*?\[(\d\d)\/(\d\d)\/(\d{4}) (\d\d):(\d\d)\]:\s*(.*)$/);
     if (!m || /^(entrou no PC|saiu do modo leve|trava em|trava solta)/i.test(m[7].trim())) return;
     const k = SEM_ACENTO(m[1]), t = Date.parse(m[4] + '-' + m[3] + '-' + m[2] + 'T' + m[5] + ':' + m[6]);
     if (isFinite(t) && !(novo[k] >= t)) novo[k] = t;
   });
-  Object.keys(RESP_GERAL).forEach(k => delete RESP_GERAL[k]); Object.assign(RESP_GERAL, novo);
+  Object.keys(RESP_GERAL).forEach(k => delete RESP_GERAL[k]); Object.assign(RESP_GERAL, novo); Object.keys(CHAMADO_GERAL).forEach(k => delete CHAMADO_GERAL[k]); Object.assign(CHAMADO_GERAL, chamado);
   aplicaRespGeral();
 }
-function aplicaRespGeral() {   // troca ultimaAtualizacao pela última resposta (guarda o heartbeat em _hb pra poder voltar)
+const semResposta = k => [...(CHAMADO_GERAL[k] || []), ...(CHAMADO_GERAL.todos || [])].filter(q => q > (RESP_GERAL[k] || 0) && Date.now() - q > 900000).sort((a, b) => a - b)[0] || 0;   // hora em que ela chamou, há mais de 15 min, e ele não falou nada depois (0 = nada pendente)
+function aplicaRespGeral() {   // ultimaAtualizacao = o sinal que vale (guarda o heartbeat em _hb pra poder voltar)
   onlineGrupoLista = onlineGrupoLista.map(p => {
     if (p.chave === 'may') return p;
-    const hb = '_hb' in p ? p._hb : p.ultimaAtualizacao, t = RESP_GERAL[SEM_ACENTO(p.chave)];
-    if (!t) return '_hb' in p ? { ...p, ultimaAtualizacao: hb } : p;
+    const hb = '_hb' in p ? p._hb : p.ultimaAtualizacao, k = SEM_ACENTO(p.chave), espera = semResposta(k), t = RESP_GERAL[k] || espera;   // sem nenhuma resposta no arquivo: vale a hora do chamado que ficou sem resposta
+    if (!t || (Date.parse(hb || '') > t && !espera && Date.now() - t > 900000)) return '_hb' in p ? { ...p, ultimaAtualizacao: hb } : p;
     const iso = new Date(t).toISOString(); RESP_ISO.add(iso);
     return { ...p, _hb: hb, ultimaAtualizacao: iso };
   });
