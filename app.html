@@ -6755,7 +6755,7 @@ async function edAbre(cfg) {
   // A ação acontece na tela ANTES do envio (May, 09/11/2026 21:47: "marcar primeiro e enviar depois ... se der errado volta"):
   // aplica na memória e devolve na hora; o envio vai numa fila (um por vez, na ordem); se falhar, a tela volta a como estava antes
   // dessa ação (as seguintes da fila não são enviadas) e m.aoMudar() repinta.
-  let fila = Promise.resolve(), desfeito = null, pend = 0; const barrados = new Set();   // v877: lançamentos que não entraram porque o arquivo já tinha o mesmo
+  let fila = Promise.resolve(), desfeito = null, pend = 0; const barrados = new Set(), repostos = new Map();   // v877: lançamentos que não entraram porque o arquivo já tinha o mesmo
   // lista mais nova do arquivo pra dentro da tela; com envio ainda na fila só acrescenta o que falta (o que ela acabou de tocar não volta)
   m.traz = (novos, naFila = 0) => { const xs = (novos || []).map(x => ({ ...x })); if (pend <= naFila) m.itens.splice(0, m.itens.length, ...xs); else { m.itens.splice(0, m.itens.length, ...m.itens.filter(x => !barrados.has(x.id))); xs.forEach(x => { if (!m.itens.some(y => y.id === x.id)) m.itens.push(x); }); } };
   m.op = (op, msg) => {
@@ -6767,11 +6767,11 @@ async function edAbre(cfg) {
       if (op.id && barrados.has(op.id)) return true;   // Desfazer de um lançamento que não entrou: não há o que desfazer no arquivo
       let ja = null, lido = null;
       let ok = false; try { ok = await gravaJson(alvo, d => { d[lista] = d[lista] || []; ja = op.jaTem && !(op.item && d[lista].some(y => y.id === op.item.id)) ? op.jaTem(d) : null; lido = d; if (ja) return; if (edAplica(d[lista], op, !!cfg.edicoes) === false) throw { sumiu: true }; }, msg || 'Edição pelo app', { itens: [] }); } catch (e) {}
-      if (ok && ja) { if (op.item) barrados.add(op.item.id); m.traz(lido[lista], 1); try { if (m.aoMudar) m.aoMudar(); if (op.aoJaTem) op.aoJaTem(ja); } catch (e) { registraErro('já estava no arquivo', e); } return true; }
-      if (!ok) { desfeito = antes; m.itens.splice(0, m.itens.length, ...antes.filter(x => !barrados.has(x.id))); document.querySelector('.ed-faixa')?.remove(); showNote(msgGrava('guardar') + ' Voltou como estava.', true); if (m.aoMudar) try { m.aoMudar(); } catch (e) {} }
+      if (ok && ja) { if (op.item) barrados.add(op.item.id); else if (op.id) { const f = lido[lista].find(y => y.id === op.id), i = m.itens.findIndex(y => y.id === op.id); if (f && i >= 0) { m.itens[i] = { ...f }; repostos.set(op.id, f); } } m.traz(lido[lista], 1); try { if (m.aoMudar) m.aoMudar(); if (op.aoJaTem) op.aoJaTem(ja); } catch (e) { registraErro('já estava no arquivo', e); } return true; }
+      if (!ok) { desfeito = antes; m.itens.splice(0, m.itens.length, ...antes.filter(x => !barrados.has(x.id)).map(x => repostos.has(x.id) ? { ...repostos.get(x.id) } : x)); document.querySelector('.ed-faixa')?.remove(); showNote(msgGrava('guardar') + ' Voltou como estava.', true); if (m.aoMudar) try { m.aoMudar(); } catch (e) {} }
       return !!ok;
     });
-    fila = envio.then(() => { gravandoN--; if (--pend === 0) desfeito = null; });
+    fila = envio.then(() => { gravandoN--; if (--pend === 0) { desfeito = null; repostos.clear(); } });   // repostos: operação sem item que o arquivo barrou; vale só enquanto há toque na fila que guardou a cópia de antes
     // R6 B3: formulário já fechado não recolhe o toque dela em outra tela; o envio dele, que vem depois da rede (sem toque), continua recolhido
     m.enviando = fila; m.envio = envio; if (edColhe && !(edColhe.fechado && typeof window !== 'undefined' && window.event && window.event.type === 'click')) edColhe.push(envio);   // A3: toque de marcar/apagar continua na hora; só o formulário espera o envio
     return Promise.resolve(true);
@@ -9173,6 +9173,14 @@ function finJaPago(d, item) {
   const total = finNum(c.total) || finNum(c.valor); if (total > 0 && vivos.reduce((n, g) => n + finNum(g.valor_feito), 0) >= total - 0.005) return vivos[vivos.length - 1];
   return (finNum(c.dia) && vivos.find(g => mesDe(g) === mesDe(item) && Math.abs(finNum(g.valor_feito) - finNum(item.valor_feito)) < 0.005)) || null;
 }
+// v878: o Desfazer do "Desmarcado" (g = o pagamento que voltaria; havia = os que a tela já tinha). Fixa e entrada: a regra de sempre, só com os novos. Com total: um novo no mesmo mês, de qualquer valor, já tomou o lugar dele; ou a soma de todos com ele passaria do total.
+function finJaVoltou(d, g, havia) {
+  const vivos = (d.pagamentos || []).filter(y => y.conta === g.conta && y.id !== g.id && !y.apagado && y.feito), novos = vivos.filter(y => !havia.has(y.id)); if (!novos.length) return null;
+  const c = (d.contas || []).find(y => y.id === g.conta); if (!c) return null;
+  if (/^(fixa|entrada)$/.test(c.tipo)) return finJaPago({ ...d, pagamentos: novos }, g);
+  const mesDe = y => y.mes || finChaveDe(y.feito), total = finNum(c.total) || finNum(c.valor), soma = vivos.reduce((n, y) => n + finNum(y.valor_feito), 0) + finNum(g.valor_feito);
+  return novos.filter(y => mesDe(y) === mesDe(g)).pop() || (total > 0 && soma > total + 0.005 ? novos[novos.length - 1] : null);
+}
 // v878: a parcela do detalhe de quem te deve. O detalhe pode ficar aberto atrás do lembrete, com a lista velha: só barra o que entrou no arquivo DEPOIS que ele abriu (mesmo mês e valor, ou a parcela subiu); o que ela já via na tela nunca barra (atrasada de novembro paga em dezembro não trava a de dezembro).
 function finJaParcela(d, item, ent, x, hoje) {
   const vistos = new Set(ent.pagamentos.map(y => y.appId).filter(Boolean)), vivos = (d.pagamentos || []).filter(g => g.conta === item.conta && g.id !== item.id && !g.apagado && g.feito), novos = vivos.filter(g => !vistos.has(g.id)); if (!novos.length) return null;
@@ -9249,7 +9257,7 @@ function abreFinancas(m) {
       if (it.pago) {
         const id = it.pago.appId, havia = new Set(Ep.itens.map(y => y.id)); if (!(await Ep.apaga(id, true))) return; repinta();
         // v878: se o "Sim" do lembrete lançou outro nesse meio tempo, o Desfazer não traz o antigo de volta (ficariam dois)
-        const outro = d => { const g = (d.pagamentos || []).find(y => y.id === id); return g ? finJaPago({ ...d, pagamentos: d.pagamentos.filter(y => !havia.has(y.id)) }, g) : null; };
+        const outro = d => { const g = (d.pagamentos || []).find(y => y.id === id); return g ? finJaVoltou(d, g, havia) : null; };
         edFaixaDesfazer('Desmarcado', async () => { await Ep.op({ tipo: 'apaga', id, on: false, quando: edAgora(), jaTem: outro, aoJaTem: ja => showNote(finJaTxt(it.nome, it.lado, ja)) }, 'Apagado desfeito pelo app'); repinta(); }); return;
       }
       const g = { id: edNovoId(it.id), conta: it.id, mes: it.mes || finChave(mesAt), ...(it.venc ? { data: it.venc } : {}), feito: edAgora(), valor_feito: it.valor, forma: (Ec.itens.find(y => y.id === it.id) || {}).forma_padrao || '', criado: edAgora() }, fxt = (it.lado === 'receber' ? 'Recebido: ' : 'Pago: ') + it.nome + ' · ' + reaisFin(it.valor);
@@ -12679,6 +12687,7 @@ function paraMapa(u) {
     const l = new URL(u), h = l.hostname.toLowerCase(); if (!/^maps\.google\.com(\.[a-z]{2})?$/.test(h) && !(/^(www\.)?google\.com(\.[a-z]{2})?$/.test(h) && /^\/maps(\/|$)/.test(l.pathname))) return u;
     const q = l.searchParams, a = new URLSearchParams(), sai = () => 'https://maps.apple.com/?' + String(a).replace(/\+/g, '%20'), cam = l.pathname.replace(/^\/maps/, '').split('/').map(x => { try { return decodeURIComponent(x.replace(/\+/g, ' ')); } catch (e) { return x; } });
     const modo = { walking: 'w', w: 'w', driving: 'd', d: 'd', transit: 'r', r: 'r' }[q.get('travelmode') || q.get('dirflg')], orig = q.get('origin') || q.get('saddr'), dest = q.get('destination') || q.get('daddr');
+    if (q.get('waypoints')) return u;   // v878: parada no meio, a Apple perderia
     if (dest) { if (orig) a.set('saddr', orig); a.set('daddr', dest); if (modo) a.set('dirflg', modo); return sai(); }
     if (q.get('q') && /^place_id:/.test(q.get('q'))) return u;   // v878: código de lugar que só o Google entende
     if (cam[1] === 'dir') { const k = cam.slice(2), f = k.findIndex(x => /^(@|data=|am=)/.test(x)), ps = f < 0 ? k : k.slice(0, f); while (ps.length > 1 && !ps[ps.length - 1]) ps.pop(); if (ps.length === 2 && ps[1]) { if (ps[0]) a.set('saddr', ps[0]); a.set('daddr', ps[1]); return sai(); } return u; }   // v878: /maps/dir/origem/destino; com parada no meio fica como veio (a Apple perderia a parada)
