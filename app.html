@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-29.875">
+<meta name="app-versao" content="2026-12-30.876">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <title>Recados</title>
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -20,7 +20,7 @@
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
 <script>if (location.hash === '#diagnostico') document.documentElement.classList.add('abre-diag');</script><!-- #469: veio da Máquinas: pinta escuro desde o 1º quadro, sem o fundo claro do app enquanto o script carrega -->
-<link rel="stylesheet" href="base.css?v=2026-12-29.875"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-30.876"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -6846,7 +6846,7 @@ function apagaNome(t) { t = String(t || '').replace(/\*\*/g, '').trim().split('\
 function edFormulario({ titulo, campos, v = {}, aoSalvar, aoApagar, rodape, apagarForte }) {   // apagarForte: texto do botão vermelho separado no fim (Finanças, Sigma 25/11); sem ele fica o link Apagar
   // v866: abre pelo abrePopup (X, Esc, voltar, puxar pra baixo e a saída animada vêm de lá); o recado de "não guardado" continua dentro do formulário
   const ED_SOLTA_MS = 15000, ED_ESPERA = 'A internet está lenta, mas continuo guardando. Pode fechar: se não der, eu aviso e o que você escreveu volta.';
-  let avisoFalha = ''; let p, ov, card, aberta = false, pendente = false, solto = false, apagou = false, contou = false, minhaColhe = null;   // gravando há mais de ED_SOLTA_MS = solto: dá pra fechar (Guardar continua travado) e, se falhar, o formulário volta preenchido
+  let avisoFalha = '', avisoEm = 0; let p, ov, card, aberta = false, pendente = false, solto = false, apagou = false, contou = false, minhaColhe = null;   // gravando há mais de ED_SOLTA_MS = solto: dá pra fechar (Guardar continua travado) e, se falhar, o formulário volta preenchido
   const esperando = () => { erro.textContent = ED_ESPERA; erro.style.color = 'var(--fg)'; erro.hidden = false; erro.scrollIntoView({ block: 'center' }); };
   const limpa = () => Object.values(els).forEach(e => { if (e && e.previa) URL.revokeObjectURL(e.previa); });
   const avisa = motivo => { if (solto) return esperando(); erro.textContent = motivo === 'fora' ? 'Pra sair sem guardar, toca no X.' : 'O que você escreveu não foi guardado. Toca no X de novo pra descartar.'; erro.hidden = false; erro.scrollIntoView({ block: 'center' }); };
@@ -6933,7 +6933,7 @@ function edFormulario({ titulo, campos, v = {}, aoSalvar, aoApagar, rodape, apag
       if (aberta) { aponta(); return devolveConta(); }
       const fora = txt.replace(/ ?O que você (?:escreveu|digitou) continua aqui(?::[^.]*)?\./g, '');   // R6 B5: com o formulário fora da tela, "continua aqui" não é verdade
       if (apagou) { limpa(); devolveConta(); return showNote(fora, true); }   // fechou apagando o item: não reabre o formulário dele
-      showNote('“' + titulo + '” não foi guardado, o formulário volta preenchido. ' + fora, true);
+      showNote('“' + titulo + '” não foi guardado, o formulário volta preenchido. ' + fora, true); avisoFalha = note.textContent; avisoEm = note.em;
       quandoLivre(() => { abre(); devolveConta(); aponta(); erro.scrollIntoView({ block: 'center' }); });
     };
     for (const [nome, f] of umaFoto) { try { ok.disabled = true; ok.textContent = 'Subindo a foto…'; out[nome] = await edSobeFoto(f); els[nome].dataset.atual = out[nome]; els[nome].value = ''; } catch (er) { return falhou(msgCatch('foto do formulário', er, 'subir a foto') + ' O que você digitou continua aqui.'); } }   // como as fotos: sobe só depois de tudo validado (antes, campo faltando depois da subida deixava o Guardar travado em "Subindo a foto…")
@@ -6942,8 +6942,8 @@ function edFormulario({ titulo, campos, v = {}, aoSalvar, aoApagar, rodape, apag
     const antes = edFormulario.vez; let passa; const minha = edFormulario.vez = new Promise(r => { passa = r; }); if (antes) await antes;   // um aoSalvar por vez: com o 1º fechado e ainda indo, o 2º não toma o lugar dele no edColhe
     const colhe = edColhe = minhaColhe = [], iniG = Date.now();
     try { try { await aoSalvar(out); } finally { if (edColhe === colhe) edColhe = null; passa(); if (edFormulario.vez === minha) edFormulario.vez = null; } if (colhe.length && !(await Promise.all(colhe)).every(Boolean)) throw { avisa: msgGrava('guardar') + ' O que você escreveu continua aqui.' }; }   // A3: espera a gravação de verdade (antes fechava na hora e, se falhasse, o texto sumia)
-    catch (er) { falhou(er && er.avisa ? er.avisa : msgErro(er || {}, 'guardar'), er && er.campo); if (!note.hidden && note.em >= iniG && /\berr\b/.test(note.className)) avisoFalha = note.textContent; return; }   // v811: falha de gravação fica no formulário, com o motivo (sem internet, chave vencida...), e os dados digitados não se perdem
-    if (avisoFalha && !note.hidden && note.textContent === avisoFalha) showNote(''); avisoFalha = '';   // v876: gravou na 2ª vez: o "Não foi possível guardar" da 1ª tentativa sai junto (ficava na tela dizendo que não gravou)
+    catch (er) { falhou(er && er.avisa ? er.avisa : msgErro(er || {}, 'guardar'), er && er.campo); if (!note.hidden && note.em >= iniG && /\berr\b/.test(note.className)) { avisoFalha = note.textContent; avisoEm = note.em; } return; }   // v811: falha de gravação fica no formulário, com o motivo (sem internet, chave vencida...), e os dados digitados não se perdem
+    if (avisoFalha && !note.hidden && note.textContent === avisoFalha && note.em === avisoEm) showNote(''); avisoFalha = '';   // v876: gravou na 2ª vez: o "Não foi possível guardar" da 1ª tentativa sai junto (ficava na tela dizendo que não gravou); note.em: só a faixa desta falha, não uma igual e mais nova de outra gravação
     acabou(); devolveConta(); if (aberta) fecha(); else limpa();
   };
   card.append(form); aberto = retrato();   // M5: como o formulário abriu (depois de preencher os campos)
