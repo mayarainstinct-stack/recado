@@ -2283,17 +2283,18 @@ async function semanaTrabalho() {   // Geral e Trabalho mostram o MESMO anel: é
 }
 // Online pelo sinal mais novo entre a última resposta na Geral e o heartbeat (v882: só pela resposta, robô trabalhando calado há 15 min aparecia offline e o selo dizia "0 bots online", May 23/12).
 // Robô que ela chamou (@nome ou @todos) e não respondeu em 15 min fica só com a hora da resposta: batimento de quem não responde não conta (May 27/11)
-const RESP_GERAL = {}, CHAMADO_GERAL = {}, RESP_ISO = new Set(), SEM_ACENTO = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();   // RESP_GERAL[chave] = ms da última resposta; RESP_ISO = os carimbos que vieram de resposta (janela de 15 min)
+const RESP_GERAL = {}, CHAMADO_GERAL = {}, RESP_ISO = new Set(), STATUS_AUTO = /^(entrou no PC|saiu do modo leve|trava em|trava solta)/i, SEM_ACENTO = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();   // RESP_GERAL[chave] = ms da última resposta; RESP_ISO = os carimbos que vieram de resposta (janela de 15 min)
 function respostasGeral(md) {   // "  ↳ Hermes (hóspede, PC1) [27/11/2026 16:15]: texto" -> última data/hora por robô; ignora status automático
   const novo = {}, chamado = {};
   String(md || '').split(/\r?\n/).forEach(l => {
     const c = l.match(/^- \[(\d\d)\/(\d\d)\/(\d{4}) (\d\d):(\d\d)\]\s*(.*)$/);   // linha dela não traz nome; a dos robôs é "Lyra: …"
-    if (c && !/^(lyra|orfeu|nyx|vega|hermes|sigma)\b[^:@]{0,40}:/i.test(c[6])) {
-      const quando = Date.parse(c[3] + '-' + c[2] + '-' + c[1] + 'T' + c[4] + ':' + c[5]);
-      if (isFinite(quando)) (SEM_ACENTO(c[6].replace(/⟪[^⟫]*⟫/g, '')).match(/@[a-z]+/g) || []).forEach(a => { (chamado[a.slice(1)] = chamado[a.slice(1)] || []).push(quando); });
+    if (c) {
+      const quando = Date.parse(c[3] + '-' + c[2] + '-' + c[1] + 'T' + c[4] + ':' + c[5]), dele = c[6].match(/^(lyra|orfeu|nyx|vega|hermes|sigma)\b[^:@]{0,40}:\s*(.*)$/i);
+      if (dele) { const k = dele[1].toLowerCase(); if (isFinite(quando) && !STATUS_AUTO.test(dele[2]) && !(novo[k] >= quando)) novo[k] = quando; }   // robô que escreve em linha própria também respondeu (a Lyra ficava offline com 25 linhas depois do chamado)
+      else if (isFinite(quando)) (SEM_ACENTO(c[6].replace(/⟪[^⟫]*⟫/g, '')).match(/@[a-z]+/g) || []).forEach(a => { (chamado[a.slice(1)] = chamado[a.slice(1)] || []).push(quando); });
     }
     const m = l.match(/^\s*(?:↳|->)\s*([^\s(\[:]+)[^\[\n]*?\[(\d\d)\/(\d\d)\/(\d{4}) (\d\d):(\d\d)\]:\s*(.*)$/);
-    if (!m || /^(entrou no PC|saiu do modo leve|trava em|trava solta)/i.test(m[7].trim())) return;
+    if (!m || STATUS_AUTO.test(m[7].trim())) return;
     const k = SEM_ACENTO(m[1]), t = Date.parse(m[4] + '-' + m[3] + '-' + m[2] + 'T' + m[5] + ':' + m[6]);
     if (isFinite(t) && !(novo[k] >= t)) novo[k] = t;
   });
@@ -9178,13 +9179,13 @@ function finParcelaAgora(c, vivos) {
   const parcela = finNum(c.valor) || (finNum(c.parcelas) ? Math.round(total / finNum(c.parcelas) * 100) / 100 : 0), sobra = 0.01 * (finNum(c.parcelas) || (parcela ? Math.round(total / parcela) : 0)) + 0.005;
   return { falta, parcela, sobra, valor: !parcela || falta - parcela < sobra ? falta : parcela };
 }
-// v882: a vez do lembrete que vale hoje. Conta parcelada lembra todo mês até quitar (May 30/12), sempre no dia do "lembrar em" (dia 31 cai no último dia do mês curto e volta ao 31 depois). Nada é gravado: a data sai da conta, e cada mês tem a sua marca. mes = o do vencimento mais perto do 1º lembrete
+// v882: a vez do lembrete que vale hoje. Conta parcelada lembra todo mês até quitar (May 30/12), sempre no dia do "lembrar em" (dia 31 cai no último dia do mês curto e volta ao 31 depois). Nada é gravado: a data sai da conta, e cada mês tem a sua marca. mes = o do vencimento no mês do 1º lembrete ou no seguinte, o mais perto; nunca o do mês passado (vence 25, lembra 6: lançava dezembro em janeiro)
 function finLemVez(c, hoje) {
   const q0 = finSoMes(c.lembrar_em) ? null : finData(c.lembrar_em); if (!q0 || q0 > hoje) return null;
   const a = finParcelaAgora(c, []), repete = !/^(fixa|entrada)$/.test(c.tipo) && a.parcela > 0 && a.falta - a.parcela >= a.sobra;
   const em = (n, dia) => new Date(q0.getFullYear(), q0.getMonth() + n, Math.min(dia, new Date(q0.getFullYear(), q0.getMonth() + n + 1, 0).getDate()));
   let n = 0; if (repete) { n = (hoje.getFullYear() - q0.getFullYear()) * 12 + hoje.getMonth() - q0.getMonth(); if (em(n, q0.getDate()) > hoje) n--; }
-  const q = em(n, q0.getDate()), pulo = finNum(c.dia) ? [0, -1, 1].sort((x, y) => Math.abs(em(x, finNum(c.dia)) - q0) - Math.abs(em(y, finNum(c.dia)) - q0))[0] : 0;   // pulo sai só da 1ª data: recalcular todo mês pularia um e repetiria outro
+  const q = em(n, q0.getDate()), pulo = finNum(c.dia) ? [0, 1].sort((x, y) => Math.abs(em(x, finNum(c.dia)) - q0) - Math.abs(em(y, finNum(c.dia)) - q0))[0] : 0;   // pulo sai só da 1ª data: recalcular todo mês pularia um e repetiria outro
   return { q, repete, chave: c.id + '|' + (n ? finIsoD(q) : c.lembrar_em), mes: finChave(em(n + pulo, 1)) };
 }
 // v881: o valor guardado na fila do aparelho pode ser velho (a v879 guardava o total, ou ela pagou parte por fora): no Sim vale o que a conta diz no arquivo relido
