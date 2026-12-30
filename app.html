@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-30.878">
+<meta name="app-versao" content="2026-12-30.879">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <title>Recados</title>
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -20,7 +20,7 @@
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
 <script>if (location.hash === '#diagnostico') document.documentElement.classList.add('abre-diag');</script><!-- #469: veio da Máquinas: pinta escuro desde o 1º quadro, sem o fundo claro do app enquanto o script carrega -->
-<link rel="stylesheet" href="base.css?v=2026-12-30.878"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-30.879"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -6755,9 +6755,9 @@ async function edAbre(cfg) {
   // A ação acontece na tela ANTES do envio (May, 09/11/2026 21:47: "marcar primeiro e enviar depois ... se der errado volta"):
   // aplica na memória e devolve na hora; o envio vai numa fila (um por vez, na ordem); se falhar, a tela volta a como estava antes
   // dessa ação (as seguintes da fila não são enviadas) e m.aoMudar() repinta.
-  let fila = Promise.resolve(), desfeito = null, pend = 0; const barrados = new Set(), repostos = new Map();   // v877: lançamentos que não entraram porque o arquivo já tinha o mesmo
+  let fila = Promise.resolve(), desfeito = null, pend = 0; const barrados = new Set(), repostos = new Map(), vindos = new Map();   // v877: lançamentos que não entraram porque o arquivo já tinha o mesmo
   // lista mais nova do arquivo pra dentro da tela; com envio ainda na fila só acrescenta o que falta (o que ela acabou de tocar não volta)
-  m.traz = (novos, naFila = 0) => { const xs = (novos || []).map(x => ({ ...x })); if (pend <= naFila) m.itens.splice(0, m.itens.length, ...xs); else { m.itens.splice(0, m.itens.length, ...m.itens.filter(x => !barrados.has(x.id))); xs.forEach(x => { if (!m.itens.some(y => y.id === x.id)) m.itens.push(x); }); } };
+  m.traz = (novos, naFila = 0) => { const xs = (novos || []).map(x => ({ ...x })); if (pend <= naFila) m.itens.splice(0, m.itens.length, ...xs); else { m.itens.splice(0, m.itens.length, ...m.itens.filter(x => !barrados.has(x.id))); xs.forEach(x => { if (!m.itens.some(y => y.id === x.id)) { m.itens.push(x); vindos.set(x.id, x); } }); } };   // v879: o que chegou do arquivo com toque na fila (vindos) continua na tela se esse toque falhar
   m.op = (op, msg) => {
     const antes = JSON.parse(JSON.stringify(m.itens));
     edAplica(m.itens, op, !!cfg.edicoes);
@@ -6768,10 +6768,11 @@ async function edAbre(cfg) {
       let ja = null, lido = null;
       let ok = false; try { ok = await gravaJson(alvo, d => { d[lista] = d[lista] || []; ja = op.jaTem && !(op.item && d[lista].some(y => y.id === op.item.id)) ? op.jaTem(d) : null; lido = d; if (ja) return; if (edAplica(d[lista], op, !!cfg.edicoes) === false) throw { sumiu: true }; }, msg || 'Edição pelo app', { itens: [] }); } catch (e) {}
       if (ok && ja) { if (op.item) barrados.add(op.item.id); else if (op.id) { const f = lido[lista].find(y => y.id === op.id), i = m.itens.findIndex(y => y.id === op.id); if (f && i >= 0) { m.itens[i] = { ...f }; repostos.set(op.id, f); } } m.traz(lido[lista], 1); try { if (m.aoMudar) m.aoMudar(); if (op.aoJaTem) op.aoJaTem(ja); } catch (e) { registraErro('já estava no arquivo', e); } return true; }
-      if (!ok) { desfeito = antes; m.itens.splice(0, m.itens.length, ...antes.filter(x => !barrados.has(x.id)).map(x => repostos.has(x.id) ? { ...repostos.get(x.id) } : x)); document.querySelector('.ed-faixa')?.remove(); showNote(msgGrava('guardar') + ' Voltou como estava.', true); if (m.aoMudar) try { m.aoMudar(); } catch (e) {} }
+      if (!ok) { desfeito = antes; m.itens.splice(0, m.itens.length, ...antes.filter(x => !barrados.has(x.id)).map(x => repostos.has(x.id) ? { ...repostos.get(x.id) } : x)); vindos.forEach((x, id) => { if (!m.itens.some(y => y.id === id)) m.itens.push({ ...x }); }); document.querySelector('.ed-faixa')?.remove(); showNote(msgGrava('guardar') + ' Voltou como estava.', true); if (m.aoMudar) try { m.aoMudar(); } catch (e) {} }
+      else if (op.id) vindos.delete(op.id);   // ela mesma mexeu nele e gravou: vale a cópia dela
       return !!ok;
     });
-    fila = envio.then(() => { gravandoN--; if (--pend === 0) { desfeito = null; repostos.clear(); } });   // repostos: operação sem item que o arquivo barrou; vale só enquanto há toque na fila que guardou a cópia de antes
+    fila = envio.then(() => { gravandoN--; if (--pend === 0) { desfeito = null; repostos.clear(); vindos.clear(); } });   // repostos: operação sem item que o arquivo barrou; vale só enquanto há toque na fila que guardou a cópia de antes
     // R6 B3: formulário já fechado não recolhe o toque dela em outra tela; o envio dele, que vem depois da rede (sem toque), continua recolhido
     m.enviando = fila; m.envio = envio; if (edColhe && !(edColhe.fechado && typeof window !== 'undefined' && window.event && window.event.type === 'click')) edColhe.push(envio);   // A3: toque de marcar/apagar continua na hora; só o formulário espera o envio
     return Promise.resolve(true);
