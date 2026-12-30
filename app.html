@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-30.876">
+<meta name="app-versao" content="2026-12-30.877">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <title>Recados</title>
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -20,7 +20,7 @@
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
 <script>if (location.hash === '#diagnostico') document.documentElement.classList.add('abre-diag');</script><!-- #469: veio da Máquinas: pinta escuro desde o 1º quadro, sem o fundo claro do app enquanto o script carrega -->
-<link rel="stylesheet" href="base.css?v=2026-12-30.876"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-30.877"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -8544,7 +8544,7 @@ function abreIdeias(m) {
     };
     const pinta = () => {
       if (!c.isConnected) return;   // gravação que responde depois que ela saiu não mexe no topo da tela onde ela está
-      if (tr.querySelector('.ie-post.pegando')) return;   // com um cartão na mão o quadro não é redesenhado; toda soltura redesenha
+      const naMao = tr.querySelector('.ie-quadro[data-apertando]'); if (naMao) { naMao.dataset.devePintar = '1'; return; }   // com um cartão apertado ou na mão o quadro não é redesenhado; soltar redesenha (v877: vale desde o aperto, a gravação que falha também espera)
       const rolou = {}, topoIe = tr.scrollTop, vistaAntes = vistaIe; tr.querySelectorAll('.ie-col').forEach(x => { rolou[x.dataset.estado] = x.querySelector('.ie-lista').scrollTop; });
       cabecalho({ icone: 'lampada', sub: qt(conta(abertos()), 'planejada', 'planejadas') + ' · ' + daTela('revisao').length + ' na revisão', });
       nav.replaceChildren(); tr.replaceChildren();
@@ -8610,8 +8610,8 @@ function arrastaPostits(q, salva, soltou) {
     if (e.isPrimary === false) return;   // o segundo dedo não começa nem solta nada
     clearTimeout(timer); delete q.dataset.pegou;
     const alvo = e.target.closest('.ie-post'); if (!alvo || e.button > 0) return;
-    x0 = e.clientX; y0 = e.clientY; inicio = alvo; mudou = false; clearTimeout(refaz); if (deve) { addEventListener('pointerup', solta, { once: true }); addEventListener('pointercancel', solta, { once: true }); }
-    timer = setTimeout(() => { if (!inicio) return; el = inicio; q.dataset.pegou = '1'; addEventListener('pointerup', solta, { once: true }); addEventListener('pointercancel', solta, { once: true }); const b = el.getBoundingClientRect(); gx = x0 - b.left; gy = y0 - b.top; el.classList.add('pegando'); el.style.transition = 'box-shadow .2s'; segue(x0, y0); try { el.setPointerCapture(e.pointerId); } catch (er) {} if (navigator.vibrate) navigator.vibrate(15); }, 400);
+    x0 = e.clientX; y0 = e.clientY; inicio = alvo; mudou = false; clearTimeout(refaz); q.dataset.apertando = '1'; addEventListener('pointerup', solta); addEventListener('pointercancel', solta);   // na janela: soltar fora do quadro também conta; o solta tira os dois
+    timer = setTimeout(() => { if (!inicio) return; el = inicio; q.dataset.pegou = '1'; const b = el.getBoundingClientRect(); gx = x0 - b.left; gy = y0 - b.top; el.classList.add('pegando'); el.style.transition = 'box-shadow .2s'; segue(x0, y0); try { el.setPointerCapture(e.pointerId); } catch (er) {} if (navigator.vibrate) navigator.vibrate(15); }, 400);
   });
   q.addEventListener('pointermove', e => {
     if (e.isPrimary === false) return;
@@ -8626,6 +8626,7 @@ function arrastaPostits(q, salva, soltou) {
   });
   const solta = e => {
     if (e && e.isPrimary === false) return;
+    removeEventListener('pointerup', solta); removeEventListener('pointercancel', solta); delete q.dataset.apertando; if (q.dataset.devePintar) { delete q.dataset.devePintar; deve = true; }
     clearTimeout(timer); inicio = null; if (!el) { if (deve) redesenha(); return; }
     const e1 = el; el = null; q.querySelectorAll('.ie-col').forEach(c => c.classList.remove('alvo'));
     e1.classList.remove('pegando'); e1.style.transition = 'transform .25s cubic-bezier(.2,.8,.2,1), box-shadow .2s'; e1.style.transform = ''; setTimeout(() => { e1.style.transition = ''; }, 260);
@@ -9259,9 +9260,9 @@ function abreFinancas(m) {
     const editaPagto = y => edFormulario({ titulo: 'Editar pagamento', campos: ((Ep.base.campos && Ep.base.campos.pagamentos) || FIN_CAMPOS.pagamentos).map(f => f.nome === 'feito' ? { ...f, obrigatorio: true, valida: 'datahora', erro: 'Dia e hora no formato DD/MM/AAAA HH:MM (a hora pode faltar), e que exista.' } : f), v: {  valor_feito: y.valor, forma: y.forma, feito: y.quando, nota: y.nota }, aoSalvar: async nv => { await Ep.edita(y.appId, nv); repinta(); }, aoApagar: async () => { await Ep.apaga(y.appId, true); repinta(); edFaixaDesfazer('Pagamento apagado', async () => { await Ep.apaga(y.appId, false); repinta(); }); }, apagarForte: 'Apagar pagamento' });
     const detalhe = (ent, it) => {
       const eP = !!ent.pagamentos, cp = elD('div', 'fin-det'), lado = eP ? ent.lado : (ent.tipo === 'entrada' ? 'receber' : 'pagar'), hs = (eP ? ent.pagamentos : ent.pagos || []).slice().reverse();
-      if (eP) { const pct = ent.total ? Math.min(100, Math.round(ent.pago / ent.total * 100)) : 0, r = elD('div', 'fu-detres'); r.append(elD('b', '', ent.falta > 0 ? 'Falta ' + reaisFin(ent.falta) : 'Quitado'), elD('small', '', (lado === 'pagar' ? 'Pago ' : 'Recebido ') + reaisFin(ent.pago) + ' de ' + reaisFin(ent.total))); const bar = elD('div', 'fu-barra'), i = elD('i'); i.style.width = pct + '%'; bar.append(i); r.append(bar); cp.append(r);
+      if (eP) { const pct = ent.total ? Math.min(100, Math.round(ent.pago / ent.total * 100)) : 0, r = elD('div', 'fu-detres'); r.append(elD('b', '', ent.falta > 0 ? 'Falta ' + reaisFin(ent.falta) : semValor(ent) ? 'Ainda sem valor' : 'Quitado'), elD('small', '', (lado === 'pagar' ? 'Pago ' : 'Recebido ') + reaisFin(ent.pago) + ' de ' + reaisFin(ent.total))); const bar = elD('div', 'fu-barra'), i = elD('i'); i.style.width = pct + '%'; bar.append(i); r.append(bar); cp.append(r);
         if (lado === 'pagar') { const ult = ent.pagamentos[ent.pagamentos.length - 1], inf = elD('div', 'fin-info'), li = (k, v) => { const d = elD('div'); d.append(elD('span', '', k), elD('b', '', v)); inf.append(d); };
-          li('Valor original', reaisFin(ent.total)); li('Já pago', reaisFin(ent.pago) + ' · ' + pct + '%'); li('Saldo', ent.falta > 0 ? reaisFin(ent.falta) : 'QUITADO'); li('Parcela', ent.vp ? (ent.parcelas ? ent.parcelas + 'x de ' : '') + reaisFin(ent.vp) : 'Não anotada');
+          li('Valor original', reaisFin(ent.total)); li('Já pago', reaisFin(ent.pago) + ' · ' + pct + '%'); li('Saldo', ent.falta > 0 ? reaisFin(ent.falta) : semValor(ent) ? 'Ainda sem valor' : 'QUITADO'); li('Parcela', ent.vp ? (ent.parcelas ? ent.parcelas + 'x de ' : '') + reaisFin(ent.vp) : 'Não anotada');
           li('Frequência', ent.dia ? 'Todo mês, dia ' + ent.dia : 'Sem dia certo'); li('Último pagamento', ult ? (ult.quando ? edQuando(ult.quando) : ult.data) + (ult.valor !== '' ? ' · ' + reaisFin(ult.valor) : '') : 'Nenhum ainda'); li('Próximo vencimento', proxDiv(ent)); cp.append(inf); } }
       const PS = eP && lado === 'receber' ? finParcelas(ent, hoje) : [];
       if (PS.length) {
@@ -9295,7 +9296,7 @@ function abreFinancas(m) {
       s.append(h); if (extra) s.append(extra); const b = elD('div', 'fu-secb'); b.append(...corpo); s.append(b); return s;
     };
     // ícone do tipo: pela categoria quando a conta tiver (fase 2b), pelo nome de reserva (Sigma 25/11 10:23)
-    const FN_ICO = [['luz', /energia|\bluz\b|cemig|netz|enel|eletric/i, '#F5A524', '<path d="M13 3L5 13.5h6L10 21l8-10.5h-6z"/>'], ['internet', /internet|wi-?fi|fibra|avan[cç]ar/i, '#2F80ED', '<path d="M3 9.5a13 13 0 0118 0M6 13a8.5 8.5 0 0112 0M9 16.4a4 4 0 016 0"/><circle cx="12" cy="19.5" r="1"/>'], ['agua', /[aá]gua|copasa|sabesp|saneamento/i, '#2D9CDB', '<path d="M12 3.5c3.5 4.4 6 7.7 6 10.8a6 6 0 01-12 0c0-3.1 2.5-6.4 6-10.8z"/>'], ['casa', /aluguel|condom[ií]nio|\bcasa\b|lavoura|pedreiro|piscina|obra/i, '#0E7C5A', '<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>'], ['streaming', /netflix|spotify|disney|prime|youtube|hbo|\bmax\b|canais|\btv\b|streaming/i, '#E5484D', '<rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 20h8"/>'], ['cartao', /cart[aã]o|fatura|nubank|ps5|placa/i, '#7B61FF', '<rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10.5h18M7 15.5h4"/>'], ['carro', /carro|moto|\bgol\b|siena|ipva|gasolina|combust/i, '#F2994A', '<path d="M5 16V12l2-5h10l2 5v4M3.5 16h17v3h-17z"/><circle cx="7.5" cy="16" r="1.4"/><circle cx="16.5" cy="16" r="1.4"/>'], ['celular', /celular|telefone|\bplano\b/i, '#56CCF2', '<rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 17.5h2"/>'], ['lazer', /lazer|passeio|viagem/i, '#BB6BD9', '<circle cx="12" cy="12" r="8.5"/><path d="M9 10h.01M15 10h.01M8.5 14a4.5 4.5 0 007 0"/>']];
+    const FN_ICO = [['saude', /sa[uú]de|m[eé]dic|consulta|exame|farm[aá]cia|rem[eé]dio|inje[cç][aã]o|unimed|dentista/i, '#E11D74', '<path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0112 7.2a4.3 4.3 0 017.5 2.6C19.5 15.4 12 20 12 20z"/><path d="M12 10v5M9.5 12.5h5"/>'], ['luz', /energia|\bluz\b|cemig|netz|enel|eletric/i, '#F5A524', '<path d="M13 3L5 13.5h6L10 21l8-10.5h-6z"/>'], ['internet', /internet|wi-?fi|fibra|avan[cç]ar/i, '#2F80ED', '<path d="M3 9.5a13 13 0 0118 0M6 13a8.5 8.5 0 0112 0M9 16.4a4 4 0 016 0"/><circle cx="12" cy="19.5" r="1"/>'], ['agua', /[aá]gua|copasa|sabesp|saneamento/i, '#2D9CDB', '<path d="M12 3.5c3.5 4.4 6 7.7 6 10.8a6 6 0 01-12 0c0-3.1 2.5-6.4 6-10.8z"/>'], ['casa', /aluguel|condom[ií]nio|\bcasa\b|lavoura|pedreiro|piscina|obra/i, '#0E7C5A', '<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>'], ['streaming', /netflix|spotify|disney|prime|youtube|hbo|\bmax\b|canais|\btv\b|streaming/i, '#E5484D', '<rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 20h8"/>'], ['cartao', /cart[aã]o|fatura|nubank|ps5|placa/i, '#7B61FF', '<rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10.5h18M7 15.5h4"/>'], ['carro', /carro|moto|\bgol\b|siena|ipva|gasolina|combust/i, '#F2994A', '<path d="M5 16V12l2-5h10l2 5v4M3.5 16h17v3h-17z"/><circle cx="7.5" cy="16" r="1.4"/><circle cx="16.5" cy="16" r="1.4"/>'], ['celular', /celular|telefone|\bplano\b/i, '#56CCF2', '<rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 17.5h2"/>'], ['lazer', /lazer|passeio|viagem/i, '#BB6BD9', '<circle cx="12" cy="12" r="8.5"/><path d="M9 10h.01M15 10h.01M8.5 14a4.5 4.5 0 007 0"/>']];
     const FN_REC = ['receber', null, '#1D6FB8', '<rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10.5h18M15.5 14.5h2"/>'], FN_PES = ['pessoa', null, '#6B8A7C', '<circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20a7.5 7.5 0 0115 0"/>'], FN_MOE = ['outra', null, '#6B8A7C', '<circle cx="12" cy="12" r="8.5"/><path d="M14.8 9.3c-.5-1-1.6-1.6-2.8-1.6-1.6 0-2.8.9-2.8 2.1 0 2.8 5.6 1.5 5.6 4.3 0 1.2-1.2 2.1-2.8 2.1-1.3 0-2.4-.6-2.9-1.7M12 6v1.7M12 16.3V18"/>'];
     const icoDe = (ent, pessoa) => { const cat = (Ec.itens.find(y => y.id === ent.id) || {}).categoria || '', n = (cat + ' ' + ent.nome); return FN_ICO.find(x => cat && x[0] === cat.toLowerCase()) || FN_ICO.find(x => x[1].test(n)) || (pessoa ? FN_PES : FN_MOE); };
     const icone2 = ic => { const s = elD('span', 'fn-ico'); s.style.setProperty('--ic', ic[2]); s.innerHTML = '<svg viewBox="0 0 24 24">' + ic[3] + '</svg>'; return s; };
@@ -9331,14 +9332,15 @@ function abreFinancas(m) {
     const pessoa = (x, lado) => {
       const b = elD('button', 'fu-pes'), pct = x.total ? Math.min(100, Math.round(x.pago / x.total * 100)) : 0, bar = elD('div', 'fu-barra'), i = elD('i'); b.type = 'button'; b.onclick = () => detalhe(x);
       i.style.width = pct + '%'; bar.append(i);
-      const ult = x.pagamentos[x.pagamentos.length - 1], top = elD('div', 'fu-pest'); top.append(elD('strong', '', x.nome), elD('b', '', x.falta > 0 ? reaisFin(x.falta) : 'quitado'));
+      const ult = x.pagamentos[x.pagamentos.length - 1], top = elD('div', 'fu-pest'); top.append(elD('strong', '', x.nome), elD('b', '', x.falta > 0 ? reaisFin(x.falta) : semValor(x) ? 'sem valor' : 'quitado'));
       b.append(top, bar, elD('small', '', (lado === 'receber' && x.total ? 'Recebido ' + reaisFin(x.pago) + ' de ' + reaisFin(x.total) : pct + '% ' + (lado === 'pagar' ? 'pago' : 'recebido')) + (x.parcelas && x.vp ? ' · ' + x.parcelas + 'x de ' + reaisFin(x.vp) : x.vp ? ' · ' + reaisFin(x.vp) + ' por mês' : '') + (ult ? ' · último ' + String(ult.quando || ult.data).slice(0, 5) : '') + (!x.total ? ' · sem total' : '')));
       return b;
     };
+    const semValor = x => !(x.total > 0) && !(x.pago > 0);   // v877: conta que ainda não tem valor (não fechou) não é conta quitada
     const cartaoDiv = x => {   // dívida no formato da 4ª tela do modelo (#467 fase 4a): ícone, quanto já foi de quanto, barra e %; quitada = QUITADO
       const l = elD('button', 'fn-cartao fn-div'), meio = elD('div', 'fn-cmeio'), dir = elD('div', 'fn-cdir'), pct = x.total ? Math.min(100, Math.round(x.pago / x.total * 100)) : 0, bar = elD('div', 'fu-barra'), i = elD('i'); l.type = 'button';
-      i.style.width = pct + '%'; bar.append(i); meio.append(elD('strong', '', x.nome), elD('small', '', reaisFin(x.pago) + ' de ' + reaisFin(x.total)), bar);
-      if (x.falta <= 0) dir.append(elD('span', 'fn-selo s-pago', 'QUITADO')); else dir.append(elD('b', '', pct + '%'), elD('small', '', 'Falta ' + reaisFin(x.falta)));
+      i.style.width = pct + '%'; bar.append(i); meio.append(elD('strong', '', x.nome), elD('small', '', semValor(x) ? 'Ainda sem valor' : reaisFin(x.pago) + ' de ' + reaisFin(x.total))); if (!semValor(x)) meio.append(bar);
+      if (semValor(x)) dir.append(elD('span', 'fn-selo s-vencer', 'EM ABERTO')); else if (x.falta <= 0) dir.append(elD('span', 'fn-selo s-pago', 'QUITADO')); else dir.append(elD('b', '', pct + '%'), elD('small', '', 'Falta ' + reaisFin(x.falta)));
       l.append(icone2(icoDe(x, true)), meio, dir); l.onclick = () => detalhe(x); return l;
     };
     const FN_META = { carro: ['carro', null, '#2F80ED', '<path d="M4 15.5l1.6-5.2A2 2 0 017.5 9h9a2 2 0 011.9 1.3l1.6 5.2v3.5H4z"/><circle cx="8" cy="15.5" r="1.3"/><circle cx="16" cy="15.5" r="1.3"/>'], casa: ['casa', null, '#0E7C5A', '<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>'], computador: ['computador', null, '#6C5CE7', '<rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M8 20h8M12 16.5V20"/>'], viagem: ['viagem', null, '#F2994A', '<path d="M10.5 13.5L3 11l1.5-1.5 8 .8 4.3-4.3a1.8 1.8 0 012.5 2.5l-4.3 4.3.8 8L14.3 22l-2.5-7.5"/>'], reserva: ['reserva', null, '#0E9F6E', '<ellipse cx="12" cy="7" rx="7" ry="2.8"/><path d="M5 7v5c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8V7M5 12v5c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8v-5"/>'], outra: ['outra', null, '#0E7C5A', '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1"/>'] };
@@ -9413,7 +9415,7 @@ function abreFinancas(m) {
     const FN_MAIS_ICO = { hist: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>', backup: '<path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19.5h14"/>', exp: '<rect x="5" y="3.5" width="14" height="17" rx="2"/><path d="M5 9h14M5 14h14M10 9v11.5"/>', rel: '<path d="M5 20V11M10 20V5M15 20v-7M20 20V9"/>', not: '<path d="M6 16v-5a6 6 0 0112 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 004 0"/>', cat: '<path d="M4 12V4.5h7.5L20 13l-7 7z"/><circle cx="8.5" cy="8.5" r="1.3"/>', banco: '<path d="M3.5 9.5L12 4l8.5 5.5M5.5 10v7M10 10v7M14 10v7M18.5 10v7M3.5 19.5h17"/>', conf: '<circle cx="12" cy="12" r="3"/><path d="M12 3.5V6M12 18v2.5M3.5 12H6M18 12h2.5M6 6l1.8 1.8M16.2 16.2L18 18M6 18l1.8-1.8M16.2 7.8L18 6"/>', pers: '<path d="M12 3.5a8.5 8.5 0 100 17c1.2 0 1.6-1 1-2-.7-1.2.1-2.5 1.5-2.5H17a3.5 3.5 0 003.5-3.5c0-5-3.8-9-8.5-9z"/><circle cx="8" cy="10" r="1"/><circle cx="12" cy="7.5" r="1"/><circle cx="16" cy="10" r="1"/>' };
     const FN_MAIS = [['hist', '#0E7C5A', 'Histórico de movimentações', 'Tudo que saiu, entrou e foi guardado', abreHist], ['backup', '#2F80ED', 'Backup', 'Baixar cópia dos dados', backup], ['exp', '#6C5CE7', 'Exportar relatório', 'Planilha do mês ou do ano', exporta], ['rel', '#9AACA5', 'Relatórios', 'Gráficos de gastos, entradas e dívidas'], ['not', '#9AACA5', 'Notificações', 'Avisos de vencimento e recebimento'], ['cat', '#9AACA5', 'Categorias personalizadas', 'Crie as suas'], ['banco', '#9AACA5', 'Contas bancárias', 'Saldo de cada banco'], ['conf', '#9AACA5', 'Configurações', 'Ajustes do app'], ['pers', '#9AACA5', 'Personalização', 'Cores e ícones']];
     const proxDiv = x => {   // próximo vencimento da dívida: o dia dela neste mês, ou no mês seguinte se já passou ou já pagou; nunca antes do início
-      if (x.falta <= 0) return 'Quitada'; if (!x.dia) return x.lembrar && finData(x.lembrar) ? 'Sem dia certo · lembrete ' + dataBr(finData(x.lembrar)).slice(0, 5) : 'Sem dia certo';
+      if (semValor(x)) return 'Ainda sem valor'; if (x.falta <= 0) return 'Quitada'; if (!x.dia) return x.lembrar && finData(x.lembrar) ? 'Sem dia certo · lembrete ' + dataBr(finData(x.lembrar)).slice(0, 5) : 'Sem dia certo';
       const m = String(x.inicio || '').match(/^(\d{4})-(\d\d)/), ini = m ? new Date(+m[1], m[2] - 1, 1) : null; let d = finDiaMes(hoje.getFullYear(), hoje.getMonth(), x.dia);
       if (d < new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate()) || x.pagamentos.some(y => y.chave === finChave(hoje))) d = finDiaMes(hoje.getFullYear(), hoje.getMonth() + 1, x.dia);
       if (ini && d < ini) d = finDiaMes(ini.getFullYear(), ini.getMonth(), x.dia); return dataBr(d);
