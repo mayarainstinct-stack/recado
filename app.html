@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-30.879">
+<meta name="app-versao" content="2026-12-30.880">
 <meta name="app-novidade" content="Menu no computador ocupando a tela toda">
 <title>Recados</title>
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -20,7 +20,7 @@
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
 <script>if (location.hash === '#diagnostico') document.documentElement.classList.add('abre-diag');</script><!-- #469: veio da Máquinas: pinta escuro desde o 1º quadro, sem o fundo claro do app enquanto o script carrega -->
-<link rel="stylesheet" href="base.css?v=2026-12-30.879"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-30.880"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -9206,8 +9206,10 @@ async function finLembretes() {
   (F.contas || []).filter(c => c.tipo && c.lembrar_em && !c.apagado).forEach(c => {
     const q = finSoMes(c.lembrar_em) ? null : finData(c.lembrar_em), chave = c.id + '|' + c.lembrar_em; if (!q || q > hoje || visto[chave]) return;
     const meus = pagos.filter(g => g.conta === c.id), fixa = /^(fixa|entrada)$/.test(c.tipo);
-    if (fixa ? meus.some(g => (g.mes || finChaveDe(g.feito)) === finChave(q)) : meus.reduce((n, g) => n + finNum(g.valor_feito), 0) >= (finNum(c.total) || finNum(c.valor))) return;
-    const lado = (c.tipo === 'receber' || c.tipo === 'entrada') ? 'receber' : 'pagar', valor = fixa ? finNum(c.valor) : (finNum(c.total) || finNum(c.valor)), venc = fixa ? finVencDoLembrete(c, q, meus) : '';
+    // v880: conta com total e parcela lança só a parcela, sem passar do que falta (antes o "Sim" lançava o total e quitava a dívida)
+    const total = finNum(c.total) || finNum(c.valor), falta = Math.round((total - meus.reduce((n, g) => n + finNum(g.valor_feito), 0)) * 100) / 100, parcela = finNum(c.valor) || (finNum(c.parcelas) ? Math.round(total / finNum(c.parcelas) * 100) / 100 : 0);
+    if (fixa ? meus.some(g => (g.mes || finChaveDe(g.feito)) === finChave(q)) : falta < 0.005) return;
+    const lado = (c.tipo === 'receber' || c.tipo === 'entrada') ? 'receber' : 'pagar', valor = fixa ? finNum(c.valor) : parcela ? Math.min(parcela, falta) : falta, venc = fixa ? finVencDoLembrete(c, q, meus) : '';
     const qs = new URLSearchParams({ t: 'fin', quem: c.nome, valor: String(valor), lado, conta: c.id, ...(fixa ? { mes: venc ? venc.slice(0, 7) : finChave(q) } : {}), ...(venc ? { venc } : {}), q: (lado === 'receber' ? 'Hoje é dia de receber de ' : 'Hoje é dia de pagar ') + c.nome + '. Já ' + (lado === 'receber' ? 'recebeu?' : 'pagou?'), conv: GERAL.arq }).toString();
     const fila = lemFila(); if (!fila.includes(qs)) { fila.push(qs); lemGrava(fila); } visto[chave] = 1; novo = true;
   });
