@@ -8,8 +8,8 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-30.892">
-<meta name="app-novidade" content="Máquinas e consoles: textos começam com maiúscula">
+<meta name="app-versao" content="2026-12-30.893">
+<meta name="app-novidade" content="Diagnóstico mostra processador, uso, saúde do disco e eventos do Windows">
 <title>Recados</title>
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" href="favicon.png">
@@ -20,7 +20,7 @@
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
 <script>if (location.hash === '#diagnostico') document.documentElement.classList.add('abre-diag');</script><!-- #469: veio da Máquinas: pinta escuro desde o 1º quadro, sem o fundo claro do app enquanto o script carrega -->
-<link rel="stylesheet" href="base.css?v=2026-12-30.892"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-30.893"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -5028,14 +5028,45 @@ async function dpBusca(copia) {   // lê o que existe: 2 arquivos de cadastro e 
   if (!causa && !cadFalta.length) dpCopiaGuardar({ quando: raw.quando, a, lista });
   return raw;
 }
-const DP_NUMK = { ram_gb: 'memória instalada', ram_livre_gb: 'memória livre', disco_c_livre_gb: 'espaço livre do C:', disco_c_total_gb: 'tamanho do C:', desligou_na_marra_30d: 'desligamentos inesperados', erro_hardware_30d: 'erros de hardware', driver_caiu_30d: 'quedas do driver de vídeo', temperatura_cpu_c: 'temperatura da CPU', temp_cpu_c: 'temperatura da CPU', ping_google_ms: 'resposta da internet', ping_roteador_ms: 'resposta do roteador', perda_pct: 'pacotes perdidos', download_mbps: 'velocidade da internet', sinal_pct: 'sinal do Wi-Fi', total_gb: 'tamanho de uma unidade', livre_gb: 'espaço livre de uma unidade', gb: 'tamanho de um disco', cpu_media: 'uso da CPU', ram_livre_min_gb: 'memória livre mínima do dia', c_livre_gb: 'espaço livre do C: no dia', ligado_ha_h: 'tempo ligado' };
+const DP_NUMK = { ram_mhz: 'frequência da memória', cpu_uso_pct: 'uso da CPU na hora', gpu_uso_pct: 'uso da placa de vídeo', disco_uso_pct: 'uso do disco', disco_leitura_mb_s: 'leitura do disco', disco_gravacao_mb_s: 'gravação do disco', ram_gb: 'memória instalada', ram_livre_gb: 'memória livre', disco_c_livre_gb: 'espaço livre do C:', disco_c_total_gb: 'tamanho do C:', desligou_na_marra_30d: 'desligamentos inesperados', erro_hardware_30d: 'erros de hardware', driver_caiu_30d: 'quedas do driver de vídeo', temperatura_cpu_c: 'temperatura da CPU', temp_cpu_c: 'temperatura da CPU', ping_google_ms: 'resposta da internet', ping_roteador_ms: 'resposta do roteador', perda_pct: 'pacotes perdidos', download_mbps: 'velocidade da internet', sinal_pct: 'sinal do Wi-Fi', total_gb: 'tamanho de uma unidade', livre_gb: 'espaço livre de uma unidade', gb: 'tamanho de um disco', cpu_media: 'uso da CPU', ram_livre_min_gb: 'memória livre mínima do dia', c_livre_gb: 'espaço livre do C: no dia', ligado_ha_h: 'tempo ligado' };
 const DP_INTK = { desligou_na_marra_30d: 1, erro_hardware_30d: 1, driver_caiu_30d: 1 };
 function dpLimpa(o, inv) {   // campo numérico com valor de outro tipo (texto, negativo, infinito) é descartado antes de qualquer conta e vira Indisponível com motivo; nunca vira NaN na tela
   if (Array.isArray(o)) return o.filter(x => x != null).map(x => dpLimpa(x, inv));   // item nulo numa lista (dia, unidade, alerta) é descartado
-  if (o && typeof o === 'object') { const r = {}; for (const k of Object.keys(o)) { const v = o[k]; if (DP_NUMK[k] && v != null && (typeof v !== 'number' || !isFinite(v) || v < 0 || (DP_INTK[k] && !Number.isInteger(v)))) { inv[k] = DP_NUMK[k]; continue; } r[k] = dpLimpa(v, inv); } return r; }
+  if (o && typeof o === 'object') { const r = {}; for (const k of Object.keys(o)) { const v = o[k]; if (DP_NUMK[k] && v != null && (typeof v !== 'number' || !isFinite(v) || v < 0 || (DP_INTK[k] && !Number.isInteger(v)) || (/_uso_pct$/.test(k) && v > 100))) { inv[k] = DP_NUMK[k]; continue; } r[k] = dpLimpa(v, inv); } return r; }
   return o;
 }
 const dpNT = (p, ks, padrao) => { const r = ks.filter(k => p.inv && p.inv[k]).map(k => p.inv[k]); return r.length ? 'valor inválido recebido na medição (' + [...new Set(r)].join(', ') + '); ele não entra na conta' : padrao; };   // motivo do campo que falta: valor inválido tem motivo próprio
+// v893 (#470): campos novos do medidor. Campo que não existe = medição de antes da leitura; null = o computador tentou e não conseguiu.
+const DP_ANTES = 'a medição deste computador é de antes desta leitura', DP_NAO_LEU = 'o computador não conseguiu ler este valor nesta medição';
+const dpMotNovo = (p, k) => dpNT(p, [k], !p.med || p.med[k] === undefined ? DP_ANTES : DP_NAO_LEU);
+const dpTxtM = v => typeof v === 'string' && v.trim() ? v.trim() : null;
+const DP_SAUDE_DISCO = { Healthy: ['Boa', 'ok'], Warning: ['Com aviso de defeito', 'ruim'], Unhealthy: ['Com defeito', 'ruim'] };
+const dpDiscos = m => m && Array.isArray(m.discos) ? m.discos : [];
+const dpDiscoNome = x => (dpTxtM(x.modelo) || 'Disco sem nome') + (x.gb ? ' (' + x.gb + ' GB)' : '');
+const dpSaudeMot = x => x.saude === undefined ? DP_ANTES : x.saude ? 'o Windows não soube dizer a saúde deste disco' : DP_NAO_LEU;
+const dpDiscosRuins = m => dpDiscos(m).filter(x => x.saude === 'Warning' || x.saude === 'Unhealthy');
+const dpMbs = m => { const l = m.disco_leitura_mb_s, g = m.disco_gravacao_mb_s; return l == null && g == null ? null : 'Leitura ' + (l == null ? 'sem valor' : dpN(l) + ' MB/s') + ' · gravação ' + (g == null ? 'sem valor' : dpN(g) + ' MB/s'); };
+// eventos do Windows em português. 41, 6008 e tela azul do mesmo desligamento (até 10 min) viram UM item
+function dpEvTipo(e) {
+  const f = String(e.fonte || ''), id = +e.id, leve = +e.nivel >= 3;
+  if (/Kernel-Power/i.test(f) && id === 41 || /^EventLog$/i.test(f) && id === 6008) return { g: 'marra', tom: 'ruim', t: 'O computador desligou de repente, sem encerrar o Windows', s: DP_SOLUCAO.marra };
+  if (/BugCheck|WER-SystemErrorReporting/i.test(f) && id === 1001) return { g: 'tela', tom: 'ruim', t: 'Tela azul: o Windows travou e reiniciou o computador', s: 'Atualize o Windows e os drivers. Se repetir, a memória, o disco ou um driver precisa ser conferido.' };
+  if (/WHEA/i.test(f)) return { tom: leve ? 'atencao' : 'ruim', t: leve ? 'O Windows corrigiu sozinho uma falha de uma peça' : 'O Windows registrou um erro de uma peça do computador', s: DP_SOLUCAO.hardware };
+  if (/^Display$/i.test(f) && id === 4101) return { tom: 'atencao', t: 'O driver de vídeo parou de responder e voltou', s: DP_SOLUCAO.driver };
+  if (/^disk$/i.test(f)) return { tom: leve ? 'atencao' : 'ruim', t: { 7: 'O disco tem um trecho com defeito', 11: 'Erro de comunicação com o disco', 51: 'O disco falhou ao gravar dados da memória', 153: 'O disco demorou a responder e o Windows tentou de novo' }[id] || 'Falha no disco', s: 'Guarde uma cópia dos arquivos importantes e confira o cabo e a saúde do disco.' };
+  if (/Ntfs/i.test(f) && id === 55) return { tom: 'ruim', t: 'Os arquivos de uma unidade estão com erro', s: 'Guarde uma cópia dos arquivos importantes e rode a verificação de disco do Windows.' };
+  return { tom: 'atencao', t: 'Outro erro registrado pelo Windows', s: DP_SOLUCAO.hardware };
+}
+function dpEventos(m) {
+  const l = (m && Array.isArray(m.eventos) ? m.eventos : []).filter(e => e && typeof e === 'object').map(e => Object.assign({ data: dpTxtM(e.data) || 'data não informada', ms: dpMs(e.data) || 0 }, dpEvTipo(e), { ch: e.fonte + ':' + e.id })).sort((a, b) => b.ms - a.ms);
+  const r = []; let grupo = null;
+  l.forEach(e => {
+    if (e.g && e.ms && grupo && grupo.ms - e.ms <= 6e5 && !grupo.chs.has(e.ch)) { grupo.chs.add(e.ch); if (e.g === 'tela') Object.assign(grupo.item, { t: e.t, s: e.s }); return; }
+    const item = { tom: e.tom, t: e.t, s: e.s, q: e.data }; r.push(item); if (e.g) grupo = { ms: e.ms, chs: new Set([e.ch]), item };
+  });
+  return r;
+}
+const dpEvMotivo = p => Array.isArray(p.med.eventos) ? '' : p.med.eventos === undefined ? DP_ANTES : 'o computador não conseguiu ler os eventos do Windows nesta medição';
 const dpLetra = v => v && typeof v.letra === 'string' && v.letra.trim() ? v.letra.trim() : 'Unidade sem letra';
 const dpVolOk = v => v && typeof v.total_gb === 'number' && v.total_gb > 0;
 function dpMonta(raw) {
@@ -5090,6 +5121,7 @@ function dpSaude(p) {   // começa em 100 e perde por critério medido; a lista 
   if (livre != null && tot) { const f = livre / tot, t = 'Pouco espaço no C: (' + dpN(livre) + ' GB livres de ' + dpN(tot) + ' GB)'; if (livre < 10 || f < .05) perde(t, -30); else if (livre < 30 || f < .15) perde(t, -15); }
   if (m.desligou_na_marra_30d) perde('Desligou na marra ' + dpVez(m.desligou_na_marra_30d, 'vez', 'vezes') + ' em 30 dias', -Math.min(20, m.desligou_na_marra_30d * 3));
   if (m.erro_hardware_30d) perde(dpVez(m.erro_hardware_30d, 'erro', 'erros') + ' de hardware em 30 dias', -Math.min(15, m.erro_hardware_30d * 5));
+  dpDiscosRuins(m).forEach(x => perde('Disco com aviso de defeito do Windows: ' + dpDiscoNome(x), -30));
   if (m.driver_caiu_30d) perde('Driver de vídeo caiu ' + dpVez(m.driver_caiu_30d, 'vez', 'vezes') + ' em 30 dias', -Math.min(15, m.driver_caiu_30d * 3));
   if (m.ram_livre_gb != null && m.ram_gb && (m.ram_livre_gb < 1.5 || m.ram_livre_gb / m.ram_gb < .1)) perde('Pouca memória livre (' + dpN(m.ram_livre_gb) + ' GB de ' + dpN(m.ram_gb) + ' GB)', -10);
   const h = dpH(p.tsr); if (h > DP_HORAS_VELHA) perde('Medição desatualizada (a última é de ' + dpDataHora(p.tsr) + ')', -20, true); else if (h > DP_HORAS_EM_DIA) perde('Medição com mais de ' + DP_HORAS_EM_DIA + ' horas (a última é de ' + dpDataHora(p.tsr) + ')', -10, true);
@@ -5195,7 +5227,7 @@ function dpVisao(pcs, dados) {
   const ac = elD('div', 'dp-acoes'), btn = (t, fn, off) => { const b = elD('button', 'dp-btn', t); b.type = 'button'; if (off) { b.disabled = true; b.append(elD('small', '', off)); } else b.onclick = fn; ac.append(b); };
   btn('Atualizar informações', () => dpAtualiza());
   btn('Ver a conexão', () => { dpArea = 'conx'; dpDesenha(); });
-  btn('Executar diagnóstico completo', null, 'Indisponível: ainda não construído');
+  btn('Executar diagnóstico completo', () => { dpArea = 'ferr'; dpDesenha(); });
   btn('Gerar relatório geral', () => dpRelatorio(null));
   w.append(ac); return w;
 }
@@ -5279,6 +5311,7 @@ const DP_SOLUCAO = {
   driver: 'O driver de vídeo parou e voltou. Instale o driver mais novo da placa de vídeo com instalação limpa e confira se a placa não esquenta demais.',
   disco: 'Libere espaço apagando arquivos grandes ou movendo-os para outra unidade.',
   cpu: 'Veja no Gerenciador de Tarefas qual programa usa o processador e feche o que não precisa.',
+  saude: 'Copie agora os arquivos importantes para outro lugar e programe a troca do disco.',
   ram: 'Feche os programas abertos. Se faltar memória sempre, ela é pouca para o uso deste computador.'
 };
 const dpSolucao = id => DP_SOLUCAO[id] || 'Sem solução conhecida cadastrada para este tipo de evento.';
@@ -5304,11 +5337,15 @@ function dpDesempenho(p, dados) {
   else w.append(dpIndispMet('Uso da CPU', p.uso ? 'a coleta contínua ainda não mediu o uso' : dpMotivoArq(p, 'uso')));
   if (m && m.ram_gb && m.ram_livre_gb != null) { const u = (m.ram_gb - m.ram_livre_gb) / m.ram_gb * 100; w.append(dpMetrica('Uso da memória RAM', dpN(u, 0) + '% em uso', dpN(m.ram_livre_gb) + ' GB livres de ' + dpN(m.ram_gb) + ' GB na hora da medição', dpBarra(u, u > 90 ? 'ruim' : u > 80 ? 'atencao' : 'ok'))); }
   else w.append(dpIndispMet('Uso da memória RAM', m ? dpNT(p, ['ram_gb', 'ram_livre_gb'], 'a medição não trouxe a memória') : dpMotivoArq(p, 'med')));
-  w.append(dpIndispMet('Uso da placa de vídeo (GPU)', 'o uso da placa de vídeo ainda não é medido em nenhum computador'));
-  w.append(dpIndispMet('Uso do disco', 'a atividade do disco ainda não é medida em nenhum computador'));
-  w.append(dpIndispMet('Velocidade de leitura e gravação', 'ainda não é medida em nenhum computador'));
+  const hora = m ? 'Na hora da medição' + (m.medido ? ' (' + m.medido + ')' : '') + ', não é o de agora' : '';
+  [['Uso da CPU na hora da medição', 'cpu_uso_pct', ''], ['Uso da placa de vídeo (GPU)', 'gpu_uso_pct', 'Só o desenho 3D. '], ['Uso do disco', 'disco_uso_pct', '']].forEach(([rot, k, antes]) => {
+    const v = m ? m[k] : null;
+    w.append(v != null ? dpMetrica(rot, dpN(v, 0) + '%', antes + hora, dpBarra(v, v > 90 ? 'ruim' : v > 70 ? 'atencao' : 'ok')) : dpIndispMet(rot, m ? dpMotNovo(p, k) : dpMotivoArq(p, 'med')));
+  });
+  const mbs = m ? dpMbs(m) : null;
+  w.append(mbs ? dpMetrica('Leitura e gravação do disco', mbs, hora + '. É o que o disco fazia naquele momento, não a velocidade máxima dele') : dpIndispMet('Leitura e gravação do disco', m ? dpMotNovo(p, 'disco_leitura_mb_s') : dpMotivoArq(p, 'med')));
   b.append(w);
-  if (p.uso && p.uso.atualizado && dpH(dpMs(p.uso.atualizado)) > 48) b.append(elD('p', 'dp-aviso', 'A coleta contínua deste PC parou em ' + p.uso.atualizado + '. O valor de CPU acima é dessa data.'));
+  if (p.uso && p.uso.atualizado && dpH(dpMs(p.uso.atualizado)) > 48) b.append(elD('p', 'dp-aviso', 'A coleta contínua deste PC parou em ' + p.uso.atualizado + '. A média de CPU do dia é dessa data.'));
   return b;
 }
 const dpTempCpu = m => [m?.temperatura_cpu_c, m?.temp_cpu_c].find(v => typeof v === 'number' && v > 0) ?? null;   // #470: um lugar só; null = o computador não mediu; 0 ou menos = sensor falhou
@@ -5320,7 +5357,15 @@ function dpTemperaturas(p) {
 function dpArmazenamento(p, dados) {
   const m = p.med, b = dpBloco('Armazenamento', 'unidades, espaço e saúde', dpMedEm(p));
   const vols = m && (m.volumes || []).length ? m.volumes : null;
-  if (!vols) { b.append(elD('p', 'dp-vazio', m ? 'Indisponível: a medição deste computador não trouxe as unidades.' : 'Indisponível: ' + dpMotivoArq(p, 'med') + '.')); return b; }
+  const saude = () => {
+    if (!m) return;
+    const ds = dpDiscos(m), w = elD('div', 'dp-mets dp-mets-g dp-saude-discos');
+    if (!ds.length) w.append(dpIndispMet('Saúde dos discos', 'a medição não trouxe os discos'));
+    ds.forEach(x => { const s = DP_SAUDE_DISCO[x.saude], rot = 'Saúde do disco ' + dpDiscoNome(x); w.append(s ? dpMetrica(rot, s[0], 'Segundo o Windows, na hora da medição') : dpIndispMet(rot, dpSaudeMot(x))); });
+    b.append(w);
+    dpDiscosRuins(m).forEach(x => { const l = elD('div', 'dp-alerta'); l.dataset.tom = 'ruim'; l.append(elD('span', 'dp-lin-t', 'O Windows avisa de defeito no disco ' + dpDiscoNome(x) + '.'), elD('small', '', dpSolucao('saude'))); b.append(l); });
+  };
+  if (!vols) { b.append(elD('p', 'dp-vazio', m ? 'Indisponível: a medição deste computador não trouxe as unidades.' : 'Indisponível: ' + dpMotivoArq(p, 'med') + '.')); saude(); return b; }
   const com = vols.filter(v => dpVolOk(v) && typeof v.livre_gb === 'number'), tot = com.reduce((n, v) => n + v.total_gb, 0), liv = com.reduce((n, v) => n + v.livre_gb, 0);
   const res = elD('div', 'dp-mets dp-mets-g');
   res.append(dpMetrica('Unidades', String(vols.length)), dpMetrica('Capacidade total', dpN(tot) + ' GB'), dpMetrica('Espaço ocupado', dpN(tot - liv) + ' GB'), dpMetrica('Espaço livre', dpN(liv) + ' GB'));
@@ -5336,22 +5381,22 @@ function dpArmazenamento(p, dados) {
   b.append(lista);
   alertas.forEach(a => { const l = elD('div', 'dp-alerta'); l.dataset.tom = a.tom; l.append(elD('span', 'dp-lin-t', a.t), elD('small', '', dpSolucao('disco'))); b.append(l); });
   if (!alertas.length) b.append(elD('p', 'dp-nota', 'Nenhuma unidade com pouco espaço na hora da medição.'));
-  const s = dpMetrica('Saúde dos discos', 'Indisponível', 'a saúde do disco ainda não é medida neste computador'); s.classList.add('nada'); b.append(s);
+  saude();
   return b;
 }
-const dpHwLinhas = m => [
-    ['Processador', null, 'o modelo do processador ainda não é lido'],
-    ['Placa-mãe', null, 'o modelo da placa-mãe ainda não é lido'],
+const dpHwLinhas = (m, p) => [
+    ['Processador', dpTxtM(m.processador), dpMotNovo(p, 'processador')],
+    ['Placa-mãe', dpTxtM(m.placa_mae), dpMotNovo(p, 'placa_mae')],
     ['Placa de vídeo', (m.placas || []).map(x => x.nome + (x.driver_data ? ' (driver de ' + x.driver_data + ')' : '')).join(' · '), 'a medição não trouxe a placa de vídeo'],
     ['Memória instalada', m.ram_gb != null ? dpN(m.ram_gb) + ' GB' : null, 'a medição não trouxe a memória'],
-    ['Frequência da memória', null, 'a frequência da memória ainda não é lida'],
-    ['Discos', (m.discos || []).map(x => (x.modelo ? x.modelo + ' ' : '') + '(' + (x.tipo && x.tipo !== 'Unspecified' ? x.tipo + ' ' : '') + x.gb + ' GB)').join(' · '), 'a medição não trouxe os discos'],
+    ['Frequência da memória', m.ram_mhz > 0 ? dpN(m.ram_mhz, 0) + ' MHz' : null, dpMotNovo(p, 'ram_mhz')],
+    ['Discos', (m.discos || []).map(x => (x.modelo ? x.modelo + ' ' : '') + '(' + (x.tipo && x.tipo !== 'Unspecified' ? x.tipo + ' ' : '') + x.gb + ' GB)' + (DP_SAUDE_DISCO[x.saude] ? ', saúde: ' + DP_SAUDE_DISCO[x.saude][0].toLowerCase() : '')).join(' · '), 'a medição não trouxe os discos'],
     ['Sistema operacional', m.windows, 'a medição não trouxe o sistema'],
     ['Nome na rede', m.maquina, 'a medição não trouxe o nome']];
 function dpHardware(p, dados) {
   const m = p.med, b = dpBloco('Hardware', 'o que o computador tem', dpMedEm(p));
   if (!m) { b.append(elD('p', 'dp-vazio', 'Indisponível: ' + dpMotivoArq(p, 'med') + '.')); return b; }
-  const w = elD('div', 'dp-hw'); dpHwLinhas(m).forEach(([k, v, mo]) => dpLinhaHw(w, k, v, mo));
+  const w = elD('div', 'dp-hw'); dpHwLinhas(m, p).forEach(([k, v, mo]) => dpLinhaHw(w, k, v, mo));
   b.append(w); return b;
 }
 function dpFalhas(p, dados) {
@@ -5375,7 +5420,18 @@ function dpFalhas(p, dados) {
   if (p.uso && !al.length) b.append(elD('p', 'dp-nota', 'A coleta contínua não registrou nenhum alerta neste computador.'));
   if (al.length > ult.length) b.append(elD('p', 'dp-nota', 'Mostrando os ' + ult.length + ' alertas mais recentes de ' + al.length + '.'));
   if (!p.uso) b.append(elD('p', 'dp-nota', 'Alertas com data: Indisponível, ' + dpMotivoArq(p, 'uso') + '.'));
-  b.append(elD('p', 'dp-nota', 'Eventos do Windows com data, número e fonte (travamentos, falhas de driver, problemas de conexão): Indisponível, ainda não são enviados pelos computadores.'));
+  const nota = t => b.append(elD('p', 'dp-nota dp-ev-nota', t));
+  if (!m) nota('Eventos do Windows: Indisponível, ' + dpMotivoArq(p, 'med') + '.');
+  else if (dpEvMotivo(p)) nota('Eventos do Windows: Indisponível, ' + dpEvMotivo(p) + '.');
+  else {
+    const evs = dpEventos(m);
+    if (!evs.length) nota('O Windows não registrou travamento, tela azul nem falha de peça ou de disco nos 30 dias até ' + (m.medido || 'a medição') + '.');
+    else {
+      nota('Eventos do Windows nos 30 dias até ' + (m.medido || 'a medição') + ':');
+      const le = elD('div', 'dp-falhas dp-eventos'); evs.forEach(e => le.append(dpFalha(e))); b.append(le);
+      if (m.eventos.length >= 12) nota('O computador envia só os 12 registros mais novos; pode haver outros mais antigos.');
+    }
+  }
   return b;
 }
 function dpFalha(i) {
@@ -5428,7 +5484,7 @@ function dpCompCalc(p, dados) {   // uma entrada por linha: { nada } com o motiv
   const dtMed = m ? m.medido : '';
   if (!m) ['proc', 'gpu', 'ram', 'arm', 'livre', 'erros', 'estab'].forEach(k => nada(k, dpMotivoCurto(p, 'med')));
   else {
-    nada('proc', 'o modelo do processador ainda não é lido');
+    if (dpTxtM(m.processador)) r.proc = { v: dpTxtM(m.processador), quando: dtMed, fonte: 'Medição' }; else nada('proc', dpMotNovo(p, 'processador'));
     const gpu = (m.placas || []).map(x => x.nome).join(' · '); if (gpu) r.gpu = { v: gpu, quando: dtMed, fonte: 'Medição' }; else nada('gpu', 'a medição não trouxe a placa de vídeo');
     if (m.ram_gb != null) r.ram = { v: dpN(m.ram_gb) + ' GB', quando: dtMed, fonte: 'Medição' }; else nada('ram', dpNT(p, ['ram_gb'], 'a medição não trouxe a memória'));
     const vols = (m.volumes || []).filter(v => dpVolOk(v) && typeof v.livre_gb === 'number'), tot = vols.reduce((n, v) => n + v.total_gb, 0), liv = vols.reduce((n, v) => n + v.livre_gb, 0);
@@ -5485,7 +5541,7 @@ function dpCompCalc(p, dados) {   // uma entrada por linha: { nada } com o motiv
 const DP_COMP_LINHAS = [['cpu', 'Uso médio da CPU', 'menos é melhor'], ['uso_ram', 'Uso médio da RAM', 'menos é melhor'], ['livre', 'Espaço livre no C:', 'mais é melhor'], ['erros', 'Erros em 30 dias', 'menos é melhor'], ['estab', 'Estabilidade', 'mais é melhor'], ['disp', 'Disponibilidade', 'mais é melhor'],
   ['gpu', 'Placa de vídeo', ''], ['ram', 'Memória RAM', 'total'], ['arm', 'Armazenamento', 'total e unidades'], ['proc', 'Processador', ''], ['temp', 'Temperaturas', '']];
 const DP_COMP_ROT = { cpu: 'uso da CPU', uso_ram: 'uso da RAM', livre: 'espaço livre', erros: 'erros', estab: 'estabilidade', disp: 'disponibilidade' };
-const DP_COMP_MOTIVO_GERAL = { proc: 'o modelo ainda não é lido por nenhum computador', temp: 'ainda não é medida (no PC1 a medição já está decidida, mas ainda não foi ligada)' };
+const DP_COMP_MOTIVO_GERAL = { temp: 'ainda não é medida (no PC1 a medição já está decidida, mas ainda não foi ligada)' };
 function dpCompMelhores(sel, calc, fora) {   // fora = quem tem algo vermelho/amarelo ou alerta: nunca é o melhor   // só vale para valor verde, e só entre bases parecidas (quantidade de dias ou medições)
   const res = {}, semBase = [];
   Object.keys(DP_COMP_ROT).forEach(k => {
@@ -5665,7 +5721,7 @@ function dpHMotivo(p, fontes) {   // por que a fonte não foi lida: nunca culpa 
 function dpHSerie(p, g, jan) {   // { pts: [{ x, y, rot, src }], nada, ultima }
   const k = g.k;
   if (k === 'temp') return { pts: [], nada: dpTemp[p.id] || dpTemp._ };
-  if (k === 'trav') return { pts: [], nada: 'os computadores ainda não enviam travamentos' };
+  if (k === 'trav') return { pts: [], nada: 'o histórico de travamentos ainda não é guardado; os eventos recentes estão em Diagnóstico, no bloco Falhas' };
   const fontes = k === 'cpu' ? ['uso'] : k === 'hw' || k === 'marra' ? ['his', 'med'] : ['uso', 'his', 'med'], mot = dpHMotivo(p, fontes);
   if (mot) return { pts: [], nada: mot };
   const hist = p.conflito ? [] : ((p.hist && p.hist.dias) || []).slice(), m = p.conflito ? null : p.med;
@@ -5739,7 +5795,7 @@ function dpGrafico(g, series, jan, larg) {   // desenha o SVG; devolve { el, pon
 function dpHCartao(g, series, nadas, jan) {
   const c = elD('section', 'dp-bloco dp-graf'), h = elD('div', 'dp-bloco-h'); h.append(elD('h3', '', g.t), elD('small', '', g.leg)); c.append(h);
   const com = series.filter(s => s.pts.length);
-  if (g.k === 'temp' || g.k === 'trav') { const v = elD('div', 'dp-met nada'); v.append(elD('b', '', 'Indisponível'), elD('small', '', (g.k !== 'temp' ? 'Os computadores ainda não enviam travamentos. O app ainda não faz esse gráfico.' : series.some(s => dpTempCpu(s.p.med) != null) ? 'A temperatura já é medida, mas o histórico dela ainda não é guardado. O app ainda não faz esse gráfico.' : series.some(s => dpTempRuim(s.p)) ? series.filter(s => dpTempRuim(s.p)).map(s => s.p.rot || s.p.id).join(', ') + ': ' + DP_TEMP_RUIM + '. O histórico de temperatura ainda não é guardado.' : 'A temperatura ainda não é medida pelos computadores' + (series.some(s => s.p.id === 'PC1') ? ' (no PC1 a medição já está decidida, mas ainda não foi ligada)' : '') + '. O app ainda não faz esse gráfico.'))); c.append(v); return c; }
+  if (g.k === 'temp' || g.k === 'trav') { const v = elD('div', 'dp-met nada'); v.append(elD('b', '', 'Indisponível'), elD('small', '', (g.k !== 'temp' ? 'O histórico de travamentos ainda não é guardado; os eventos recentes estão em Diagnóstico, no bloco Falhas.' : series.some(s => dpTempCpu(s.p.med) != null) ? 'A temperatura já é medida, mas o histórico dela ainda não é guardado. O app ainda não faz esse gráfico.' : series.some(s => dpTempRuim(s.p)) ? series.filter(s => dpTempRuim(s.p)).map(s => s.p.rot || s.p.id).join(', ') + ': ' + DP_TEMP_RUIM + '. O histórico de temperatura ainda não é guardado.' : 'A temperatura ainda não é medida pelos computadores' + (series.some(s => s.p.id === 'PC1') ? ' (no PC1 a medição já está decidida, mas ainda não foi ligada)' : '') + '. O app ainda não faz esse gráfico.'))); c.append(v); return c; }
   const cx = elD('div', 'dp-graf-cx'), tip = elD('p', 'dp-tip'), dica = 'Toque em um ponto para ver a data e o valor.'; tip.textContent = dica; tip.setAttribute('role', 'status'); c.append(tip);
   let ult = null;
   const desenha = () => {
@@ -6017,7 +6073,7 @@ function dpCfgNorm(j) {   // só entra o que é válido; o resto cai no padrão
 }
 // ---- Alertas
 const DP_NIVEL = { critico: ['Crítico', 'ruim'], atencao: ['Atenção', 'atencao'], normal: ['Normal', 'ok'] };
-const DP_ROT_ALERTA = { comunicacao: 'Sem comunicação', disco: 'Espaço em disco', ram: 'Memória (RAM)', cpu: 'Uso da CPU', coleta: 'Uso da CPU e alertas da coleta contínua', temperatura: 'Temperatura', desligamento: 'Desligamento inesperado', driver: 'Falha de driver', erros: 'Erros recorrentes', reinicio: 'Desligou sem querer e voltou' };
+const DP_ROT_ALERTA = { comunicacao: 'Sem comunicação', disco: 'Espaço em disco', saude: 'Saúde do disco', ram: 'Memória (RAM)', cpu: 'Uso da CPU', coleta: 'Uso da CPU e alertas da coleta contínua', temperatura: 'Temperatura', desligamento: 'Desligamento inesperado', driver: 'Falha de driver', erros: 'Erros recorrentes', reinicio: 'Desligou sem querer e voltou' };
 const dpPiso = v => String(Math.floor(v * 10) / 10).replace('.', ',');   // 1 casa sem arredondar para cima: 74,96 nunca aparece como 75 (o limite)
 const DP_ORD_NV = { critico: 0, atencao: 1, normal: 2 };
 function dpGeraAlertas(pcs, cfg, res) {
@@ -6052,6 +6108,15 @@ function dpGeraAlertas(pcs, cfg, res) {
       if (n === 'normal' && dpH(ms) > DP_HORAS_VELHA) velho('disco', ms, 'do disco');
       else add('disco', n, n === 'normal' ? 'Disco C: com ' + dpN(lv) + ' GB livres de ' + dpN(tt) + ' GB' : 'Pouco espaço no disco C: (' + dpN(lv) + ' GB livres de ' + dpN(tt) + ' GB, ' + dpN(pc) + '% livre)', 'medido em ' + m.medido, ms, dpSolucao('disco') + ' O limite ' + (n === 'critico' ? 'crítico' : 'de atenção') + ' está em ' + dpN(n === 'critico' ? L.disco_gb.critico : L.disco_gb.atencao) + ' GB ou ' + dpN(n === 'critico' ? L.disco_pct.critico : L.disco_pct.atencao) + '% livres (muda em Configurações).');
     } else nao('disco', motMed || dpNT(p, ['disco_c_livre_gb', 'disco_c_total_gb'], 'a medição não trouxe o espaço livre do disco C:'));
+    // saúde dos discos (v893): qualquer disco com aviso do Windows é alerta grave
+    if (m) {
+      const ds = dpDiscos(m), ruins = dpDiscosRuins(m), ms = dpMs(m.medido);
+      ruins.forEach(x => add('saude', 'critico', (x.saude === 'Unhealthy' ? 'Disco com defeito: ' : 'O Windows avisa de defeito no disco: ') + dpDiscoNome(x), 'medido em ' + m.medido, ms, dpSolucao('saude')));
+      const semDado = ds.find(x => !DP_SAUDE_DISCO[x.saude]);
+      if (semDado) nao('saude', dpSaudeMot(semDado));
+      else if (!ds.length) nao('saude', 'a medição não trouxe os discos');
+      else if (!ruins.length) { if (dpH(ms) > DP_HORAS_VELHA) velho('saude', ms, 'da saúde dos discos'); else add('saude', 'normal', 'Discos sem aviso de defeito do Windows', 'medido em ' + m.medido, ms); }
+    } else nao('saude', motMed);
     // memória
     if (m && m.ram_gb && m.ram_livre_gb != null) {
       const uso = (m.ram_gb - m.ram_livre_gb) / m.ram_gb * 100, ms = dpMs(m.medido), n = nv(uso, L.ram_pct, true);
@@ -6317,7 +6382,7 @@ function dpRelPc(p, dados) {   // uma seção inteira de um computador
   b = dpRelBloco('2. Informações do hardware', m ? dpMedEm(p) : '');
   if (!m) b.append(elD('p', 'rel-nada', 'Indisponível: ' + dpMotivoArq(p, 'med') + '.'));
   else {
-    const w = elD('div', 'rel-hw'); dpHwLinhas(m).forEach(([k, v, mo]) => dpLinhaHw(w, k, v, mo)); b.append(w);
+    const w = elD('div', 'rel-hw'); dpHwLinhas(m, p).forEach(([k, v, mo]) => dpLinhaHw(w, k, v, mo)); b.append(w);
     const vols = (m.volumes || []).filter(v => dpVolOk(v));
     if (vols.length) b.append(dpRelTab(['Unidade', 'Tamanho', 'Livre', 'Ocupado'], vols.map(v => typeof v.livre_gb !== 'number' ? [dpLetra(v) + (v.disco ? ' · ' + v.disco : ''), dpN(v.total_gb) + ' GB', { nada: dpNT(p, ['livre_gb'], 'a medição não trouxe o espaço livre') }, ''] : [dpLetra(v) + (v.tipo && v.tipo !== 'Unspecified' ? ' ' + v.tipo : '') + (v.disco ? ' · ' + v.disco : ''), dpN(v.total_gb) + ' GB', dpN(v.livre_gb) + ' GB (' + dpN(v.livre_gb / v.total_gb * 100, 0) + '%)', dpN(v.total_gb - v.livre_gb) + ' GB']), 'rel-tab-sm'));
     else b.append(elD('p', 'rel-nada', 'Unidades de disco: Indisponível, a medição não trouxe as unidades.'));
@@ -6334,6 +6399,11 @@ function dpRelPc(p, dados) {   // uma seção inteira de um computador
   L.push(tc != null ? ['Temperatura da CPU', dpN(tc) + ' °C', dpMedEm(p)] : dpRelNada('Temperatura da CPU', p.medBad || (dpTempRuim(p) ? DP_TEMP_RUIM : dpTemp[p.id] || dpTemp._)));
   const r = m && m.rede; L.push(r ? ['Rede', 'resposta da internet ' + (r.ping_google_ms != null ? r.ping_google_ms + ' ms' : 'indisponível') + ' · pacotes perdidos ' + (r.perda_pct != null ? r.perda_pct + '%' : 'indisponível') + (r.tipo ? ' · ' + r.tipo : ''), dpMedEm(p)] : dpRelNada('Rede', m ? 'a medição não trouxe dados de rede' : dpMotivoArq(p, 'med')));
   [['desligou_na_marra_30d', 'Desligamentos inesperados'], ['erro_hardware_30d', 'Erros de hardware'], ['driver_caiu_30d', 'Quedas do driver de vídeo']].forEach(([k, t]) => L.push(m && m[k] != null ? [t, (m[k] === 0 ? 'nenhuma vez' : dpVez(m[k], 'vez', 'vezes')) + ' em 30 dias', 'contagem até ' + (m.medido || 'data não informada')] : dpRelNada(t, m ? dpNT(p, [k], 'a medição não trouxe esta contagem') : dpMotivoArq(p, 'med'))));
+  [['CPU na hora da medição', 'cpu_uso_pct'], ['Placa de vídeo (3D) na hora da medição', 'gpu_uso_pct'], ['Uso do disco na hora da medição', 'disco_uso_pct']].forEach(([t, k]) => L.push(m && m[k] != null ? [t, dpN(m[k], 0) + '%', dpMedEm(p)] : dpRelNada(t, m ? dpMotNovo(p, k) : dpMotivoArq(p, 'med'))));
+  const mbs = m ? dpMbs(m) : null;
+  L.push(mbs ? ['Leitura e gravação do disco (na hora, não é a velocidade máxima)', mbs, dpMedEm(p)] : dpRelNada('Leitura e gravação do disco', m ? dpMotNovo(p, 'disco_leitura_mb_s') : dpMotivoArq(p, 'med')));
+  if (dpDiscos(m).length) dpDiscos(m).forEach(x => { const s = DP_SAUDE_DISCO[x.saude], t = 'Saúde do disco ' + dpDiscoNome(x); L.push(s ? [t, s[0], dpMedEm(p)] : dpRelNada(t, dpSaudeMot(x))); });
+  else L.push(dpRelNada('Saúde dos discos', m ? 'a medição não trouxe os discos' : dpMotivoArq(p, 'med')));
   b.append(dpRelTab(['Item', 'Valor', 'Coletado em'], L));
   if (p.saude) {
     const s = p.saude; b.append(elD('p', 'rel-saude', 'Saúde: ' + s.nota + ' de 100. Começa em 100 e perde pontos por problema medido: ' + (s.motivos.length ? s.motivos.map(x => x.t + ' (−' + Math.abs(x.pts) + ')').join('; ') : 'nenhum problema medido, nada foi descontado') + '. Não entram na conta: temperatura' + (dpTempCpu(p.med) == null ? ' (indisponível)' : '') + ' e uso de CPU em tempo real' + (s.inval.length ? '; valor inválido recebido na medição (' + s.inval.join(', ') + ')' : '') + '.'));
@@ -6344,7 +6414,7 @@ function dpRelPc(p, dados) {   // uma seção inteira de um computador
   if (meus.length) b.append(dpRelTab(['Nível', 'Problema', 'Quando'], meus.map(a => [DP_NIVEL[a.nivel][0], a.titulo + (a.nota ? ' (' + a.nota + ')' : ''), a.quando])));
   evs.forEach(e => b.append(elD('p', 'rel-ev', 'Registro da coleta contínua: ' + e.ult.texto + (e.n > 1 ? ' (' + dpVez(e.n, 'registro', 'registros') + ', último em ' + e.ult.quando + ', primeiro em ' + e.prim.quando + ')' : ' em ' + e.ult.quando) + '.')));
   if (!m && p.ts) b.append(elD('p', 'rel-nada', 'Sem medição do computador: memória, disco, rede e hardware não puderam ser avaliados. O que aparece abaixo vem só da coleta contínua.'));
-  if (!meus.length && !evs.length) b.append(elD('p', nor.length ? (m ? 'rel-ok' : 'rel-nota') : 'rel-nada', nor.length ? (m ? 'Nenhum problema encontrado nos itens medidos.' : 'Nenhum problema encontrado nos itens que a coleta contínua mede. Isso não vale para o que não foi medido.') : 'Indisponível: sem medição com data válida para avaliar (' + dpMotivoSemDado(p) + ').'));
+  if (!meus.length && !evs.length) b.append(elD('p', nor.length ? (m ? 'rel-ok' : 'rel-nota') : 'rel-nada', nor.length ? (m ? (dpEventos(m).length ? 'Nenhum alerta pelos limites; confira os eventos do Windows abaixo.' : 'Nenhum problema encontrado nos itens medidos.') : 'Nenhum problema encontrado nos itens que a coleta contínua mede. Isso não vale para o que não foi medido.') : 'Indisponível: sem medição com data válida para avaliar (' + dpMotivoSemDado(p) + ').'));
   if (nor.length) b.append(elD('p', 'rel-nota', (m ? 'Medido e dentro dos limites: ' : 'Da coleta contínua, dentro dos limites: ') + nor.map(i => i.t).join('; ') + '.'));
   if (ind.length) {
     const por = {}; ind.forEach(i => { (por[i.motivo] = por[i.motivo] || []).push(DP_ROT_ALERTA[i.tipo] || i.tipo); });
@@ -6352,13 +6422,20 @@ function dpRelPc(p, dados) {   // uma seção inteira de um computador
     const ul = elD('ul', 'rel-ul'); Object.entries(por).forEach(([mo, ts]) => ul.append(elD('li', '', ts.join(', ') + ': ' + mo + '.'))); b.append(ul);
   }
   sec.append(b);
+  if (m) {
+    const bl = dpRelBloco('Eventos do Windows', '30 dias até a medição'), evs = dpEventos(m);
+    if (dpEvMotivo(p)) bl.append(elD('p', 'rel-nada', 'Indisponível: ' + dpEvMotivo(p) + '.'));
+    else if (!evs.length) bl.append(elD('p', 'rel-nota', 'Nenhum travamento, tela azul ou falha de peça ou de disco registrado.'));
+    else { bl.append(dpRelTab(['Quando', 'O que foi', 'Nível', 'O que fazer'], evs.map(e => [e.q, e.t, DP_GRAV[e.tom], e.s]), 'rel-tab-sm')); if (m.eventos.length >= 12) bl.append(elD('p', 'rel-nota', 'Só os 12 registros mais novos são enviados.')); }
+    sec.append(bl);
+  }
   // 5. histórico recente
   const h = dpRelHist(p); b = dpRelBloco('5. Histórico recente', h.lista ? 'últimos ' + dpVez(h.lista.length, 'dia', 'dias') + ' com dado, do mais novo ao mais antigo' : '');
   if (h.nada) b.append(elD('p', 'rel-nada', 'Indisponível: ' + h.nada + '.'));
   else {
     const f = (v, un) => v == null ? 'Sem dado' : v;
     b.append(dpRelTab(['Dia', 'CPU (média)', 'RAM em uso', 'C: livre', 'Erros de hardware (30 d)', 'Desligamentos (30 d)'], h.lista.map(l => [l.dia, l.cpu != null ? l.cpu + '%' : 'Sem dado', l.ram ? dpN(l.ram.v, 0) + '%' + (l.ram.t === 'pico do dia' ? ' (pico)' : '') : 'Sem dado', l.livre != null ? dpN(l.livre) + ' GB' : 'Sem dado', f(l.hw), f(l.marra)]), 'rel-tab-sm'));
-    b.append(elD('p', 'rel-nota', '"Sem dado" quer dizer que o computador não enviou aquele valor naquele dia, e não que o valor foi zero. Temperatura e travamentos: Indisponível, ainda não são enviados.'));
+    b.append(elD('p', 'rel-nota', '"Sem dado" quer dizer que o computador não enviou aquele valor naquele dia, e não que o valor foi zero. Temperatura e travamentos: o histórico deles ainda não é guardado.'));
   }
   sec.append(b);
   // 6. recomendações
