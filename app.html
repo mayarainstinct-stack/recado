@@ -9,7 +9,7 @@
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
 <meta name="app-versao" content="2026-12-30.894">
-<meta name="app-novidade" content="Diagnóstico mostra processador, uso, saúde do disco e eventos do Windows">
+<meta name="app-novidade" content="Ferramentas do Diagnóstico mostram só o que cada computador sabe fazer">
 <title>Recados</title>
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" href="favicon.png">
@@ -5044,7 +5044,7 @@ const DP_SAUDE_DISCO = { Healthy: ['Boa', 'ok'], Warning: ['Com aviso de defeito
 const dpDiscos = m => m && Array.isArray(m.discos) ? m.discos : [];
 const dpDiscoNome = x => (dpTxtM(x.modelo) || 'Disco sem nome') + (x.gb ? ' (' + x.gb + ' GB)' : '');
 // saúde do disco num lugar só: texto do Windows em qualquer caixa ou o número 0/1/2; o resto (Unknown, nome herdado de objeto) fica sem resposta
-const dpSaudeD = x => { const s = [0, 1, 2].includes(x.saude) ? ['Healthy', 'Warning', 'Unhealthy'][x.saude] : typeof x.saude === 'string' ? x.saude : '', k = s.charAt(0).toUpperCase() + s.slice(1).toLowerCase(); return Object.hasOwn(DP_SAUDE_DISCO, k) ? DP_SAUDE_DISCO[k] : null; };
+const dpSaudeD = x => { const v = typeof x.saude === 'string' ? x.saude.trim() : x.saude, s = [0, 1, 2, '0', '1', '2'].includes(v) ? ['Healthy', 'Warning', 'Unhealthy'][v] : typeof v === 'string' ? v : '', k = s.charAt(0).toUpperCase() + s.slice(1).toLowerCase(); return Object.hasOwn(DP_SAUDE_DISCO, k) ? DP_SAUDE_DISCO[k] : null; };
 const dpSaudeMot = x => x.saude === undefined ? DP_ANTES : x.saude ? 'o Windows não soube dizer a saúde deste disco' : DP_NAO_LEU;
 const dpDiscosRuins = m => dpDiscos(m).filter(x => dpSaudeD(x)?.[1] === 'ruim');
 const dpMbs = m => { const l = m.disco_leitura_mb_s, g = m.disco_gravacao_mb_s; return l == null && g == null ? null : 'Leitura ' + (l == null ? 'sem valor' : dpN(l) + ' MB/s') + ' · gravação ' + (g == null ? 'sem valor' : dpN(g) + ' MB/s'); };
@@ -5063,8 +5063,8 @@ function dpEventos(m) {
   const l = (m && Array.isArray(m.eventos) ? m.eventos : []).filter(e => e && typeof e === 'object').map(e => Object.assign({ data: dpTxtM(e.data) || 'data não informada', ms: dpMs(e.data) || 0 }, dpEvTipo(e), { ch: e.fonte + ':' + e.id })).sort((a, b) => b.ms - a.ms);
   const r = []; let grupo = null;
   l.forEach(e => {
-    // sem data válida, só junta quem traz exatamente o mesmo texto de data, e com hora (mesmo minuto); texto solto ou data ausente não prova que é o mesmo desligamento
-    const perto = grupo && (e.ms ? grupo.ms - e.ms <= 6e5 : !grupo.ms && /\d:\d\d/.test(e.data) && grupo.item.q === e.data);
+    // sem data válida, só junta quem traz exatamente o mesmo texto de data, e com hora (mesmo minuto); texto sem o dia, texto solto ou data ausente não prova que é o mesmo desligamento
+    const perto = grupo && (e.ms ? grupo.ms - e.ms <= 6e5 : !grupo.ms && /\d{1,4}[\/.-]\d{1,2}[\/.-]\d{1,4}\D+\d{1,2}:\d\d/.test(e.data) && grupo.item.q === e.data);
     if (e.g && perto && !grupo.chs.has(e.ch)) { grupo.chs.add(e.ch); if (e.g === 'tela') Object.assign(grupo.item, { t: e.t, s: e.s }); return; }
     const item = { tom: e.tom, t: e.t, s: e.s, q: e.data }; r.push(item); if (e.g) grupo = { ms: e.ms, chs: new Set([e.ch]), item };
   });
@@ -5394,7 +5394,7 @@ const dpHwLinhas = (m, p) => [
     ['Placa de vídeo', (m.placas || []).map(x => x.nome + (x.driver_data ? ' (driver de ' + x.driver_data + ')' : '')).join(' · '), 'a medição não trouxe a placa de vídeo'],
     ['Memória instalada', m.ram_gb != null ? dpN(m.ram_gb) + ' GB' : null, 'a medição não trouxe a memória'],
     ['Frequência da memória', m.ram_mhz > 0 ? dpN(m.ram_mhz, 0) + ' MHz' : null, dpMotNovo(p, 'ram_mhz')],
-    ['Discos', dpDiscos(m).map(x => { const s = dpSaudeD(x), det = [x.tipo !== 'Unspecified' ? dpTxtM(x.tipo) : null, x.gb ? x.gb + ' GB' : null].filter(Boolean).join(' '); return ([dpTxtM(x.modelo), det && '(' + det + ')'].filter(Boolean).join(' ') || 'Disco sem nome') + (s ? ', saúde: ' + s[0].toLowerCase() : ''); }).join(' · '), 'a medição não trouxe os discos'],
+    ['Discos', dpDiscos(m).map(x => { const s = dpSaudeD(x), det = [x.tipo !== 'Unspecified' ? dpTxtM(x.tipo) : null, x.gb ? x.gb + ' GB' : null].filter(Boolean).join(' '); return (dpTxtM(x.modelo) || 'Disco sem nome') + (det ? ' (' + det + ')' : '') + (s ? ', saúde: ' + s[0].toLowerCase() : ''); }).join(' · '), 'a medição não trouxe os discos'],
     ['Sistema operacional', m.windows, 'a medição não trouxe o sistema'],
     ['Nome na rede', m.maquina, 'a medição não trouxe o nome']];
 function dpHardware(p, dados) {
@@ -5950,7 +5950,7 @@ async function dpFPedir(p, f, opc) {
   return ped;
 }
 function dpFCel(tag, v) {   // v894: palavra com hífen ou barra (Kernel-Power) não se parte em duas linhas; o texto continua o mesmo
-  const s = maiusc(v), e = elD(tag, 'sem-maiusc'); /* maiúscula já aqui: em pedaços, a rede do app poria num "e" depois de número */ s.split(/(\s+)/).forEach(x => e.append(/\S[-\/]\S/.test(x) ? elD('span', 'dp-fer-un', x) : x)); return e;
+  const s = maiusc(String(v == null ? '' : v)) /* o 0 e o false são valor, não vazio */, e = elD(tag, 'sem-maiusc'); /* maiúscula já aqui: em pedaços, a rede do app poria num "e" depois de número */ s.split(/(\s+)/).forEach(x => e.append(/\S[-\/]\S/.test(x) ? elD('span', 'dp-fer-un', x) : x)); return e;
 }
 function dpFTabela(b) {
   const c = elD('section', 'dp-fer-bl'), cab = (b.linhas || []).length < (b.total || 0) ? ' (mostrando ' + b.linhas.length + ' de ' + b.total + ')' : (b.linhas || []).length ? ' (' + b.linhas.length + ')' : '';
@@ -5968,7 +5968,7 @@ function dpFItem(it, primeiro) {
   if (it.ruim && !it.pedido) tx.textContent = 'O arquivo deste pedido está com defeito e não pôde ser lido. Peça de novo.';
   else if (est === 'fila') {
     const prev = criado + DP_VOLTA_MIN * 6e4;
-    tx.textContent = Date.now() > prev + 2 * 6e4 ? 'Passou da hora prevista (' + dpFHm(prev) + '): o coletor deste computador ainda não buscou o pedido. Ele só busca com o computador ligado e com internet; o pedido continua valendo até ' + dpDataHora(criado + DP_EXPIRA_H * 36e5) + '.'
+    tx.textContent = Date.now() > prev + 2 * 6e4 ? 'O resultado ainda não chegou (a hora prevista era ' + dpFHm(prev) + '). O pedido pode estar na fila ou rodando no computador, que precisa estar ligado e com internet; ele continua valendo até ' + dpDataHora(criado + DP_EXPIRA_H * 36e5) + '.'
       : 'Esperando o computador: o coletor busca pedidos a cada ' + DP_VOLTA_MIN + ' minutos, então deve começar até as ' + dpFHm(prev) + ' (hora estimada).';
   } else if (est === 'executando') {
     const ini = r.inicio_ms || criado;
@@ -5983,8 +5983,14 @@ function dpFItem(it, primeiro) {
   c.append(tx);
   if (est === 'concluido' && r.dados) {
     const det = elD('details', 'dp-fer-res'), sm = elD('summary', '', 'Resultado'); det.open = !!primeiro; det.append(sm);
-    if ((r.dados.resumo || []).length) { const ul = elD('ul', 'dp-fer-resumo'); r.dados.resumo.forEach(l => ul.append(elD('li', '', String(l)))); det.append(ul); }
-    (r.dados.blocos || []).forEach(b => det.append(dpFTabela(b))); c.append(det);
+    const d = r.dados, ruins = [], lista = v => v == null || Array.isArray(v), tipo = v => v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v;
+    if (typeof d !== 'object' || Array.isArray(d)) ruins.push(['o resultado inteiro', 'dados: ' + tipo(d)]);
+    if (!lista(d.resumo)) ruins.push(['o resumo', 'resumo: ' + tipo(d.resumo)]);
+    else if ((d.resumo || []).length) { const ul = elD('ul', 'dp-fer-resumo'); d.resumo.forEach(l => ul.append(elD('li', '', String(l)))); det.append(ul); }
+    if (!lista(d.blocos)) ruins.push(['as tabelas', 'blocos: ' + tipo(d.blocos)]);
+    else (d.blocos || []).forEach((b, n) => { if (b && typeof b === 'object' && lista(b.linhas) && lista(b.colunas)) det.append(dpFTabela(b)); else ruins.push([b && b.titulo ? 'a tabela ' + b.titulo : 'a tabela ' + (n + 1), 'bloco ' + (n + 1) + ': ' + tipo(b) + (b ? ', linhas: ' + tipo(b.linhas) + ', colunas: ' + tipo(b.colunas) : '')]); });
+    if (ruins.length) { c.append(elD('p', 'dp-aviso', 'O resultado veio com defeito e não dá para mostrar ' + ruins.map(x => x[0]).join(', ') + '. Peça de novo.')); registraErro('Diagnóstico: resultado com defeito', 'pedido ' + it.id + ' (' + acao + '): ' + ruins.map(x => x[1]).join('; '), 'formato'); }
+    if (!ruins.length || det.childElementCount > 1) c.append(det);
   } else if (est === 'concluido') c.append(elD('p', 'dp-aviso', 'O coletor marcou como concluído mas não devolveu o resultado: o arquivo veio vazio.'));
   return c;
 }
@@ -6441,7 +6447,7 @@ function dpRelPc(p, dados) {   // uma seção inteira de um computador
     const bl = dpRelBloco('Eventos do Windows', '30 dias até a medição'), evs = dpEventos(m);
     if (dpEvMotivo(p)) bl.append(elD('p', 'rel-nada', 'Indisponível: ' + dpEvMotivo(p) + '.'));
     else if (!evs.length) bl.append(elD('p', 'rel-nota', 'Nenhum travamento, tela azul ou falha de peça ou de disco registrado.'));
-    else { bl.append(dpRelTab(['Quando', 'O que foi', 'Nível', 'O que fazer'], evs.map(e => [e.q, e.t, DP_GRAV[e.tom], e.s]), 'rel-tab-sm')); if (m.eventos.length >= 12) bl.append(elD('p', 'rel-nota', 'Só os 12 registros mais novos são enviados.')); }
+    else { bl.append(dpRelTab(['Quando', 'O que foi', 'Nível', 'O que fazer'], evs.map(e => [e.q, e.t, DP_GRAV[e.tom], e.s]), 'rel-tab-sm rel-tab-ev')); if (m.eventos.length >= 12) bl.append(elD('p', 'rel-nota', 'Só os 12 registros mais novos são enviados.')); }
     sec.append(bl);
   }
   // 5. histórico recente
