@@ -8,8 +8,8 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-30.896">
-<meta name="app-novidade" content="Relatório do Diagnóstico sem palavra partida no PDF e sem corte em celular estreito">
+<meta name="app-versao" content="2026-12-31.897">
+<meta name="app-novidade" content="Relatos de outras ganhou uma lista para ir direto ao que você procura">
 <title>Recados</title>
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" href="favicon.png">
@@ -20,7 +20,7 @@
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
 <script>if (location.hash === '#diagnostico') document.documentElement.classList.add('abre-diag');</script><!-- #469: veio da Máquinas: pinta escuro desde o 1º quadro, sem o fundo claro do app enquanto o script carrega -->
-<link rel="stylesheet" href="base.css?v=2026-12-30.896"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-31.897"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -5990,10 +5990,18 @@ function dpFItem(it, primeiro) {
     else if ((d.resumo || []).length) { const ul = elD('ul', 'dp-fer-resumo'); d.resumo.forEach(l => ul.append(elD('li', '', String(l)))); det.append(ul); }
     if (!lista(d.blocos)) ruins.push(['as tabelas', 'blocos: ' + tipo(d.blocos)]);
     else (d.blocos || []).forEach((b, n) => { if (b && typeof b === 'object' && lista(b.linhas) && lista(b.colunas)) det.append(dpFTabela(b)); else ruins.push([b && b.titulo ? 'a tabela ' + b.titulo : 'a tabela ' + (n + 1), 'bloco ' + (n + 1) + ': ' + tipo(b) + (b ? ', linhas: ' + tipo(b.linhas) + ', colunas: ' + tipo(b.colunas) : '')]); });
-    if (ruins.length) { c.append(elD('p', 'dp-aviso', 'O resultado veio com defeito e não dá para mostrar ' + ruins.map(x => x[0]).join(', ') + '. Peça de novo.')); const pcIt = pd.pc || r.pc || dpFPc, causa = ruins.map(x => x[1]).join('; '), chave = JSON.stringify([pcIt, it.id, causa]); if (!dpFRuinsVistos.has(chave)) { dpFRuinsVistos.add(chave); registraErro('Diagnóstico: resultado com defeito', 'pedido ' + it.id + ' (' + acao + ') no computador ' + pcIt + ': ' + causa, 'formato'); } }
+    if (ruins.length) { c.append(elD('p', 'dp-aviso', 'O resultado veio com defeito e não dá para mostrar ' + ruins.map(x => x[0]).join(', ') + '. Peça de novo.')); const pcIt = [pd.pc, r.pc, dpFPc].find(v => v && typeof v === 'string') || '', causa = ruins.map(x => x[1]).join('; '), chave = JSON.stringify([pcIt, it.id, causa]); if (!dpFRuinsVistos.has(chave)) { dpFRuinsVistos.add(chave); registraErro('Diagnóstico: resultado com defeito', 'pedido ' + it.id + ' (' + acao + ') no computador ' + pcIt + ': ' + dpFCausa(ruins.map(x => x[1])), 'formato'); } }
     if (!ruins.length || det.childElementCount > 1) c.append(det);
   } else if (est === 'concluido') c.append(elD('p', 'dp-aviso', 'O coletor marcou como concluído mas não devolveu o resultado: o arquivo veio vazio.'));
   return c;
+}
+// tabelas com o mesmo defeito viram uma frase só ("blocos 1 a 30: number"), senão o limite do registro corta a causa
+function dpFCausa(lista) {
+  const fora = [], iguais = new Map();
+  lista.forEach(t => { const m = /^bloco (\d+): (.*)$/.exec(t); if (!m) return fora.push(t); const d = m[2].replace(/, linhas: undefined, colunas: undefined$/, ''); if (!iguais.has(d)) iguais.set(d, []); iguais.get(d).push(+m[1]); });
+  iguais.forEach((ns, d) => { const faixas = []; ns.forEach(n => { const u = faixas[faixas.length - 1]; if (u && u[1] === n - 1) u[1] = n; else faixas.push([n, n]); });
+    fora.push((ns.length > 1 ? 'blocos ' : 'bloco ') + faixas.map(([a, b]) => a === b ? a : a + (b === a + 1 ? ', ' : ' a ') + b).join(', ') + ': ' + d); });
+  return fora.join('; ');
 }
 function dpFerramentas(pcs, dados) {
   const w = elD('div', 'dp-fer'), cps = elD('div', 'dp-chips'), corpo = elD('div', 'dp-fer-corpo'); cps.setAttribute('role', 'group'); cps.setAttribute('aria-label', 'Escolher o computador');
@@ -13433,18 +13441,35 @@ function abreVisual(m) {
     }
     if (d.modo === 'slides') {   // Relatos: uma coisa por tela, passando com o dedo (May, 10/11/2026: "relatos slides")
       cabecalho({ icone: (abas[0] && abas[0].icone) || 'heart', sub: subAtual() });
-      const itens = []; abas.forEach(a => (a.blocos || []).forEach(b => { const el = monta(b); if (el) itens.push([a.nome, el]); }));
-      const trilho = elD('div', 'vs-slides'), cont = elD('div', 'vs-sl-cont'), ant = elD('button', 'vs-sl-b', '←'), prox = elD('button', 'vs-sl-b', '→'), info = elD('span', 'vs-sl-info');
-      ant.type = prox.type = 'button'; ant.setAttribute('aria-label', 'Anterior'); prox.setAttribute('aria-label', 'Próximo');
+      const itens = []; abas.forEach(a => (a.blocos || []).forEach(b => { const el = monta(b); if (el) itens.push([a.nome, el, b]); }));
+      const trilho = elD('div', 'vs-slides'), cont = elD('div', 'vs-sl-cont'), ant = elD('button', 'vs-sl-b', '←'), prox = elD('button', 'vs-sl-b', '→'), info = elD('button', 'vs-sl-info'), indice = elD('div', 'vs-sl-indice');
+      ant.type = prox.type = info.type = 'button'; indice.hidden = true; info.setAttribute('aria-expanded', 'false'); ant.setAttribute('aria-label', 'Anterior'); prox.setAttribute('aria-label', 'Próximo');
       itens.forEach(([nome, el]) => { const s = elD('div', 'vs-slide'); s.append(elD('span', 'vs-sl-aba', nome), el); trilho.append(s); });
-      let atual = 0; try { atual = Math.min(+(store.get('vs-slide:' + m.arq) || 0), itens.length - 1); } catch (e) {}
-      const mostra = () => { info.textContent = (atual + 1) + ' de ' + itens.length + ' · ' + (itens[atual] || [''])[0]; ant.disabled = atual === 0; prox.disabled = atual >= itens.length - 1; try { store.set('vs-slide:' + m.arq, String(atual)); } catch (e) {} mede(); };
+      let atual = 0; try { atual = Math.max(0, Math.min(+(store.get('vs-slide:' + m.arq) || 0), itens.length - 1)); } catch (e) {}
+      info.disabled = itens.length < 2; cont.hidden = !itens.length; if (!itens.length) c.append(elD('p', 'p-nota', 'Nada escrito aqui ainda.'));
+      const mostra = () => { info.replaceChildren(elD('span', '', (atual + 1) + ' de ' + itens.length + ' · ' + (itens[atual] || [''])[0]), ...(itens.length < 2 ? [] : [elD('small', '', indice.hidden ? 'Ver a lista' : 'Fechar a lista')])); ant.disabled = atual === 0; prox.disabled = atual >= itens.length - 1; try { store.set('vs-slide:' + m.arq, String(atual)); } catch (e) {} mede(); };
       const mede = () => requestAnimationFrame(() => { const h = trilho.children[atual] && trilho.children[atual].offsetHeight; if (h) trilho.style.height = h + 'px'; });   // altura do relato à vista, não do mais alto dos 33
       const olho = typeof ResizeObserver === 'function' ? new ResizeObserver(mede) : null;
       const vai = i => { atual = Math.max(0, Math.min(itens.length - 1, i)); trilho.scrollTo({ left: trilho.children[atual].offsetLeft - trilho.offsetLeft, behavior: 'smooth' }); mostra(); };
       ant.onclick = () => vai(atual - 1); prox.onclick = () => vai(atual + 1);
-      let t0; trilho.addEventListener('scroll', () => { clearTimeout(t0); t0 = setTimeout(() => { const i = Math.round(trilho.scrollLeft / trilho.clientWidth); if (i !== atual) { atual = i; mostra(); } }, 90); }, { passive: true });
-      cont.append(ant, info, prox); c.append(cont, trilho); mostra(); if (olho) [...trilho.children].forEach(s => olho.observe(s));
+      // lista de todos, separada por parte: chegar no que procura em 2 toques, sem passar um por um
+      const rola = () => document.querySelector('#p-corpo'); let onde = 0;
+      const resumo = (el, b) => { const t = String(b.titulo || (el.querySelector('blockquote') || el).textContent || '').replace(/[*_`]/g, '').replace(/\s+/g, ' ').trim(); return t.length > 64 ? t.slice(0, 65).replace(/\s+\S*$/, '').replace(/[\s,;:.]+$/, '') + '…' : t; };
+      const abreFecha = (abrir, escolhido) => {
+        const pc = rola(); if (abrir && pc) onde = pc.scrollTop;
+        indice.hidden = !abrir; trilho.hidden = abrir; ant.hidden = prox.hidden = abrir; info.setAttribute('aria-expanded', String(abrir));
+        if (!abrir) { indice.replaceChildren(); trilho.scrollLeft = atual * trilho.clientWidth; mostra(); if (pc) pc.scrollTop = escolhido ? 0 : onde; return; }
+        let parte; indice.replaceChildren();
+        itens.forEach(([nome, el, b], i) => {
+          if (nome !== parte) { parte = nome; indice.append(elD('h3', 'vs-sl-parte', nome)); }
+          const f = elD('button', 'vs-sl-item' + (i === atual ? ' on' : '')); f.type = 'button'; if (i === atual) f.setAttribute('aria-current', 'true');
+          f.append(elD('b', '', String(i + 1)), elD('span', '', resumo(el, b) || nome)); f.onclick = () => { atual = i; abreFecha(false, true); }; indice.append(f);
+        });
+        mostra(); const on = indice.querySelector('.on'); if (pc && on) pc.scrollTop += on.getBoundingClientRect().top - pc.getBoundingClientRect().top - pc.clientHeight / 2;
+      };
+      info.onclick = () => abreFecha(indice.hidden);
+      let t0; trilho.addEventListener('scroll', () => { clearTimeout(t0); t0 = setTimeout(() => { if (!trilho.clientWidth) return; const i = Math.round(trilho.scrollLeft / trilho.clientWidth); if (i !== atual) { atual = i; mostra(); } }, 90); }, { passive: true });
+      cont.append(ant, info, prox); c.append(cont, trilho, indice); mostra(); if (olho) [...trilho.children].forEach(s => olho.observe(s));
       requestAnimationFrame(() => { trilho.scrollLeft = atual * trilho.clientWidth; });
       return;
     }
