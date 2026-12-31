@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0EA371" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B2A20" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Cache-Control" content="no-cache">
-<meta name="app-versao" content="2026-12-30.893">
+<meta name="app-versao" content="2026-12-30.894">
 <meta name="app-novidade" content="Diagnóstico mostra processador, uso, saúde do disco e eventos do Windows">
 <title>Recados</title>
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -20,7 +20,7 @@
 <!-- fonte sem travar a abertura (05/11/2026): media=print baixa em segundo plano e vira "all" quando chega; sem ela fica a do sistema (--font-ui) -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Young+Serif&family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
 <script>if (location.hash === '#diagnostico') document.documentElement.classList.add('abre-diag');</script><!-- #469: veio da Máquinas: pinta escuro desde o 1º quadro, sem o fundo claro do app enquanto o script carrega -->
-<link rel="stylesheet" href="base.css?v=2026-12-30.893"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
+<link rel="stylesheet" href="base.css?v=2026-12-30.894"><!-- trocar o ?v= junto com a app-versao toda vez que mexer no base.css -->
 </head>
 <body>
 <div class="app">
@@ -5872,7 +5872,7 @@ function dpHistorico(pcs, dados) {
 // Só aparece como ferramenta o que o coletor executa de verdade; o resto diz "Indisponível" e o motivo. PC sem coletor atualizado = "Indisponível neste computador".
 const DP_FILA = DP_BASE + 'fila/', DP_FILA_COPIA = 'dp-fila-v1', DP_FILA_MAX = 8, DP_VOLTA_MIN = 5, DP_EXPIRA_H = 24, DP_UAC_MIN = 10, DP_ADMIN_MIN = 90, DP_FILA_SEG = 60, DP_FILA_SEG_LENTO = 180;   // consulta a cada 60 s; depois de 10 min executando, a cada 3 min; os limites de UAC e de execução são os mesmos do coletor
 const DP_FERR = [
-  { id: 'completo', prog: true, t: 'Diagnóstico completo', d: 'Sistema, discos, processos, serviços, eventos e conexão de uma vez.' },
+  { id: 'completo', t: 'Diagnóstico completo', d: 'Sistema, discos, processos, serviços, eventos e conexão de uma vez.' },
   { id: 'conectividade', t: 'Verificar conectividade', d: 'Testa o roteador, a internet, os nomes de site e o GitHub.', vel: true },
   { id: 'processos', prog: true, t: 'Consultar processos', d: 'Os programas que mais usam memória e processador.' },
   { id: 'servicos', prog: true, t: 'Consultar serviços', d: 'Serviços do Windows em execução e os automáticos que estão parados.' },
@@ -5949,13 +5949,16 @@ async function dpFPedir(p, f, opc) {
   const d = dpFDados[p.id] = dpFDados[p.id] || { itens: [], quando: 0 }; d.itens = [{ id, pedido: ped, res: null, local: true }].concat(d.itens);
   return ped;
 }
+function dpFCel(tag, v) {   // v894: palavra com hífen ou barra (Kernel-Power) não se parte em duas linhas; o texto continua o mesmo
+  const s = maiusc(v), e = elD(tag, 'sem-maiusc'); /* maiúscula já aqui: em pedaços, a rede do app poria num "e" depois de número */ s.split(/(\s+)/).forEach(x => e.append(/\S[-\/]\S/.test(x) ? elD('span', 'dp-fer-un', x) : x)); return e;
+}
 function dpFTabela(b) {
   const c = elD('section', 'dp-fer-bl'), cab = (b.linhas || []).length < (b.total || 0) ? ' (mostrando ' + b.linhas.length + ' de ' + b.total + ')' : (b.linhas || []).length ? ' (' + b.linhas.length + ')' : '';
   c.append(elD('h4', '', String(b.titulo || '') + cab)); if (b.nota) c.append(elD('p', 'dp-nota', String(b.nota)));
   if (!(b.linhas || []).length) { c.append(elD('p', 'dp-nota', 'Nada a listar aqui.')); return c; }
   const cx = elD('div', 'dp-fer-tcx'), t = document.createElement('table'), cols = b.colunas || []; cx.tabIndex = 0; cx.setAttribute('role', 'region'); cx.setAttribute('aria-label', String(b.titulo || 'Tabela')); t.className = 'dp-fer-tab'; t.style.setProperty('--n', cols.length || 1);
-  const th = document.createElement('thead'), tr = document.createElement('tr'); cols.forEach(x => tr.append(elD('th', '', String(x)))); th.append(tr); t.append(th);
-  const tb = document.createElement('tbody'); b.linhas.forEach(l => { const r = document.createElement('tr'); (Array.isArray(l) ? l : [l]).forEach(v => r.append(elD('td', '', String(v == null ? '' : v)))); tb.append(r); }); t.append(tb); cx.append(t); c.append(cx); return c;
+  const th = document.createElement('thead'), tr = document.createElement('tr'); cols.forEach(x => tr.append(dpFCel('th', x))); th.append(tr); t.append(th);
+  const tb = document.createElement('tbody'); b.linhas.forEach(l => { const r = document.createElement('tr'); (Array.isArray(l) ? l : [l]).forEach(v => r.append(dpFCel('td', v == null ? '' : v))); tb.append(r); }); t.append(tb); cx.append(t); c.append(cx); return c;
 }
 function dpFItem(it, primeiro) {
   const est = dpFEstado(it), r = it.res || {}, pd = it.pedido || {}, acao = dpFAcaoDe(it), f = DP_FERR.find(x => x.id === acao), criado = pd.criado_ms || dpFMsId(it.id), c = elD('article', 'dp-fer-it');
@@ -6003,9 +6006,13 @@ function dpFerramentas(pcs, dados) {
     if (!msg.ok && !(aVista && dpFPc === p.id)) showNote('O pedido "' + f.t + '" para o ' + p.id + ' não foi enviado. ' + msg.t, true);
   };
   const cartao = (p, f, itens) => {
+    const sabe = Array.isArray(p.uso.fila.acoes) ? p.uso.fila.acoes : [];   // v894: só oferece o que o coletor deste PC anuncia
+    if (!sabe.includes(f.id)) { const v = elD('div', 'dp-fer-ac dp-fer-indisp'); v.dataset.acao = f.id; v.append(elD('b', '', f.t), elD('small', 'dp-fer-tag', sabe.length ? 'Indisponível neste computador: o coletor dele ainda não faz isso pelo app.' : 'Indisponível neste computador: o coletor dele não informou o que sabe fazer. Atualize o coletor nele.')); return v; }
     if (f.prog && p.uso.programas === false) { const v = elD('div', 'dp-fer-ac dp-fer-indisp'); v.dataset.acao = f.id; v.append(elD('b', '', f.t), elD('small', 'dp-fer-tag', 'Indisponível neste computador: a lista de programas não foi liberada neste PC.')); return v; }
     const c = elD('div', 'dp-fer-ac'), ativo = itens.some(i => dpFAtivo(i) && dpFAcaoDe(i) === f.id), indo = !!dpFEnviando[p.id + ':' + f.id]; c.dataset.acao = f.id;
-    c.append(elD('b', '', f.t), elD('small', '', f.d));
+    const semProg = f.id === 'completo' && p.uso.programas === false;   // sem a lista liberada o coletor ainda faz o completo, sem as partes que mostram programas
+    c.append(elD('b', '', f.t), elD('small', '', semProg ? 'Sistema, discos, eventos e conexão de uma vez.' : f.d));
+    if (semProg) c.append(elD('small', 'dp-fer-tag', 'Neste computador vem sem programas nem serviços: a lista de programas não foi liberada.'));
     if (f.admin) c.append(elD('small', 'dp-fer-tag', f.altera ? 'Precisa de administrador e altera o computador' : 'Precisa de administrador: alguém aceita um aviso na tela do computador'));
     let vel = null;
     if (f.vel) { const l = elD('label', 'dp-fer-op'), i = document.createElement('input'); i.type = 'checkbox'; i.checked = dpFVel; i.onchange = () => { dpFVel = i.checked; }; vel = i; l.append(i, elD('span', '', 'Medir também a velocidade (baixa um arquivo de teste de 10 MB)')); c.append(l); }
