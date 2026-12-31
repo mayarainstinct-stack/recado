@@ -4919,7 +4919,7 @@ function painelDias(pcs) {   // #302 (May 14/11 01:46 e 02:05): só gráfico, os
     bl.append(topo, graf); desenhos.push(desenha); desenha(); return bl;
   };
   d.append(grafico([MEDIDAS_DIAS[0]]), grafico([MEDIDAS_DIAS[1]]), grafico(MEDIDAS_DIAS.slice(2), 'Problemas em 30 dias'), grafico(MEDIDAS_REDE, 'Internet'), elD('p', 'pcd-dias-nota', 'Últimos 30 dias. A seta compara com o 1º dia medido: verde melhorou, vermelho piorou. Toca na barra pra ver o dia.'));
-  Promise.all(pcs.map(p => lerArquivo('casa/diagnostico/historico/' + p.pc + '.json').then(t => { hist[p.pc] = JSON.parse(t).dias || []; }).catch(() => {}))).then(() => desenhos.forEach(f => f()));
+  Promise.all(pcs.map(p => lerArquivo('casa/diagnostico/historico/' + p.pc + '.json').then(t => { const x = JSON.parse(t).dias; hist[p.pc] = Array.isArray(x) ? x : []; if (x != null && !Array.isArray(x)) d.append(elD('p', 'pcd-dias-nota', p.pc + ': o histórico guardado está com defeito e não aparece nos gráficos.')); }).catch(() => {}))).then(() => desenhos.forEach(f => f()));
   return d;
 }
 function montaDiaPcs(caixa, dia, extra) {
@@ -5086,10 +5086,11 @@ function dpMonta(raw) {
     const cam = { med: DP_BASE + 'medido/' + id + '.json', uso: DP_BASE + 'coleta/' + id + '/uso.json', his: DP_BASE + 'historico/' + id + '.json' };
     const reg = dia && (dia.pcs || []).find(x => x.pc === id), cp = cfg.pcs[id] || {}, p = { id, rot: cp.nome || id, cor: cp.cor || DP_COR[id] || DP_NEUTRA, reg, nome: maiusc(cp.apelido || apel[id] || (reg && reg.papel) || ''), inv: {}, med: null, uso: null, hist: null };
     p.med = a[cam.med] ? dpLimpa(a[cam.med], p.inv) : null; p.uso = a[cam.uso] ? dpLimpa(a[cam.uso], p.inv) : null; p.hist = a[cam.his] ? dpLimpa(a[cam.his], p.inv) : null;
+    const hisInv = p.hist?.dias != null && !Array.isArray(p.hist.dias); if (hisInv) p.hist = null;   // histórico com "dias" fora do formato vale como arquivo com defeito
     p.velho = [cam.med, cam.uso, cam.his].some(c => raw.velhos.includes(c));
-    p.corrompido = [cam.med, cam.uso, cam.his].some(c => raw.ruim[c]);
+    p.corrompido = hisInv || [cam.med, cam.uso, cam.his].some(c => raw.ruim[c]);
     const fa = raw.falhaArq || {}, tx = c => c ? (DP_CAUSA_TXT[c] || DP_CAUSA_TXT.rede)[0] : '';
-    p.tMed = tx(fa[cam.med]); p.tUso = tx(fa[cam.uso]); p.ruimMed = !!raw.ruim[cam.med]; p.ruimUso = !!raw.ruim[cam.uso]; p.tHis = tx(fa[cam.his]); p.ruimHis = !!raw.ruim[cam.his];
+    p.tMed = tx(fa[cam.med]); p.tUso = tx(fa[cam.uso]); p.ruimMed = !!raw.ruim[cam.med]; p.ruimUso = !!raw.ruim[cam.uso]; p.tHis = tx(fa[cam.his]); p.ruimHis = hisInv || !!raw.ruim[cam.his];
     p.semLeitura = !p.med && !p.uso && !!(p.tMed || p.tUso); p.causaTxt = p.tMed || p.tUso;
     if (p.med && Object.entries(apel).some(([k, v]) => k !== id && v && dpNorm(v) === dpNorm(p.med.maquina))) { p.conflito = p.med; p.med = null; }   // a medição descreve outro computador da coleção: não é usada
     const fut = Date.now() + 6e5, mm = p.med ? dpMs(p.med.medido) : 0, um = p.uso ? dpMs(p.uso.atualizado) : 0;   // data inválida ou no futuro (relógio do PC errado) nunca vira "em dia"
@@ -5182,7 +5183,7 @@ function dpCartaoPc(p, alertas) {
   c.append(dpMetricasPc(p));
   if (s && s.problemas) { const a = elD('div', 'dp-atencao', 'Atenção: ' + dpVez(s.problemas, 'problema medido', 'problemas medidos')); a.dataset.tom = s.tom === 'ruim' ? 'ruim' : 'atencao'; c.append(a); }
   const extra = (alertas || []).filter(a => a.p === p && a.tipo !== 'comunicacao' && (!(s && s.problemas) || a.tipo === 'temperatura' || a.tipo === 'cpu'));   // a nota não conta temperatura nem CPU: sem isto o cartão dizia 100 com o computador quente
-  if (extra.length) { const tom = extra.some(a => a.nivel === 'critico') ? 'ruim' : 'atencao', a = elD('div', 'dp-atencao dp-atencao-al', extra[0].titulo + (extra.length > 1 ? ' · e mais ' + dpVez(extra.length - 1, 'alerta', 'alertas') : '')); a.dataset.tom = tom; c.append(a); if (c.dataset.status !== 'ruim') c.dataset.status = tom; }
+  if (extra.length) { const tom = extra.some(a => a.nivel === 'critico') ? 'ruim' : 'atencao', a = elD('div', 'dp-atencao dp-atencao-al', extra[0].titulo + (extra[0].ms && dpH(extra[0].ms) > DP_HORAS_EM_DIA ? ' (dado ' + txtHoras(dpH(extra[0].ms)).replace(/^há /, 'de há ') + ')' : '') + (extra.length > 1 ? ' · e mais ' + dpVez(extra.length - 1, 'alerta', 'alertas') : '')); a.dataset.tom = tom; c.append(a); if (c.dataset.status !== 'ruim') c.dataset.status = tom; }
   c.append(elD('small', 'dp-quando', (p.ts ? dpQuando(p) : p.semLeitura ? 'Não foi possível ler as medições agora' : 'Nenhuma medição recebida deste PC') + (p.medBad ? '. A medição recebida foi ignorada: ' + p.medBad : '')));
   const abre = () => { dpSel = p.id; dpArea = 'diag'; dpDesenha(); };
   c.onclick = abre; c.onkeydown = e => { if (e.key === 'Enter' && e.target === c) abre(); };
@@ -5227,7 +5228,7 @@ function dpVisao(pcs, dados) {
   w.append(linha);
   w.append(dpSecao('Histórico resumido', 'dias guardados de cada computador'));
   const ch = elD('div', 'dp-cx'); let ha = 0;
-  pcs.forEach(p => { const dias = p.hist && p.hist.dias || []; if (!dias.length || p.conflito) return; ha++; const l = elD('div', 'dp-lin'); l.append(dpTag(p), elD('span', 'dp-lin-t', dpVez(dias.length, 'dia guardado', 'dias guardados')), elD('small', '', 'Último ' + dias[dias.length - 1].dia)); ch.append(l); });
+  pcs.forEach(p => { const dias = p.hist && p.hist.dias || []; if (p.ruimHis && !p.conflito) { ha++; const l = elD('div', 'dp-lin'); l.append(dpTag(p), elD('span', 'dp-lin-t', 'Histórico com defeito, não deu para ler')); ch.append(l); } if (!dias.length || p.conflito) return; ha++; const l = elD('div', 'dp-lin'); l.append(dpTag(p), elD('span', 'dp-lin-t', dpVez(dias.length, 'dia guardado', 'dias guardados')), elD('small', '', 'Último ' + dias[dias.length - 1].dia)); ch.append(l); });
   if (!ha) ch.append(elD('p', 'dp-vazio', 'Ainda sem dias guardados.')); w.append(ch);
   w.append(dpSecao('Ações rápidas'));
   const ac = elD('div', 'dp-acoes'), btn = (t, fn, off) => { const b = elD('button', 'dp-btn', t); b.type = 'button'; if (off) { b.disabled = true; b.append(elD('small', '', off)); } else b.onclick = fn; ac.append(b); };
@@ -5408,6 +5409,7 @@ function dpHardware(p, dados) {
 function dpFalhaRede(p) {   // conexão: o teste da última medição e os dias com perda nos últimos 30
   const m = p.med, r = m.rede, s = 'Confira o cabo ou o sinal do Wi-Fi e reinicie o roteador. Se repetir, fale com o provedor da internet.';
   if (!r || typeof r.perda_pct !== 'number') return { tom: 'nada', t: 'Indisponível', d: 'a medição não trouxe o teste de conexão', q: '' };
+  if (dpH(dpMs(m.medido)) > DP_HORAS_VELHA) return { tom: 'nada', t: 'Indisponível', d: 'o último teste de conexão é de ' + dpDataHora(dpMs(m.medido)) + ', velho demais para dizer como está agora', q: '' };
   const dias = new Map(); ((p.hist && p.hist.dias) || []).concat([{ dia: dpDiaTxt(m.medido), rede: r }]).forEach(x => { const ms = dpMs(x.dia); if (ms && Date.now() - ms <= 31 * 864e5 && x.rede && typeof x.rede.perda_pct === 'number') dias.set(x.dia, dias.get(x.dia) || x.rede.perda_pct > 0); });
   const ruins = [...dias.values()].filter(Boolean).length, resumo = dias.size > 1 ? ' Houve perda em ' + ruins + ' de ' + dias.size + ' dias medidos nos últimos 30.' : '', q = 'teste de ' + m.medido;
   if (r.perda_pct >= 100) return { tom: 'ruim', t: 'A internet não respondeu ao teste.' + resumo, q, s };
@@ -5786,7 +5788,7 @@ function dpHSerie(p, g, jan) {   // { pts: [{ x, y, rot, src }], nada, ultima }
     fonteTxt = usa === porColeta && usa.length ? (f ? 'pico de uso do dia (coleta contínua)' : 'valor do dia (coleta contínua)') : usa.length ? 'medição do momento' : '';
   }
   else hist.forEach(x => add(x.dia, x[k === 'hw' ? 'erro_hardware_30d' : 'desligou_na_marra_30d'], 'contagem dos 30 dias até a medição'));
-  if (k === 'temp' && !pts.length && !ultimaAntes.length) return { pts: [], nada: dpTemp[p.id] || dpTemp._ };
+  if (k === 'temp' && !pts.length && !ultimaAntes.length) return { pts: [], nada: p.medBad || (dpTempRuim(p) ? DP_TEMP_RUIM : dpTempCpu(m) != null || hist.some(x => dpTempCpu(x) != null) ? 'não chegou nenhuma medição de temperatura neste período' : dpTemp[p.id] || dpTemp._) };
   const tem = k === 'cpu' ? !!p.uso || pts.length > 0 || ultimaAntes.length > 0 : k === 'hw' || k === 'marra' ? hist.length > 0 : (hist.length > 0 || !!p.uso);
   if (!tem && !pts.length) return { pts: [], nada: k === 'cpu' ? 'este computador não tem coleta contínua ligada' : 'este computador ainda não enviou medição' };
   return { pts: pts.sort((a, b) => a.x - b.x), ultima: ultimaAntes.length ? Math.max(...ultimaAntes) : null, fonte: fonteTxt };
@@ -5823,7 +5825,7 @@ function dpGrafico(g, series, jan, larg) {   // desenha o SVG; devolve { el, pon
 function dpHCartao(g, series, nadas, jan) {
   const c = elD('section', 'dp-bloco dp-graf'), h = elD('div', 'dp-bloco-h'); h.append(elD('h3', '', g.t), elD('small', '', g.leg)); c.append(h);
   const com = series.filter(s => s.pts.length);
-  if (g.k === 'trav' || (g.k === 'temp' && !com.length)) { const v = elD('div', 'dp-met nada'), mo = g.k === 'trav' ? 'O histórico de travamentos ainda não é guardado; os eventos recentes estão em Diagnóstico, no bloco Falhas.' : [...new Set(series.map(s => maiusc(s.nada || 'não chegou nenhuma medição de temperatura neste período') + '.'))].join(' '); v.append(elD('b', '', 'Indisponível'), elD('small', '', mo)); c.append(v); return c; }
+  if (g.k === 'trav' || (g.k === 'temp' && !com.length)) { const v = elD('div', 'dp-met nada'); v.append(elD('b', '', 'Indisponível')); (g.k === 'trav' ? ['O histórico de travamentos ainda não é guardado; os eventos recentes estão em Diagnóstico, no bloco Falhas.'] : series.map(s => s.p.id + ': ' + (s.nada || 'não chegou nenhuma medição de temperatura neste período') + '.')).forEach(t => v.append(elD('small', '', t))); c.append(v); return c; }
   const cx = elD('div', 'dp-graf-cx'), tip = elD('p', 'dp-tip'), dica = 'Toque em um ponto para ver a data e o valor.'; tip.textContent = dica; tip.setAttribute('role', 'status'); c.append(tip);
   let ult = null;
   const desenha = () => {
